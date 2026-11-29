@@ -5,6 +5,7 @@
 #include "reassembly.h"
 #include "audio_buffer.h"
 #include "menu_state.h"
+#include "video_submit.h"
 #include "wupk.h"
 #include <stdio.h>
 #include <string.h>
@@ -79,7 +80,7 @@ static void disconnect_peer(void) {
 static int feed(const void *p, unsigned n, int key, void *ctx) {
     (void)ctx;
     if (!key && wup_video_waiting()>=3) return 1;
-    int result=wup_video_frame(p,n,key);
+    int result=dswp_video_submit(wup_video_frame,p,n,key);
     if (result<0) ++decoder_rejects;
     return result;
 }
