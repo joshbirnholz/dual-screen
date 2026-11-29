@@ -15,6 +15,7 @@
 #include "ui/list_touch.hpp"
 #include "ui/menu_actions.hpp"
 #include "ui/notice_popup.hpp"
+#include "ui/settings_screen.hpp"
 
 using namespace ds;
 
@@ -2405,7 +2406,41 @@ void test_a_dropdown_scrolled_from_the_other_device_stays_scrolled() {
     CHECK(popup.scroll_rows() <= 3.0f);
 }
 
+static void test_connected_gamepad_brightness() {
+    AppPaths paths; SettingsScreen screen(paths); screen.open(Settings(),{});
+    // The brightness row is absent unless a compatible physical pad reports it.
+    auto find_brightness=[&]() {
+        screen.open_group(SettingsGroup::General);
+        for(int i=0;i<30;++i) {
+            auto r=screen.update({UiAction::Right},{},1280,720);
+            if(r.gamepad_brightness) return r;
+            screen.update({UiAction::Down},{},1280,720);
+        }
+        return SettingsScreenResult{};
+    };
+    CHECK(!find_brightness().gamepad_brightness);
+    screen.set_gamepad_brightness(70);
+    auto changed=find_brightness(); CHECK(changed.gamepad_brightness.has_value());
+    CHECK_EQ(changed.gamepad_brightness.value_or(-1),71); CHECK(!changed.settings_changed);
+    for(int i=0;i<150;++i) screen.update({UiAction::Left},{},1280,720);
+    auto above_min=screen.update({UiAction::Right},{},1280,720);
+    CHECK_EQ(above_min.gamepad_brightness.value_or(-1),6);
+    for(int i=0;i<150;++i) screen.update({UiAction::Right},{},1280,720);
+    auto below_max=screen.update({UiAction::Left},{},1280,720);
+    CHECK_EQ(below_max.gamepad_brightness.value_or(-1),99);
+    screen.set_gamepad_brightness(std::nullopt); CHECK(!find_brightness().gamepad_brightness);
+}
 int main() {
+    test_connected_gamepad_brightness();
+    // A remote physical direction after touch restores visible focus before
+    // moving it; the next press then navigates normally.
+    set_menu_cursor_shown(false);
+    CHECK(menu_cursor_input({UiAction::Right}, {}, true).empty());
+    CHECK(menu_cursor_shown());
+    CHECK_EQ(menu_cursor_input({UiAction::Right}, {}, true).size(),1u);
+    set_menu_cursor_shown(false);
+    CHECK_EQ(menu_cursor_input({UiAction::OpenMenu}, {}, true).size(),1u);
+    CHECK(menu_cursor_shown());
     test_a_dropdown_stays_where_it_opened();
     test_a_long_dropdown_is_not_the_whole_screen_tall();
     test_a_dropdown_scrolled_from_the_other_device_stays_scrolled();

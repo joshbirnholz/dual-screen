@@ -139,6 +139,9 @@ build_here() {
     cmake --build "$BUILD_DIR" -j"$(nproc)"
     bundle_ffmpeg_libs "$BUILD_DIR/dualscreen"
     bundle_ffmpeg_libs "$BUILD_DIR/dualscreen-companion"
+    # Keep the GamePad's patched x264 private to its module.
+    sh "$REPO_DIR/wup/build-module.sh"
+    cp "$REPO_DIR/wup/build/host/libdualscreen_gamepad.so" "$BUILD_DIR/"
 }
 
 install_dependencies() {

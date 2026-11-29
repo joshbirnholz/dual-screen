@@ -489,6 +489,11 @@ struct App::Impl {
     // The quick menu as Cemu draws it over a Wii U game -- see
     // wants_menu_overlay() -- and whether Cemu is showing one now.
     MenuOverlay menu_overlay;
+    MenuOverlay gamepad_menu_overlay,gamepad_notice_overlay;
+    bool gamepad_notices_valid=false;
+    std::string gamepad_notice_text;
+    std::vector<ControllerNotice> gamepad_controller_notices;
+    bool drawing_gamepad_menu = false;
     // A Wii U game paused for the quick menu, as the console pauses for its
     // HOME Menu -- see set_menu_open(). Cemu answers when the game has
     // stopped, so the menu waits for that before it opens.
@@ -2341,6 +2346,7 @@ void App::Impl::refresh_game_icon() {
 
 std::optional<ScreenId> App::Impl::wii_u_screen_here() const {
     if (system != SystemId::WiiU) return std::nullopt;
+    if (drawing_gamepad_menu && host_session) return host_session->companion_screen();
     if (is_companion()) return companion_session->granted_screen();
     if (host_session && host_session->has_companion()) return host_session->host_screen();
     return solo_screen;
@@ -6047,6 +6053,7 @@ void App::Impl::open_settings() {
         // they cannot see.
         picker->close();
     }
+    settings_screen->set_gamepad_brightness(host_session?host_session->gamepad_brightness():std::nullopt);
     settings_screen->open(settings, resolve_core_statuses(options, settings));
     state = State::Settings;
     input.set_game_input_enabled(false);
@@ -6277,6 +6284,7 @@ void App::Impl::poll_updates() {
 }
 
 void App::Impl::apply_settings_result(const SettingsScreenResult& result) {
+    if(result.gamepad_brightness && host_session) host_session->set_gamepad_brightness(*result.gamepad_brightness);
     if (result.open_graphic_packs) {
         graphic_packs_prompt.choose(external_source && external_source->running());
         return;
@@ -6626,6 +6634,9 @@ bool App::Impl::open_core(const std::string& rom_path, std::string* error,
     source_config.birth_day = settings.ds_birth_day;
 
     source.reset(new LibretroCoreScreenSource());
+    source->set_microphone_callback([this](int16_t* samples,std::size_t frames,uint32_t rate) {
+        return host_session ? host_session->read_gamepad_microphone(samples,frames,rate) : 0;
+    });
     source->set_audio_callback([this](const int16_t* samples, std::size_t frames) {
         if (sound_plays_here()) {
             audio.push(samples, frames);
@@ -7966,6 +7977,50 @@ void swap_and_pace(SDL_Window* window) {
 }
 
 void App::Impl::swap() {
+    if (host_session && host_session->streams_gamepad_menu() && output_width > 0 && output_height > 0) {
+        int width=0,height=0;
+        MenuOverlay::fit(output_width,output_height,854,480,width,height);
+        if (gamepad_menu_overlay.begin(width,height)) {
+            drawing_gamepad_menu=true;
+            const auto host_glyph_style=button_glyphs.style();
+            const auto host_confirm_button=confirm_button();
+            button_glyphs.set_style(PadGlyphStyle::Nintendo);
+            set_confirm_button(ConfirmButton::East);
+            if (picker) picker->set_battery_override(host_session->gamepad_battery());
+            quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
+            quads.clear(ui_theme().background);
+            menu_backdrop.draw(quads,static_cast<float>(output_width),static_cast<float>(output_height));
+            const ScreenTextures* frames=source?&source->screens():nullptr;
+            render_pages(static_cast<float>(output_width),static_cast<float>(output_height),true,frames);
+            gamepad_menu_overlay.finish();
+            drawing_gamepad_menu=false;
+            button_glyphs.set_style(host_glyph_style);
+            set_confirm_button(host_confirm_button);
+            if (picker) { picker->set_battery_override(std::nullopt); picker->set_device_screen(wii_u_screen_here()); }
+            host_session->publish_gamepad_menu(gamepad_menu_overlay.pixels().data(),width,height,false);
+            quads.begin_frame(output_width,output_height);
+        }
+    }
+    if(host_session && host_session->is_gamepad_companion() && output_width>0 && output_height>0) {
+        const auto notice=shown_corner_notice(); const auto controllers=shown_controller_notices();
+        // Notices are static while displayed. Capture only arrivals/changes
+        // and expiry, so ordinary gameplay incurs no extra GPU readback.
+        if(!gamepad_notices_valid || notice!=gamepad_notice_text || controllers!=gamepad_controller_notices) {
+            int width=0,height=0; MenuOverlay::fit(output_width,output_height,854,480,width,height);
+            if(gamepad_notice_overlay.begin(width,height)) {
+                quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
+                quads.clear(Color{0,0,0,0});
+                gl::BlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+                render_corner_alerts(static_cast<float>(output_width),static_cast<float>(output_height));
+                if(gamepad_notice_overlay.finish())
+                    host_session->publish_gamepad_overlay(gamepad_notice_overlay.pixels().data(),width,height);
+                quads.begin_frame(output_width,output_height);
+                gamepad_notices_valid=true; gamepad_notice_text=notice; gamepad_controller_notices=controllers;
+            }
+        }
+    } else {
+        gamepad_notices_valid=false; gamepad_notice_overlay.forget();
+    }
     const uint64_t began = steady_micros();
     if (pass_began_us != 0 && began > pass_began_us) {
         frame_delay.worked(began - pass_began_us);
@@ -7980,7 +8035,7 @@ void App::Impl::render_pages(float width, float height, bool over_game,
     if (state == State::Menu || quick_menu_leaving()) {
         // The previews are drawn from the frame the game is paused on, so each
         // tile shows what picking it will actually look like.
-        picker->set_preview_screen(own_separate_screen());
+        picker->set_preview_screen(drawing_gamepad_menu && host_session ? host_session->companion_screen() : own_separate_screen());
         // And judged as the render behind them is this frame: a companion
         // fills its display with the bottom screen and not the top, so a swap
         // changes which -- see device_layout().
@@ -9217,6 +9272,8 @@ int App::run(const AppOptions& options) {
             }
             const uint64_t poll_began_us = steady_micros();
             impl.host_session->poll(network_now);
+            impl.settings_screen->set_gamepad_brightness(impl.host_session->gamepad_brightness());
+            if (impl.source) impl.source->set_gamepad_microphone(impl.host_session->is_gamepad_companion());
             impl.pass_times.network_us += steady_micros() - poll_began_us;
 
             const bool host_now_has_companion = impl.host_session->has_companion();
@@ -9421,6 +9478,7 @@ int App::run(const AppOptions& options) {
             // Asked for on the press that asked, not on every request that
             // still happens to carry the flag.
             if (impl.host_session->take_menu_open_request()) {
+                if (impl.host_session->is_gamepad_companion()) set_menu_cursor_shown(true);
                 impl.set_menu_open(true);
             }
             // Every press the companion made in the menu, in the order it made
@@ -9472,6 +9530,10 @@ int App::run(const AppOptions& options) {
                 }
                 if (!press.has_action) continue;
                 const UiAction action = ui_action_for(press.action);
+                // Native GamePad buttons arrive here without the companion UI
+                // pass that normally restores focus after touch.
+                if (impl.host_session->is_gamepad_companion() &&
+                    menu_cursor_input({action}, {}, true).empty()) continue;
                 // A popup over Settings -- an update's offer, or its answer --
                 // takes the press first, as it does a press made here. Sent
                 // straight to the page under it, the popup could never be
@@ -10245,6 +10307,7 @@ int App::run(const AppOptions& options) {
         // step. It has to: a paused game still owes the other device a picture
         // when what it needs changes, and while paused no new frame is coming.
         if (playing != nullptr && impl.host_session && impl.host_session->has_companion()) {
+            impl.host_session->set_gamepad_layout(impl.companion_layout(), impl.screens_geometry());
             // Asked for per screen rather than taken from the frame directly:
             // a core that renders on the GPU has no CPU copy of its picture,
             // and reaching into one is how a 3DS session used to send an empty

@@ -8,6 +8,36 @@ numbers can change freely.
 
 ## Next up
 
+- **Wii U GamePad companion (receiver only).** The v0.7 integration passes
+  real-game testing on wired SteamOS: video, touch, controls, audio and HOME
+  work well. The v0.8 build adds the normal host picker/game icons, app icon,
+  Nintendo button symbols and touchable guides, filtered pre-encode resizing,
+  a GamePad-specific quick-menu view/battery, factory-calibrated motion,
+  paired Remote Start and microphone forwarding (libretro; temporary Linux
+  capture source for Cemu). Focused software checks pass. Validate the new
+  features on hardware. v0.8.3 is confirmed working for buttons, touch,
+  video, audio and HOME after removing startup UIC calibration queries.
+  v0.8.4 routes GamePad menu buttons through focus restoration and maps +
+  to Settings. A separate Motion Setup utility saves CRC-checked factory
+  calibration once; the companion reads the file without UIC queries.
+  v0.8.5 adds connected-GamePad brightness (5–100% in General), controller
+  notice overlays, and clean video recovery frames at least every two seconds.
+  Focused checks cover slider visibility/limits, dropped-command retry/ack,
+  overlay blending and periodic keyframes. Long-session video corruption was
+  reported on hardware; its cause and recovery behavior still need logs.
+  v0.8.6 puts cached Quick Start game icons directly on the unified Home
+  page, removes the separate Remote Start menu, and uses launch/status
+  popups on Home. Native touch launch, sorting across paired computers,
+  cache persistence and navigation pass focused checks; hardware validation
+  remains. SteamOS and Windows release builds now package the private
+  encoder; CI builds the pinned-SDK GamePad companion and Motion Setup as
+  nightly assets. Validate brightness/notices, cursor rings/settings,
+  calibration/motion and microphone routing on hardware, and finish encoder
+  support/performance checks for the remaining hosting platforms. Add the
+  GamePad's own HTTPS update/install flow; CI publishing alone is not self-update. Expand native text glyph coverage and Remote Start's
+  library limits and duplicate-game grouping. Preserve the validated streaming timing;
+  Mac-over-Wi-Fi delivery instability remains unresolved.
+
 ### After remapping
 
 - The background service should also be able to make the device visible

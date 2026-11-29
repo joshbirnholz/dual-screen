@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The only exported symbol is dswp_get_api. No x264 ABI crosses this boundary.
+#pragma once
+#include <stdint.h>
+#include "../third_party/wupstream/wupstream.h"
+#define DSWP_MODULE_ABI 3u
+typedef struct {
+    uint32_t abi, size;
+    wupstream *(*open)(const char *, int, int);
+    int (*frame)(wupstream *, const void *, int, int);
+    int (*audio)(wupstream *, const int16_t *, int);
+    int (*input)(wupstream *, wupstream_input_t *);
+    int (*mic)(wupstream *, int16_t *, int);
+    void (*rumble)(wupstream *, int);
+    void (*close)(wupstream *);
+    void (*brightness)(wupstream *, int);
+} dswp_api;
+#ifdef __cplusplus
+extern "C" {
+#endif
+const dswp_api *dswp_get_api(uint32_t abi);
+#ifdef __cplusplus
+}
+#endif

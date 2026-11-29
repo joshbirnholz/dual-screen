@@ -58,6 +58,9 @@ int g_render_scale = 1;
 constexpr int kMaxRenderScale = 10;  // as many as Citra offers
 
 retro_environment_t g_environment = nullptr;
+retro_microphone_interface g_microphone_interface{};
+retro_microphone_t* g_microphone = nullptr;
+bool g_mic_contract = false;
 retro_video_refresh_t g_video_refresh = nullptr;
 retro_audio_sample_batch_t g_audio_batch = nullptr;
 retro_input_poll_t g_input_poll = nullptr;
@@ -760,6 +763,21 @@ RETRO_API void retro_set_input_poll(retro_input_poll_t callback) { g_input_poll 
 RETRO_API void retro_set_input_state(retro_input_state_t callback) { g_input_state = callback; }
 
 RETRO_API void retro_init(void) {
+    g_microphone=nullptr; g_microphone_interface={}; g_mic_contract=false;
+    const char* mic_test=std::getenv("MOCK_CORE_REAL_MIC");
+    if(mic_test && *mic_test) {
+        g_microphone_interface.interface_version=RETRO_MICROPHONE_INTERFACE_VERSION;
+        if(g_environment(RETRO_ENVIRONMENT_GET_MICROPHONE_INTERFACE,&g_microphone_interface)) {
+            retro_microphone_params params{16000};
+            g_microphone=g_microphone_interface.open_mic(&params);
+            retro_microphone_params actual{}; int16_t inactive=0;
+            g_mic_contract=g_microphone && !g_microphone_interface.get_mic_state(g_microphone) &&
+                g_microphone_interface.get_params(g_microphone,&actual) && actual.rate==16000 &&
+                g_microphone_interface.read_mic(g_microphone,&inactive,1)<0 &&
+                g_microphone_interface.set_mic_state(g_microphone,true) &&
+                g_microphone_interface.get_mic_state(g_microphone);
+        }
+    }
     std::memset(g_framebuffer, 0, sizeof(g_framebuffer));
     std::memset(g_silence, 0, sizeof(g_silence));
     std::memset(g_save_ram, 0, sizeof(g_save_ram));
@@ -770,7 +788,9 @@ RETRO_API void retro_init(void) {
     g_rumble = {};
 }
 
-RETRO_API void retro_deinit(void) {}
+RETRO_API void retro_deinit(void) {
+    if(g_microphone) { g_microphone_interface.close_mic(g_microphone); g_microphone=nullptr; }
+}
 
 RETRO_API void retro_get_system_info(struct retro_system_info* info) {
     std::memset(info, 0, sizeof(*info));
@@ -903,6 +923,13 @@ void check_frontend_left_default_gl_state() {
 }
 
 RETRO_API void retro_run(void) {
+    if(g_microphone && g_mic_contract) {
+        int16_t samples[32]={}; int count=g_microphone_interface.read_mic(g_microphone,samples,32);
+        if(count==32 && samples[0]==1234) {
+            struct retro_message message={"microphone: real samples at requested rate",30};
+            g_environment(RETRO_ENVIRONMENT_SET_MESSAGE,&message);
+        }
+    }
     // And, like melonDS DS ("Layout 1/1"), a notice on the first frame -- which
     // is only ever a notice, and must not be taken for anything worse.
     if (!g_ran_since_load && g_environment != nullptr) {

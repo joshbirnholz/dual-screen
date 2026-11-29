@@ -1,0 +1,229 @@
+#include "net/gamepad_stream.hpp"
+#include "net/gamepad_mic_pipe.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include "render/embedded_assets.hpp"
+#define STB_IMAGE_RESIZE_STATIC
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
+#include "stb/stb_image_resize2.h"
+
+namespace ds::net {
+namespace {
+struct Fit { int x, y, w, h; };
+Fit fit(int w, int h) {
+    const double scale = std::min(854.0 / w, 480.0 / h);
+    const int fw = std::max(1, static_cast<int>(w * scale));
+    const int fh = std::max(1, static_cast<int>(h * scale));
+    return {(854 - fw) / 2, (480 - fh) / 2, fw, fh};
+}
+}
+GamePadStream::~GamePadStream() { stop(); }
+bool GamePadStream::start(const std::string& address, std::string* error) {
+    stop();
+    const char* requested = SDL_getenv("DUALSCREEN_GAMEPAD_MODULE");
+    std::string path;
+    if (requested && *requested) path = requested;
+    else {
+        char* base = SDL_GetBasePath();
+        if (base) { path = base; SDL_free(base); }
+#if defined(__APPLE__)
+        path += "libdualscreen_gamepad.dylib";
+#elif defined(_WIN32)
+        path += "dualscreen_gamepad.dll";
+#else
+        path += "libdualscreen_gamepad.so";
+#endif
+    }
+    module_ = SDL_LoadObject(path.c_str());
+    if (!module_) { if (error) *error = "This host needs the GamePad encoder module: " + std::string(SDL_GetError()); return false; }
+    auto get = reinterpret_cast<const dswp_api* (*)(uint32_t)>(SDL_LoadFunction(module_, "dswp_get_api"));
+    api_ = get ? get(DSWP_MODULE_ABI) : nullptr;
+    if (!api_ || api_->abi != DSWP_MODULE_ABI || api_->size != sizeof(dswp_api)) {
+        if (error) *error = "The GamePad encoder module needs to be updated.";
+        stop(); return false;
+    }
+    brightness_=-1;
+    quit_ = false; failed_ = false; ready_ = false; rumble_ = false;
+    decode_ui_sound_pack(assets::kUiSounds, assets::kUiSounds_size, sound_pack_, nullptr);
+    sounds_.set_pack(&sound_pack_);
+    worker_ = std::thread(&GamePadStream::run, this, address);
+    return true;
+}
+void GamePadStream::stop() {
+    quit_ = true;
+    if (worker_.joinable()) worker_.join();
+    ready_ = false;
+    if (module_) SDL_UnloadObject(module_);
+    module_ = nullptr; api_ = nullptr;
+    std::lock_guard<std::mutex> lock(mutex_);
+    microphone_.clear(); microphone_phase_=0; microphone_until_=0;
+    audio_.clear(); picture_.clear(); overlay_.clear(); overlay_fresh_=false; have_input_ = fresh_ = false;
+    audio_rate_ = 0; audio_phase_ = 0; sounds_.stop_all();
+}
+bool GamePadStream::input(wupstream_input_t& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!have_input_) return false;
+    out = input_; return true;
+}
+bool GamePadStream::touch(int x, int y, int width, int height, int& ox, int& oy) {
+    if (width <= 0 || height <= 0) return false;
+    const Fit f = fit(width, height);
+    if (x < f.x || y < f.y || x >= f.x + f.w || y >= f.y + f.h) return false;
+    ox = (x - f.x) * width / f.w; oy = (y - f.y) * height / f.h; return true;
+}
+std::vector<uint8_t> GamePadStream::scale(const void* pixels, int width, int height, int stride,
+                                                bool bgra, bool flip, int out_width, int out_height) {
+    if (!pixels || width <= 0 || height <= 0 || width > 16384 || height > 16384 ||
+        stride < width * 4 || out_width <= 0 || out_height <= 0 || out_width > 854 || out_height > 854) return {};
+    std::vector<uint8_t> scaled(static_cast<std::size_t>(out_width) * out_height * 4);
+    // Area-aware reconstruction: downscaling integrates source pixels rather
+    // than dropping strokes from text. Treat XRGB's unused alpha as data.
+    if (!stbir_resize_uint8_linear(static_cast<const uint8_t*>(pixels),width,height,stride,
+            scaled.data(),out_width,out_height,out_width*4,STBIR_4CHANNEL)) return {};
+    if (bgra) for (std::size_t i=0;i<scaled.size();i+=4) std::swap(scaled[i],scaled[i+2]);
+    for (std::size_t i=3;i<scaled.size();i+=4) scaled[i]=255;
+    if (flip) for (int y=0;y<out_height/2;++y)
+        for (int x=0;x<out_width*4;++x) std::swap(scaled[y*out_width*4+x],scaled[(out_height-1-y)*out_width*4+x]);
+    return scaled;
+}
+void GamePadStream::picture(const void* pixels, int width, int height, int stride, bool bgra, bool flip) {
+    if (!pixels || width<=0 || height<=0) return;
+    const Fit f = fit(width,height);
+    const auto scaled=scale(pixels,width,height,stride,bgra,flip,f.w,f.h);
+    if (scaled.empty()) return;
+    std::vector<uint8_t> next(854*480*4,0);
+    for (int y=0;y<f.h;++y) std::memcpy(next.data()+((y+f.y)*854+f.x)*4,scaled.data()+y*f.w*4,f.w*4);
+    std::lock_guard<std::mutex> lock(mutex_);
+    picture_.swap(next); fresh_=true;
+}
+void GamePadStream::audio(const int16_t* samples, std::size_t frames, uint32_t rate) {
+    if (!samples || !frames || rate < 8000 || rate > 192000 || frames > rate) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (audio_rate_ != rate) { audio_.clear(); audio_phase_ = 0; audio_rate_ = rate; }
+    // At most 100 ms: a delayed producer cannot leave old sound playing.
+    const std::size_t limit = rate / 10 * 2;
+    if (frames * 2 >= limit) { samples += frames * 2 - limit; frames = limit / 2; audio_.clear(); audio_phase_ = 0; }
+    while (audio_.size() + frames * 2 > limit) { audio_.pop_front(); audio_.pop_front(); audio_phase_ = 0; }
+    audio_.insert(audio_.end(), samples, samples + frames * 2);
+}
+int GamePadStream::microphone(int16_t* samples,std::size_t frames,uint32_t rate) {
+    if (!samples || !frames || frames>192000 || rate<8000 || rate>192000 || !ready_) return 0;
+    const auto now=std::chrono::steady_clock::now().time_since_epoch();
+    microphone_until_=std::chrono::duration_cast<std::chrono::milliseconds>(now).count()+150;
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::size_t count=0;
+    const double step=48000.0/rate;
+    while (count<frames) {
+        const auto at=static_cast<std::size_t>(microphone_phase_);
+        if (at+1>=microphone_.size()) break;
+        double t=microphone_phase_-at;
+        samples[count++]=static_cast<int16_t>(microphone_[at]*(1-t)+microphone_[at+1]*t);
+        microphone_phase_+=step;
+    }
+    const auto used=std::min(static_cast<std::size_t>(microphone_phase_),microphone_.size());
+    for(std::size_t i=0;i<used;++i) microphone_.pop_front();
+    microphone_phase_-=used;
+    return static_cast<int>(count);
+}
+void GamePadStream::overlay(const void* rgba,int width,int height) {
+    if(!rgba || width<=0 || height<=0 || width>854 || height>480) return;
+    const auto* source=static_cast<const uint8_t*>(rgba);
+    bool any=false; for(int i=0;i<width*height;++i) if(source[i*4+3]) { any=true; break; }
+    std::vector<uint8_t> next;
+    if(any) {
+        next.resize(854*480*4,0); const int x=(854-width)/2,y=(480-height)/2;
+        for(int j=0;j<height;++j) std::memcpy(next.data()+((y+j)*854+x)*4,source+j*width*4,width*4);
+    }
+    std::lock_guard<std::mutex> lock(mutex_); overlay_.swap(next); overlay_fresh_=true;
+}
+void GamePadStream::blend_overlay(uint8_t* rgba,const uint8_t* overlay,std::size_t pixels) {
+    for(std::size_t i=0;i<pixels;++i) {
+        const unsigned a=overlay[i*4+3];
+        if(!a) continue;
+        for(unsigned c=0;c<3;++c) rgba[i*4+c]=(uint8_t)((overlay[i*4+c]*a+rgba[i*4+c]*(255-a)+127)/255);
+    }
+}
+int GamePadStream::brightness() {
+    wupstream_input_t in{};
+    if(!input(in) || in.backlight<0) return -1;
+    const int requested=brightness_.load(); return requested>=5?requested:in.backlight;
+}
+void GamePadStream::set_brightness(int percent) { brightness_=std::clamp(percent,5,100); }
+void GamePadStream::sound(UiSound sound) {
+    std::lock_guard<std::mutex> lock(mutex_); sounds_.start(sound);
+}
+void GamePadStream::play_audio(wupstream* pad) {
+    using Clock = std::chrono::steady_clock;
+    auto next = Clock::now();
+    while (!quit_ && !failed_) {
+        int16_t out[480] = {};
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            const double step = audio_rate_ / 48000.0;
+            for (int i = 0; i < 240 && step > 0; ++i) {
+                const auto frame = static_cast<std::size_t>(audio_phase_);
+                if ((frame + 1) * 2 + 1 >= audio_.size()) break;
+                const double t = audio_phase_ - frame;
+                for (int c = 0; c < 2; ++c)
+                    out[i * 2 + c] = static_cast<int16_t>(audio_[frame * 2 + c] * (1 - t) + audio_[(frame + 1) * 2 + c] * t);
+                audio_phase_ += step;
+            }
+            const std::size_t consumed = std::min(static_cast<std::size_t>(audio_phase_), audio_.size() / 2);
+            for (std::size_t i = 0; i < consumed * 2; ++i) audio_.pop_front();
+            audio_phase_ -= consumed;
+            int16_t effects[480]; sounds_.mix(effects, 240);
+            for (int i=0;i<480;++i) out[i] = UiSoundMixer::limit(static_cast<int32_t>(out[i])+effects[i]);
+        }
+        if (api_->audio(pad, out, 240) < 0) { failed_ = true; break; }
+        next += std::chrono::milliseconds(5);
+        if (Clock::now() - next > std::chrono::milliseconds(20)) next = Clock::now();
+        std::this_thread::sleep_until(next);
+    }
+}
+void GamePadStream::run(std::string address) {
+    wupstream* pad = api_->open(address.c_str(), 2000, 1);
+    if (!pad) { failed_ = true; return; }
+    ready_ = true;
+    std::thread sound(&GamePadStream::play_audio, this, pad);
+    std::vector<uint8_t> pixels(854 * 480 * 4, 0),overlay,composed;
+    bool recording=false;
+    GamePadMicPipe microphone_pipe;
+    const bool pipe_enabled=microphone_pipe.open();
+    while (!quit_ && !failed_) {
+        wupstream_input_t input{};
+        if (api_->input(pad, &input) < 0) { failed_ = true; break; }
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            input_ = input; have_input_ = true;
+            if (fresh_) { pixels = picture_; fresh_ = false; }
+            if(overlay_fresh_) { overlay=overlay_; overlay_fresh_=false; }
+        }
+        const auto now=std::chrono::steady_clock::now().time_since_epoch();
+        const bool wanted=pipe_enabled || static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now).count())<microphone_until_;
+        if (wanted) {
+            int16_t samples[1920]; const int count=api_->mic(pad,samples,1920);
+            if (count>0) {
+                if(pipe_enabled) microphone_pipe.write(samples,count);
+                std::lock_guard<std::mutex> lock(mutex_);
+                while (microphone_.size()+static_cast<std::size_t>(count)>4800) { microphone_.pop_front(); microphone_phase_=0; }
+                microphone_.insert(microphone_.end(),samples,samples+count);
+            }
+        } else if (recording) {
+            api_->mic(pad,nullptr,-1);
+            std::lock_guard<std::mutex> lock(mutex_); microphone_.clear(); microphone_phase_=0;
+        }
+        recording=wanted;
+        const int level=brightness_.load();
+        if(level>=5) api_->brightness(pad,level);
+        api_->rumble(pad, rumble_);
+        const uint8_t* frame=pixels.data();
+        if(!overlay.empty()) { composed=pixels; blend_overlay(composed.data(),overlay.data(),854*480); frame=composed.data(); }
+        if (api_->frame(pad, frame, 854 * 4, WUPSTREAM_RGBA) < 0) { failed_ = true; break; }
+    }
+    quit_ = true;
+    sound.join();
+    api_->close(pad); ready_ = false;
+}
+}

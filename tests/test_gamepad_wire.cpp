@@ -1,0 +1,57 @@
+#include "test_support.hpp"
+#include "net/protocol.hpp"
+#include "net/gamepad_stream.hpp"
+#include "net/gamepad_motion.hpp"
+#include "../wup/companion/wire.h"
+using namespace ds::net;
+int main() {
+    static_assert(kProtocolVersion == DSWC_PROTOCOL, "Update the GamePad control protocol version");
+    uint8_t hello[64]; unsigned size=dswc_hello(hello);
+    CHECK_EQ(dswc_u32(hello)+6,size);
+    HelloMessage decoded;
+    CHECK(decode_hello(hello+6,size-6,decoded));
+    CHECK(decoded.device_name=="Wii U GamePad");
+    CHECK(decoded.gamepad_stream); CHECK(!decoded.accepts_video); CHECK(!decoded.has_pointer);
+    CHECK(decoded.wanted_screen==ds::ScreenId::Bottom);
+    std::vector<uint8_t> roundtrip; encode_hello(decoded,roundtrip);
+    CHECK(roundtrip==std::vector<uint8_t>(hello,hello+size));
+    BeaconMessage beacon; beacon.device_name="Steam Deck"; beacon.game_title="A game";
+    std::vector<uint8_t> packet; encode_beacon(beacon,packet);
+    dswc_beacon pad{};
+    CHECK(dswc_parse_beacon(packet.data(),static_cast<unsigned>(packet.size()),&pad));
+    CHECK(std::string(pad.device)==beacon.device_name); CHECK(std::string(pad.game)==beacon.game_title);
+    CHECK_EQ(pad.version,kProtocolVersion); CHECK_EQ(pad.port,kSessionPort); CHECK(pad.available);
+    for (unsigned n=0;n<packet.size();++n) CHECK(!dswc_parse_beacon(packet.data(),n,&pad));
+    packet[0]=0; CHECK(!dswc_parse_beacon(packet.data(),static_cast<unsigned>(packet.size()),&pad));
+    int x=-1,y=-1;
+    CHECK(!GamePadStream::touch(0,240,256,192,x,y));
+    CHECK(GamePadStream::touch(427,240,256,192,x,y));
+    CHECK_EQ(x,128); CHECK_EQ(y,96);
+    CHECK(GamePadStream::touch(853,479,854,480,x,y)); CHECK_EQ(x,853); CHECK_EQ(y,479);
+    CHECK(!GamePadStream::touch(854,479,854,480,x,y));
+    CHECK(!GamePadStream::touch(0,0,0,0,x,y));
+    std::vector<uint8_t> checker(8*8*4,0);
+    for (int y=0;y<8;++y) for (int x=0;x<8;++x)
+        for (int c=0;c<3;++c) checker[(y*8+x)*4+c]=((x+y)&1)?255:0;
+    const auto filtered=GamePadStream::scale(checker.data(),8,8,32,false,false,1,1);
+    CHECK_EQ(filtered.size(),4u); CHECK(filtered[0]>=125 && filtered[0]<=130); CHECK_EQ(filtered[3],255);
+    uint8_t corners[]={10,20,30,0,40,50,60,0};
+    const auto flipped=GamePadStream::scale(corners,1,2,4,true,true,1,2);
+    CHECK_EQ(flipped[0],60); CHECK_EQ(flipped[2],40); CHECK_EQ(flipped[4],30);
+    uint8_t base[]={20,40,60,255,10,20,30,255};
+    const uint8_t overlay[]={220,140,60,128,255,0,0,0};
+    GamePadStream::blend_overlay(base,overlay,2);
+    CHECK_EQ(base[0],120); CHECK_EQ(base[1],90); CHECK_EQ(base[2],60);
+    CHECK_EQ(base[4],10); CHECK_EQ(base[5],20); CHECK_EQ(base[6],30);
+    wupstream_input_t motion{};
+    motion.motion_calibration_valid=3; motion.motion_sampled_us=123456;
+    for(int i=0;i<3;++i) { motion.motion_calibration[i+3]=8192; motion.motion_calibration[i+9]=4096; }
+    motion.motion_calibration[12]=90; motion.accel[2]=-8192; motion.gyro[2]=4096;
+    const auto converted=gamepad_motion(motion);
+    CHECK(converted.present); CHECK_EQ(converted.sampled_us,123456u);
+    CHECK(std::abs(converted.accel_y-9.80665f)<0.001f);
+    CHECK(std::abs(converted.gyro_x-1.5707963f)<0.001f);
+    motion.motion_calibration[0]=INT32_MIN; CHECK(!gamepad_motion(motion).present);
+    motion.motion_calibration_valid=0; CHECK(!gamepad_motion(motion).present);
+    return test::finish("gamepad wire");
+}

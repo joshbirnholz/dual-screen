@@ -110,6 +110,7 @@ set(DUALSCREEN_LOCAL_PLAY_SOURCES
     src/core/libretro_screen_source.cpp
     src/core/core_input_sink.cpp
     src/input/retro_keymap.cpp
+    src/net/gamepad_stream.cpp
     src/net/host_session.cpp
     src/net/save_exchange.cpp
     src/launch/game_catalog.cpp

@@ -10,7 +10,7 @@
 #include <mstcpip.h>
 #undef interface  // see socket_api.hpp
 #include <chrono>
-#else
+#elif !defined(__SWITCH__)
 #include <sys/ioctl.h>
 #endif
 
@@ -421,7 +421,7 @@ void TcpStream::send(const uint8_t* data, std::size_t size) {
 // enough not to matter.
 std::size_t TcpStream::backlog_bytes() const {
     std::size_t total = pending_bytes();
-#ifdef SIOCOUTQ
+#if defined(SIOCOUTQ) && !defined(__SWITCH__)
     if (descriptor_ >= 0) {
         int unsent = 0;
         if (::ioctl(descriptor_, SIOCOUTQ, &unsent) == 0 && unsent > 0) {

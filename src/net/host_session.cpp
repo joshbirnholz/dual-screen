@@ -1,7 +1,9 @@
 #include "net/host_session.hpp"
+#include "net/gamepad_motion.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstring>
 #include <random>
 
@@ -422,6 +424,8 @@ bool HostSession::start(const Config& config, std::string* error) {
         media_socket_.stop();
         return false;
     }
+    // Give the announcer its game before its worker can send the first beacon.
+    refresh_beacon();
     std::string announce_error;
     if (!announcer_.start(&announce_error)) {
         // Discovery is a convenience; a session still works if a companion is
@@ -438,6 +442,9 @@ bool HostSession::start(const Config& config, std::string* error) {
 }
 
 void HostSession::stop(bool companion_quits_too) {
+    gamepad_.reset();
+    gamepad_layout_.reset(); gamepad_placements_.clear();
+    gamepad_buttons_ = 0; gamepad_input_gate_ = false; gamepad_touching_ = false;
     if (companion_.open()) {
         std::vector<uint8_t> bye;
         encode_bye(bye, companion_quits_too);
@@ -512,6 +519,7 @@ CodecEvidence HostSession::codec_evidence(ScreenId screen, int width, int height
 }
 
 bool HostSession::sends_video(ScreenId screen, int width, int height) const {
+    if (gamepad_) return true;
     switch (codec_choice_) {
         case CodecChoice::Tiles: return false;
         case CodecChoice::H264: return true;
@@ -752,6 +760,9 @@ void HostSession::refresh_beacon() {
 }
 
 void HostSession::drop_companion(const std::string& reason) {
+    gamepad_.reset();
+    gamepad_layout_.reset(); gamepad_placements_.clear();
+    gamepad_buttons_ = 0; gamepad_touching_ = false; gamepad_serial_ = UINT64_MAX;
     if (companion_.open()) {
         log_info("companion disconnected: " + reason);
         last_notice_ = reason;
@@ -879,6 +890,12 @@ void HostSession::drop_companion(const std::string& reason) {
 }
 
 bool HostSession::companion_wants(ScreenId screen) const {
+    if (gamepad_) {
+        if (!has_companion()) return false;
+        if (!gamepad_layout_) return screen == companion_screen_;
+        for (const auto& placed : gamepad_placements_) if (placed.screen == screen) return true;
+        return false;
+    }
     if (!has_companion()) {
         return false;
     }
@@ -928,6 +945,21 @@ void HostSession::handle_message(MessageType type, const std::vector<uint8_t>& p
                 companion_.pump(ignored, &ignored_error);
                 drop_companion(reject.reason);
                 return;
+            }
+
+            if (hello.gamepad_stream) {
+                auto stream = std::make_unique<GamePadStream>();
+                std::string error;
+                if (!stream->start(companion_.peer_address(), &error)) {
+                    RejectMessage reject; reject.reason = error;
+                    std::vector<uint8_t> out; encode_reject(reject, out); companion_.send(out);
+                    std::vector<uint8_t> ignored; companion_.pump(ignored, nullptr);
+                    drop_companion(error); return;
+                }
+                gamepad_ = std::move(stream);
+                gamepad_serial_ = UINT64_MAX;
+                gamepad_input_gate_ = true;
+                companion_display_width_ = 854; companion_display_height_ = 480;
             }
 
             // The companion picked which screen it wants to be, so it gets it
@@ -1312,6 +1344,7 @@ void HostSession::handle_media_datagram(MessageType type, const uint8_t* payload
 }
 
 void HostSession::poll(uint64_t now_ms) {
+    poll_gamepad();
     announcer_.poll(now_ms);
     // Before any ack below is matched against the pictures in flight.
     if (media_off_thread_) take_finished_tiles();
@@ -1721,6 +1754,11 @@ void HostSession::report_stream(uint64_t now_ms) {
 
 void HostSession::publish_audio(AudioStreamId stream, const int16_t* interleaved_stereo,
                                 std::size_t frames, uint32_t sample_rate) {
+    if (gamepad_ && has_companion()) {
+        if (stream == AudioStreamId::BottomDevice || stream == AudioStreamId::TopDevice || audio_enabled_)
+            gamepad_->audio(interleaved_stereo, frames, sample_rate);
+        return;
+    }
     if (!has_companion() || !companion_media_known_ || interleaved_stereo == nullptr ||
         frames == 0) {
         return;
@@ -1775,6 +1813,7 @@ void HostSession::publish_audio(AudioStreamId stream, const int16_t* interleaved
 }
 
 void HostSession::publish_rumble(bool active) {
+    if (gamepad_) { gamepad_->rumble(active); return; }
     if (!has_companion()) {
         return;
     }
@@ -1800,6 +1839,10 @@ void HostSession::clear_companion_screens() {
 }
 
 void HostSession::publish_menu_sound(MenuSound sound, uint8_t bump_direction) {
+    if (gamepad_) {
+        if (auto ui = ui_sound_from_wire(static_cast<uint8_t>(sound))) gamepad_->sound(*ui);
+        return;
+    }
     if (!has_companion() || !handshake_done_) {
         return;
     }
@@ -2765,6 +2808,42 @@ bool HostSession::give_up_on_stalled_frames() {
 void HostSession::publish_screens(const ScreenPixels& top,
                                   const ScreenPixels& bottom,
                                   uint64_t serial) {
+    if (gamepad_ && has_companion()) {
+        if (!streams_gamepad_menu() && (serial != gamepad_serial_ || resend_screens_)) {
+            if (!gamepad_layout_) {
+                const auto& pixels = companion_screen_ == ScreenId::Top ? top : bottom;
+                if (!pixels.pixels) return;
+                gamepad_->picture(pixels.pixels, pixels.width, pixels.height, pixels.stride_pixels * 4,
+                                  pixels.channel_order != PixelChannelOrder::Rgba);
+            } else {
+                std::vector<uint8_t> composed(854 * 480 * 4, 0);
+                for (const PlacedScreen& placed : gamepad_placements_) {
+                    const auto& pixels = placed.screen == ScreenId::Top ? top : bottom;
+                    if (!pixels.pixels || pixels.width <= 0 || pixels.height <= 0 ||
+                        pixels.stride_pixels < pixels.width || placed.rect.w <= 0 || placed.rect.h <= 0) continue;
+                    const int dx=static_cast<int>(std::round(placed.rect.x));
+                    const int dy=static_cast<int>(std::round(placed.rect.y));
+                    const int dw=std::clamp(static_cast<int>(std::round(placed.rect.w)),1,854);
+                    const int dh=std::clamp(static_cast<int>(std::round(placed.rect.h)),1,480);
+                    const bool rotated=placed.rotation!=ScreenRotation::None;
+                    const int sw=rotated?dh:dw, sh=rotated?dw:dh;
+                    const auto scaled=GamePadStream::scale(pixels.pixels,pixels.width,pixels.height,
+                        pixels.stride_pixels*4,pixels.channel_order!=PixelChannelOrder::Rgba,false,sw,sh);
+                    if (scaled.empty()) continue;
+                    for (int y=std::max(0,dy);y<std::min(480,dy+dh);++y)
+                        for (int x=std::max(0,dx);x<std::min(854,dx+dw);++x) {
+                            int sx=x-dx,sy=y-dy;
+                            if (placed.rotation==ScreenRotation::Clockwise) { sx=y-dy; sy=sh-1-(x-dx); }
+                            else if (placed.rotation==ScreenRotation::CounterClockwise) { sx=sw-1-(y-dy); sy=x-dx; }
+                            std::memcpy(composed.data()+(y*854+x)*4,scaled.data()+(sy*sw+sx)*4,4);
+                        }
+                }
+                gamepad_->picture(composed.data(), 854, 480, 854 * 4, false);
+            }
+            gamepad_serial_ = serial; resend_screens_ = false;
+        }
+        return;
+    }
     if (!has_companion() || !companion_media_known_) {
         return;
     }
@@ -2971,3 +3050,125 @@ void HostSession::publish_screens(const ScreenPixels& top,
 }
 
 }  // namespace ds::net
+
+namespace ds::net {
+int HostSession::read_gamepad_microphone(int16_t* samples,std::size_t frames,uint32_t rate) {
+    return gamepad_ && has_companion() ? gamepad_->microphone(samples,frames,rate) : 0;
+}
+void HostSession::publish_gamepad_overlay(const void* rgba,int width,int height) {
+    if(is_gamepad_companion()) gamepad_->overlay(rgba,width,height);
+}
+std::optional<int> HostSession::gamepad_brightness() const {
+    if(!is_gamepad_companion()) return {};
+    const int level=gamepad_->brightness();
+    return level<0?std::optional<int>{}:std::optional<int>{std::clamp(level,5,100)};
+}
+void HostSession::set_gamepad_brightness(int percent) {
+    if(is_gamepad_companion()) gamepad_->set_brightness(percent);
+}
+BatteryReading HostSession::gamepad_battery() const {
+    wupstream_input_t in{};
+    if (!gamepad_ || !gamepad_->input(in) || in.battery < 0) return {};
+    return {true,std::clamp(in.battery,0,100),in.charging!=0};
+}
+void HostSession::publish_gamepad_menu(const void* rgba, int width, int height, bool bottom_up) {
+    if (!streams_gamepad_menu()) return;
+    gamepad_menu_width_ = width; gamepad_menu_height_ = height;
+    gamepad_->picture(rgba, width, height, width * 4, false, bottom_up);
+}
+void HostSession::poll_gamepad() {
+    if (!gamepad_) return;
+    if (gamepad_->failed()) { drop_companion("The GamePad stopped answering."); return; }
+    wupstream_input_t in{};
+    if (!gamepad_->input(in)) return;
+    uint32_t pressed = in.buttons & ~gamepad_buttons_;
+    const uint64_t now = monotonic_millis();
+    const uint32_t directions = WUPSTREAM_UP|WUPSTREAM_DOWN|WUPSTREAM_LEFT|WUPSTREAM_RIGHT;
+    if (pressed & directions) gamepad_repeat_at_ = now + 350;
+    else if ((in.buttons & directions) && now >= gamepad_repeat_at_) {
+        pressed |= in.buttons & directions; gamepad_repeat_at_ = now + 75;
+    }
+    gamepad_buttons_ = in.buttons;
+    const bool menu = streams_gamepad_menu();
+    const auto press = [&](MenuAction action) {
+        if (menu_presses_.size() >= kMaxQueuedMenuPresses) return;
+        MenuPress p; p.has_action = true; p.action = action; menu_presses_.push_back(p);
+    };
+    if (pressed & WUPSTREAM_HOME) {
+        if (menu) press(MenuAction::Close);
+        else { companion_asked_for_menu_ = true; gamepad_input_gate_ = true; }
+    }
+    if (menu) {
+        const uint32_t bits[] = {WUPSTREAM_UP,WUPSTREAM_DOWN,WUPSTREAM_LEFT,WUPSTREAM_RIGHT,
+            WUPSTREAM_A,WUPSTREAM_B,WUPSTREAM_L,WUPSTREAM_R,WUPSTREAM_MINUS,WUPSTREAM_PLUS};
+        const MenuAction actions[] = {MenuAction::Up,MenuAction::Down,MenuAction::Left,MenuAction::Right,
+            MenuAction::Confirm,MenuAction::Cancel,MenuAction::PageUp,MenuAction::PageDown,MenuAction::Minus,MenuAction::Settings};
+        for (unsigned i=0;i<sizeof(bits)/sizeof(*bits);++i) if (pressed & bits[i]) press(actions[i]);
+        gamepad_input_gate_ = true;
+        int x=gamepad_touch_x_,y=gamepad_touch_y_;
+        bool touched = in.touched && GamePadStream::touch(in.tx,in.ty,gamepad_menu_width_,gamepad_menu_height_,x,y);
+        if (touched) { gamepad_touch_x_ = x; gamepad_touch_y_ = y; }
+        if (touched || gamepad_touching_) {
+            SDL_Event e{};
+            e.type = touched ? (gamepad_touching_ ? SDL_FINGERMOTION : SDL_FINGERDOWN) : SDL_FINGERUP;
+            e.tfinger.touchId = -2; e.tfinger.fingerId = -2;
+            e.tfinger.x = static_cast<float>(x) / std::max(1,gamepad_menu_width_);
+            e.tfinger.y = static_cast<float>(y) / std::max(1,gamepad_menu_height_);
+            e.tfinger.pressure = touched ? 1.0f : 0.0f; SDL_PushEvent(&e);
+        }
+        gamepad_touching_ = touched;
+        companion_input_ = DsInputState(); companion_input_fresh_ = true; return;
+    }
+    if (gamepad_touching_) {
+        SDL_Event e{}; e.type = SDL_FINGERUP; e.tfinger.touchId = -2; e.tfinger.fingerId = -2;
+        e.tfinger.x = static_cast<float>(gamepad_touch_x_) / std::max(1,gamepad_menu_width_);
+        e.tfinger.y = static_cast<float>(gamepad_touch_y_) / std::max(1,gamepad_menu_height_);
+        SDL_PushEvent(&e); gamepad_touching_ = false;
+    }
+    if (gamepad_input_gate_) {
+        if (in.buttons || in.touched) { companion_input_ = DsInputState(); return; }
+        gamepad_input_gate_ = false;
+    }
+    DsInputState input;
+    const uint32_t bits[] = {WUPSTREAM_A,WUPSTREAM_B,WUPSTREAM_X,WUPSTREAM_Y,WUPSTREAM_L,WUPSTREAM_R,
+        WUPSTREAM_PLUS,WUPSTREAM_MINUS,WUPSTREAM_UP,WUPSTREAM_DOWN,WUPSTREAM_LEFT,WUPSTREAM_RIGHT,
+        WUPSTREAM_ZL,WUPSTREAM_ZR,WUPSTREAM_L3,WUPSTREAM_R3};
+    for (unsigned i=0;i<sizeof(bits)/sizeof(*bits);++i) if (in.buttons & bits[i]) input.buttons |= 1u<<i;
+    const auto stick = [](int v) { return static_cast<int16_t>(std::clamp(v*32767/1100,-32767,32767)); };
+    input.circle_x=stick(in.lx); input.circle_y=stick(-in.ly);
+    input.c_stick_x=stick(in.rx); input.c_stick_y=stick(-in.ry);
+    const ScreenSize size=system_profile(config_.system).screens.bottom;
+    if (gamepad_layout_) {
+        DsTouchPoint touch;
+        input.touching = in.touched && map_output_point_to_ds(*gamepad_layout_,854,480,
+            static_cast<float>(in.tx),static_cast<float>(in.ty),touch,gamepad_geometry_);
+        if (input.touching) { input.touch_x=touch.x; input.touch_y=touch.y; }
+    } else {
+        input.touching=in.touched && companion_screen_==ScreenId::Bottom &&
+            GamePadStream::touch(in.tx,in.ty,size.width,size.height,input.touch_x,input.touch_y);
+    }
+    InputMessage message;
+    if (system_profile(config_.system).uses_motion) message.motion=gamepad_motion(in);
+    message.buttons=input.buttons; message.touching=input.touching;
+    message.touch_x=static_cast<int16_t>(input.touch_x); message.touch_y=static_cast<int16_t>(input.touch_y);
+    message.circle_x=input.circle_x; message.circle_y=input.circle_y;
+    message.c_stick_x=input.c_stick_x; message.c_stick_y=input.c_stick_y;
+    std::vector<uint8_t> encoded; encode_input(message,encoded);
+    handle_media_datagram(MessageType::Input,encoded.data()+6,encoded.size()-6);
+}
+}
+
+namespace ds::net {
+void HostSession::set_gamepad_layout(const Layout& layout, const SystemScreens& screens) {
+    if (!gamepad_) return;
+    const auto placed = place_screens(layout,854,480,screens);
+    bool changed = !gamepad_layout_ || placed.size() != gamepad_placements_.size();
+    for (std::size_t i=0;!changed && i<placed.size();++i) {
+        const auto& a=placed[i]; const auto& b=gamepad_placements_[i];
+        changed = a.screen!=b.screen || a.rotation!=b.rotation || a.rect.x!=b.rect.x ||
+            a.rect.y!=b.rect.y || a.rect.w!=b.rect.w || a.rect.h!=b.rect.h;
+    }
+    gamepad_layout_=layout; gamepad_geometry_=screens; gamepad_placements_=placed;
+    if (changed) resend_screens_=true;
+}
+}

@@ -198,6 +198,26 @@ LibretroCoreScreenSource::LibretroCoreScreenSource() : core_(new LibretroCore())
 
 LibretroCoreScreenSource::~LibretroCoreScreenSource() { close(); }
 
+void LibretroCoreScreenSource::set_gamepad_microphone(bool enabled) {
+    if(gamepad_microphone_==enabled || system_!=SystemId::Ds) return;
+    gamepad_microphone_=enabled;
+    const auto& options=core_->declared_options();
+    const auto found=options.find(kOptMicInput);
+    if(found==options.end()) return;
+    const auto& values=found->second.allowed_values;
+    if(enabled && std::find(values.begin(),values.end(),"microphone")==values.end()) {
+        log_warn("this DS core does not offer recorded microphone input"); return;
+    }
+    core_->force_option(kOptMicInput,enabled?std::vector<std::string>{"microphone"}:
+        std::vector<std::string>{"blow","Blow Noise","blow noise"},LibretroCore::OptionRequirement::IfPresent);
+    core_->force_option(kOptMicActive,enabled?std::vector<std::string>{"always","Always"}:
+        std::vector<std::string>{"hold","Hold"},LibretroCore::OptionRequirement::IfPresent);
+}
+
+void LibretroCoreScreenSource::set_microphone_callback(LibretroCore::MicrophoneCallback callback) {
+    core_->set_microphone_callback(std::move(callback));
+}
+
 void LibretroCoreScreenSource::set_audio_callback(AudioCallback callback) {
     core_->set_audio_callback(std::move(callback));
 }

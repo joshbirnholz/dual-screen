@@ -25,7 +25,7 @@ namespace ds::net {
 // readable reason rather than left to produce garbage. Bump it whenever the
 // meaning of an existing field changes.
 constexpr uint32_t kProtocolMagic = 0x48535344u;  // "DSSH" little-endian
-constexpr uint16_t kProtocolVersion = 27;
+constexpr uint16_t kProtocolVersion = 28;
 
 // Ports are fixed rather than negotiated: this is a LAN between two of the
 // player's own devices, and a fixed port is one less thing to configure.
@@ -224,6 +224,8 @@ struct HelloMessage {
     // then. Missing from an older build's hello, which is taken as yes: that
     // is what every build assumed before it was asked.
     bool has_pointer = true;
+    // Raw GamePad CABAC media, carried by the isolated desktop encoder module.
+    bool gamepad_stream = false;
 };
 
 struct WelcomeMessage {

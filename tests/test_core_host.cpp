@@ -43,6 +43,28 @@ std::string make_fake_rom() {
     return path;
 }
 
+void test_recorded_microphone_input_reaches_the_core() {
+    SDL_setenv("MOCK_CORE_REAL_MIC","1",1);
+    int calls=0;
+    {
+        LibretroCore core;
+        core.set_microphone_callback([&](int16_t* samples,std::size_t frames,uint32_t rate) {
+            CHECK_EQ(rate,16000u); ++calls;
+            for(std::size_t i=0;i<frames;++i) samples[i]=1234;
+            return static_cast<int>(frames);
+        });
+        std::string error;
+        CHECK_MSG(core.load(mock_core_path(),&error),error);
+        CHECK_MSG(core.load_game(make_fake_rom(),&error),error);
+        core.run_frame();
+        bool heard=false;
+        for(const auto& message:core.core_messages()) if(message=="microphone: real samples at requested rate") heard=true;
+        CHECK(heard); CHECK(calls>0);
+        core.unload();
+    }
+    SDL_setenv("MOCK_CORE_REAL_MIC","",1);
+}
+
 void test_core_loads_and_runs() {
     const std::string core_path = mock_core_path();
     CHECK_MSG(!core_path.empty(), "DUALSCREEN_MOCK_CORE is not set");
@@ -1147,6 +1169,7 @@ void test_save_ram_is_skipped_without_a_path() {
 }  // namespace
 
 int main() {
+    test_recorded_microphone_input_reaches_the_core();
     test_core_loads_and_runs();
     test_reset_restarts_the_core();
     test_save_states_round_trip();

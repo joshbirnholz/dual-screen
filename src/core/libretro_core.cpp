@@ -30,6 +30,8 @@
 #define DS_STATIC_LIBRETRO_CORE 0
 #endif
 
+struct retro_microphone { ds::LibretroCore* owner; unsigned rate; bool active; };
+
 namespace ds {
 namespace {
 
@@ -332,6 +334,31 @@ LibretroCore::~LibretroCore() {
 
 void LibretroCore::set_system_directory(const std::string& directory) { system_directory_ = directory; }
 void LibretroCore::set_save_directory(const std::string& directory) { save_directory_ = directory; }
+retro_microphone* LibretroCore::open_mic(const retro_microphone_params* params) {
+    if (!g_active_core || !g_active_core->microphone_callback_ || g_active_core->microphones_.size()>=4) return nullptr;
+    const unsigned rate=params && params->rate ? params->rate : 48000;
+    if (rate<8000 || rate>192000) return nullptr;
+    auto* mic=new retro_microphone{g_active_core,rate,false};
+    g_active_core->microphones_.push_back(mic); return mic;
+}
+void LibretroCore::close_mic(retro_microphone* mic) {
+    if (!mic) return;
+    auto& opened=mic->owner->microphones_;
+    opened.erase(std::remove(opened.begin(),opened.end(),mic),opened.end()); delete mic;
+}
+bool LibretroCore::mic_params(const retro_microphone* mic,retro_microphone_params* params) {
+    if (!mic || !params) return false;
+    params->rate=mic->rate; return true;
+}
+bool LibretroCore::mic_state(retro_microphone* mic,bool active) {
+    if (!mic) return false;
+    mic->active=active; return true;
+}
+bool LibretroCore::mic_active(const retro_microphone* mic) { return mic && mic->active; }
+int LibretroCore::mic_read(retro_microphone* mic,int16_t* samples,std::size_t frames) {
+    if (!mic || !mic->active || !samples || !mic->owner->microphone_callback_ || frames>192000) return -1;
+    return mic->owner->microphone_callback_(samples,frames,mic->rate);
+}
 void LibretroCore::set_audio_callback(AudioCallback callback) { audio_callback_ = std::move(callback); }
 void LibretroCore::set_input_state(const DsInputState* state) { input_state_ = state; }
 
@@ -878,6 +905,8 @@ void LibretroCore::unload() {
         close_core_library(handle_);
         handle_ = nullptr;
     }
+    for(auto* microphone:microphones_) delete microphone;
+    microphones_.clear();
     if (g_active_core == this) {
         g_active_core = nullptr;
     }
@@ -1215,6 +1244,13 @@ bool LibretroCore::on_environment(unsigned command, void* data) {
             // loop in send_key_event() below.
             const auto* callback = static_cast<const struct retro_keyboard_callback*>(data);
             keyboard_callback_ = callback != nullptr ? callback->callback : nullptr;
+            return true;
+        }
+        case RETRO_ENVIRONMENT_GET_MICROPHONE_INTERFACE: {
+            auto* mic=static_cast<retro_microphone_interface*>(data);
+            if (!mic || mic->interface_version!=RETRO_MICROPHONE_INTERFACE_VERSION || !microphone_callback_) return false;
+            mic->open_mic=&open_mic; mic->close_mic=&close_mic; mic->get_params=&mic_params;
+            mic->set_mic_state=&mic_state; mic->get_mic_state=&mic_active; mic->read_mic=&mic_read;
             return true;
         }
         case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: {

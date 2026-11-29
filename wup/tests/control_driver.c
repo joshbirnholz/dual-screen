@@ -1,0 +1,135 @@
+// Run the actual GamePad discovery/control client against a normal host.
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE 1
+#define _DEFAULT_SOURCE 1
+#include <stdio.h>
+#include <assert.h>
+#include <unistd.h>
+#include <string.h>
+#include <time.h>
+#include <sys/socket.h>
+#include <sys/select.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#define DSWC_REMOTE_STORE "/tmp/dualscreen-gamepad-test-remote-start.dat"
+#define WUP_LEFT 32u
+#define WUP_RIGHT 64u
+#define WUP_X 8u
+#define WUP_B 16u
+#define WUP_A 1u
+#define WUP_UP 2u
+#define WUP_DOWN 4u
+#define RGB(r,g,b) ((uint16_t)((((unsigned)(r)>>3)<<11)|(((unsigned)(g)>>2)<<5)|((unsigned)(b)>>3)))
+typedef uint16_t px_t;
+#define FONT_AA_IMPL
+#include "../host/assets/font_aa.h"
+#include "../companion/picker_fonts.h"
+static int gfx_text_w(const font_t *font,const char *s) { return (int)strlen(s)*font->size/2; }
+static void gfx_rrect(int x,int y,int w,int h,int r,px_t c,int a) {(void)x;(void)y;(void)w;(void)h;(void)r;(void)c;(void)a;}
+static void gfx_rrect_outline(int x,int y,int w,int h,int r,int t,px_t c) {(void)x;(void)y;(void)w;(void)h;(void)r;(void)t;(void)c;}
+static void gfx_icon(int x,int y,int s,int r,const px_t *p,int w) {(void)x;(void)y;(void)s;(void)r;(void)p;(void)w;}
+#include <zlib.h>
+static int wup_inflate(void *out,unsigned *n,const void *in,unsigned size) {
+ z_stream z={0}; z.next_in=(Bytef *)in; z.avail_in=size; z.next_out=out; z.avail_out=*n;
+ if(inflateInit2(&z,-MAX_WBITS)!=Z_OK) return -1;
+ int result=inflate(&z,Z_FINISH); *n=(unsigned)z.total_out; inflateEnd(&z); return result==Z_STREAM_END?0:-1;
+}
+#define gfx_fill(x,y,w,h,c) do { (void)(x); (void)(y); (void)(w); (void)(h); (void)(c); } while(0)
+#define gfx_text(f,x,y,t,c) do { (void)(x); (void)(y); (void)(t); (void)(c); } while(0)
+#define gfx_present_all(...) ((void)0)
+static int test_touch,test_x,test_y;
+static int wup_touch(int *x,int *y) { *x=test_x; *y=test_y; return test_touch; }
+#include "../companion/session.h"
+static uint32_t ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint32_t)((uint64_t)t.tv_sec*1000+t.tv_nsec/1000000); }
+static unsigned test_string(uint8_t *out,const char *s) {
+    unsigned n=(unsigned)strlen(s); out[0]=(uint8_t)n; out[1]=(uint8_t)(n>>8); memcpy(out+2,s,n); return n+2;
+}
+static int remote_test(const char *id,const char *token) {
+    remove(DSWC_REMOTE_STORE); dswc_init();
+    uint8_t grant[512]; unsigned n=0;
+    n+=test_string(grant+n,id); n+=test_string(grant+n,"Remote Test PC"); n+=test_string(grant+n,"pc");
+    grant[n++]=(uint8_t)47826; grant[n++]=(uint8_t)(47826>>8); n+=test_string(grant+n,token); grant[n++]=0;
+    dswr_grant(grant,n,inet_addr("127.0.0.1"));
+    // Receiving a grant must not perform blocking flash I/O during startup.
+    assert(access(DSWC_REMOTE_STORE,F_OK)!=0 && remote_store_dirty);
+    dswr_close(); memset(remote_hosts,0,sizeof remote_hosts); dswr_init();
+    if(strcmp(remote_hosts[0].token,token)) return 1;
+    dswc_poll(ms(),WUP_X,0); assert(remote_page==DSWR_OFF);
+    uint32_t begin=ms(); int library=0,icon=0,started=0,tap=0;
+    while(ms()-begin<6000) {
+        unsigned press=0;
+        if(remote_page==DSWR_OFF && home_count) {
+            library=home_count==1 && !strcmp(home_games[0].game.title,"Test \"Game\"");
+            icon=home_icons[0].ready;
+            if(library && icon && tap==0) { test_touch=1; test_x=DSWR_HOME_X+20; test_y=DSWR_HOME_Y+20; tap=1; }
+            else if(tap==1) { test_touch=0; tap=2; }
+        }
+        if(remote_page==DSWR_START) press=WUP_A;
+        if(dswc_poll(ms(),press,0)<0) break;
+        if(remote_page==DSWR_ERROR) { fprintf(stderr,"Remote Start: %s\n",remote_note); break; }
+        if(remote_launch_wait) {
+            dswc_beacon b={0}; b.version=DSWC_PROTOCOL; b.available=1; snprintf(b.game,sizeof b.game,"Test \"Game\"");
+            started=dswr_matches(&b,inet_addr("127.0.0.1")); break;
+        }
+        struct timespec nap={0,1000000}; nanosleep(&nap,0);
+    }
+    dswc_close(); memset(remote_hosts,0,sizeof remote_hosts); dswr_init();
+    assert(home_count==1 && home_icons[0].ready && !strcmp(remote_hosts[home_games[0].host].token,token));
+    dswc_close(); remove(DSWC_REMOTE_STORE);
+    printf("native home Quick Start: library=%d icon=%d launched=%d\n",library,icon,started);
+    return library&&icon&&started?0:1;
+}
+static int startup_test(void) {
+    int pair[2]; assert(socketpair(AF_UNIX,SOCK_STREAM,0,pair)==0);
+    control=pair[0]; welcomed=1; connect_at=100;
+    dswc_control(10101,0);
+    assert(control==-1 && !welcomed && strstr(session_notice,"did not start video"));
+    close(pair[1]);
+    assert(socketpair(AF_UNIX,SOCK_STREAM,0,pair)==0);
+    control=pair[0]; connecting=1;
+    assert(dswc_poll(101,WUP_B,0)==1 && control==-1 && !connecting);
+    close(pair[1]);
+    home_count=2; home_focused=0; home_focus=0; home_first=0;
+    memset(hosts,0,sizeof hosts); selected=0;
+    assert(dswc_picker_row(100,330)==-1);
+    assert(dswr_home_input(WUP_DOWN) && home_focused);
+    assert(dswr_home_input(WUP_RIGHT) && home_focus==1);
+    assert(dswr_home_input(WUP_LEFT) && home_focus==0);
+    assert(dswr_home_input(WUP_UP) && !home_focused);
+    home_count=0; memset(home_games,0,sizeof home_games); memset(remote_games,0,sizeof remote_games);
+    remote_host=0; remote_count=2;
+    strcpy(remote_games[0].id,"a"); remote_games[0].played=1;
+    strcpy(remote_games[1].id,"b"); remote_games[1].played=3;
+    dswr_home_merge(); assert(home_count==2 && !strcmp(home_games[0].game.id,"b"));
+    remote_host=1; remote_count=1; strcpy(remote_games[0].id,"c"); remote_games[0].played=2;
+    dswr_home_merge(); assert(home_count==3 && home_games[1].host==1 && !strcmp(home_games[2].game.id,"a"));
+    remote_host=0; remote_count=1; strcpy(remote_games[0].id,"b"); remote_games[0].played=4;
+    dswr_home_merge(); assert(home_count==2 && !strcmp(home_games[1].game.id,"c"));
+    home_icons[0].game=0; home_icons[0].ready=1; dswr_home_merge(); assert(home_icons[0].ready);
+    home_count=0;
+    puts("native startup: no-video timeout and connection cancellation passed");
+    return 0;
+}
+int main(int argc,char **argv) {
+    if(argc==2 && !strcmp(argv[1],"--startup-test")) return startup_test();
+    if(argc==3) return remote_test(argv[1],argv[2]);
+    struct sockaddr_in unknown={0};
+    if (dswc_allowed(&unknown)) return 1;
+    dswc_init(); uint32_t begin=ms(); int joined=0,left=0;
+    // Keep this media smoke test on loopback even while real hosts announce
+    // themselves on the developer's LAN. Wire discovery is tested separately.
+    if(browser>=0) close(browser); browser=-1;
+    if(remote_query>=0) close(remote_query); remote_query=-1;
+    hosts[0].seen=begin; hosts[0].address.s_addr=inet_addr("127.0.0.1");
+    hosts[0].beacon.version=DSWC_PROTOCOL; hosts[0].beacon.available=1;
+    hosts[0].beacon.port=47821;
+    while (ms()-begin<7000) {
+        unsigned press=hosts[0].seen && control<0 && !joined?WUP_A:0;
+        if (dswc_poll(ms(),press,joined)<0) { left=1; break; }
+        if (welcomed) joined=1;
+        struct timespec nap={0,1000000}; nanosleep(&nap,0);
+    }
+    dswc_close();
+    printf("native control client: joined=%d disconnected=%d\n",joined,left);
+    return joined&&left?0:1;
+}

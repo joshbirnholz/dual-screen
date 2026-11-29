@@ -15,6 +15,8 @@
 #include "core/screen_source.hpp"
 #include "input/ds_input.hpp"
 #include "net/discovery.hpp"
+#include "net/gamepad_stream.hpp"
+#include "util/battery.hpp"
 #include "net/protocol.hpp"
 #include "net/transport.hpp"
 #include "video/video_encoder.hpp"
@@ -402,6 +404,15 @@ public:
     // Sends whichever screens the companion needs for the current layout.
     // `serial` should advance only when the pixels actually changed.
     void publish_screens(const ScreenPixels& top, const ScreenPixels& bottom, uint64_t serial);
+    void set_gamepad_layout(const Layout& layout, const SystemScreens& screens);
+    bool is_gamepad_companion() const { return gamepad_ && has_companion(); }
+    bool streams_gamepad_menu() const { return gamepad_ && has_companion() && (shared_.menu_open || shared_.settings_open); }
+    int read_gamepad_microphone(int16_t* samples, std::size_t frames, uint32_t rate);
+    BatteryReading gamepad_battery() const;
+    std::optional<int> gamepad_brightness() const;
+    void set_gamepad_brightness(int percent);
+    void publish_gamepad_overlay(const void* rgba,int width,int height);
+    void publish_gamepad_menu(const void* rgba, int width, int height, bool bottom_up = true);
 
     // Accepts connections, moves bytes, and drains input. Call once a frame.
     void poll(uint64_t now_ms);
@@ -624,6 +635,17 @@ private:
     // has exactly Shared/TopDevice/BottomDevice.
     uint32_t audio_sequence_[3] = {0, 0, 0};
 
+    std::unique_ptr<GamePadStream> gamepad_;
+    uint32_t gamepad_buttons_ = 0;
+    bool gamepad_touching_ = false, gamepad_input_gate_ = false;
+    int gamepad_touch_x_ = 0, gamepad_touch_y_ = 0;
+    uint64_t gamepad_repeat_at_ = 0;
+    int gamepad_menu_width_ = 0, gamepad_menu_height_ = 0;
+    uint64_t gamepad_serial_ = UINT64_MAX;
+    std::optional<Layout> gamepad_layout_;
+    SystemScreens gamepad_geometry_;
+    std::vector<PlacedScreen> gamepad_placements_;
+    void poll_gamepad();
     TcpStream companion_;
     std::vector<uint8_t> inbox_;
     bool handshake_done_ = false;

@@ -23,6 +23,7 @@
 #include "ui/control_guide.hpp"
 #include "ui/popup.hpp"
 #include "ui/sound_view.hpp"
+#include "util/battery.hpp"
 #include "ui/ui_theme.hpp"
 
 namespace ds {
@@ -520,6 +521,7 @@ public:
     // drawn at the bottom left of its list -- a GamePad or a television.
     // Each device's own, so set by each, every frame, rather than shared.
     void set_device_screen(std::optional<ScreenId> screen) { device_screen_ = screen; }
+    void set_battery_override(std::optional<BatteryReading> battery) { battery_override_ = battery; }
     // The game's icon, drawn left of its title in the header; null for none.
     // The caller's, and kept alive by it while the menu is drawn.
     void set_game_icon(const Texture* icon) { game_icon_ = icon; }
@@ -775,6 +777,7 @@ private:
     bool open_ = false;
     bool lingering_ = false;
     std::optional<ScreenId> device_screen_;
+    std::optional<BatteryReading> battery_override_;
     const Texture* game_icon_ = nullptr;
     Texture ui_icons_;
     bool ui_icons_tried_ = false;
