@@ -47,7 +47,7 @@ int dswc_motion_record(const dswc_motion_calibration *calibration) {
     FILE *log=fopen(DSWC_MOTION_RECORD_PATH,"w");
     int good=log!=NULL,cancelled=0,stalled=0;
     if(log) {
-        fprintf(log,"# Dualscreen GamePad motion test v0.8.11\n# factory_valid=%u\n# factory",calibration->valid);
+        fprintf(log,"# Dualscreen GamePad motion test v0.8.12\n# factory_valid=%u\n# factory",calibration->valid);
         for(unsigned i=0;i<13;++i) fprintf(log,",%d",(int)calibration->values[i]);
         fprintf(log,"\n# Kernel API=%u; input is recorded without video, audio or networking\n",WUPK->version);
         fprintf(log,"stage,elapsed_ms,input_sequence,accel_0,accel_1,accel_2,gyro_0,gyro_1,gyro_2\n");

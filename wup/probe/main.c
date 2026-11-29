@@ -6,6 +6,8 @@
 #include "audio_buffer.h"
 #include "menu_state.h"
 #include "video_submit.h"
+#include "decoder_guard.h"
+#include "../host/decoder_telemetry.h"
 #include "wupk.h"
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +31,8 @@ WUP_APP("Dualscreen Hardware Test");
 static dswp_receiver rx;
 static dswp_audio audio;
 static uint32_t decoder_rejects, decoder_restarts, audio_underruns;
+static dswp_decoder_guard decoder_guard;
+static int decoder_failed;
 static uint32_t loop_at, max_loop_ms, last_video_at, max_video_gap_ms;
 static int decoder_needed_key=1, audio_started, audio_empty;
 static int audio_room(void *ctx) {
@@ -72,6 +76,15 @@ static int start_video(void) {
     if (!video_open) { if (wup_video_open()<0) return -1; video_open=1; decoder_needed_key=1; }
     return 0;
 }
+static void decoder_telemetry(unsigned aborting) {
+    uint8_t packet[DSWP_DECODER_TELEMETRY_SIZE];
+    const uint32_t values[]={rx.frames,decoder_rejects,*WUPK->report_seq,
+        *(volatile uint32_t *)0xf0008c70u,*(volatile uint32_t *)0xf00084b0u,
+        *(volatile uint32_t *)0xf00084b4u,*(volatile uint32_t *)0xf00084b8u,
+        *(volatile uint32_t *)0xf00084a4u,*(volatile uint32_t *)0xf00084a8u,
+        *(volatile uint32_t *)0xf00084acu,(uint32_t)wup_audio_queued(),(uint32_t)WUPK->report[0]|(uint32_t)WUPK->report[1]<<8};
+    send_peer(packet,dswp_decoder_telemetry(packet,aborting,values),0);
+}
 static void disconnect_peer(void) {
     send_peer("Q",1,0); connected=0; menu=0; app_quit=1;
     wup_rumble(0); motor_on=0;
@@ -82,7 +95,7 @@ static int feed(const void *p, unsigned n, int key, void *ctx) {
     (void)ctx;
     if (!key && wup_video_waiting()>=3) return 1;
     int result=dswp_video_submit(wup_video_frame,p,n,key);
-    if (result<0) ++decoder_rejects;
+    if (result<0) { ++decoder_rejects; if(dswp_decoder_failed(&decoder_guard,millis())) decoder_failed=1; decoder_telemetry(0); }
     return result;
 }
 static void packet(const uint8_t *p, unsigned n, const struct sockaddr_in *from, uint32_t now) {
@@ -224,6 +237,7 @@ int main(void) {
                     if (audio_started && empty && !audio_empty) ++audio_underruns;
                     audio_empty=empty;
                     dswp_tick(&rx,now,feed,send_peer,0);
+                    if(decoder_failed) { decoder_telemetry(1); disconnect_peer(); break; }
                     if (audio_open) dswp_audio_drain(&audio,now,audio_room,audio_emit,0);
                 }
                 if (motor_on && now-rumble_at>150) { wup_rumble(0); motor_on=0; }
@@ -281,7 +295,7 @@ int main(void) {
                 audio_underruns,(uint32_t)wup_audio_queued(),max_video_gap_ms,(uint32_t)menu};
             for (unsigned i=0;i<13;++i) dswp_put32(status+4+i*4,values[i]);
             dswp_put32(status+56,WUPK->version);
-            send_peer(status,sizeof status,0); last_log=now;
+            send_peer(status,sizeof status,0); decoder_telemetry(0); last_log=now;
         }
         if (app_quit) break;
         wup_sleep(connected?1:16);

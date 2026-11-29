@@ -11,6 +11,10 @@ ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sa
 build/tests/video-submit-test
 
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+    tests/decoder_guard_test.c -o build/tests/decoder-guard-test
+build/tests/decoder-guard-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/refresh_clock_test.c -lm -o build/tests/refresh-clock-test
 build/tests/refresh-clock-test
 

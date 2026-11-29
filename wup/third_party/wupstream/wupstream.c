@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../host/decoder_telemetry.h"
 #include <x264.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -87,12 +88,17 @@ static void pump(wupstream *w) {                               /* what the pad s
             uint32_t v[13]; for(int i=0;i<13;++i) v[i]=get32(b+4+i*4);
             fprintf(stderr,"GamePad live: frames=%u recovery=%u repair=%u decode-reject=%u decoder-stop=%u video-queue=%u loop-gap=%ums audio-missing=%u audio-overrun=%u audio-empty=%u audio-queue=%ums video-gap=%ums menu=%u\n",
                 v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10]/48,v[11],v[12]);
-            fprintf(stderr,"Mac delivery: video-send-gap=%.1fms audio-send-gap=%.1fms",w->max_video_gap*1000,w->max_audio_gap*1000);
+            fprintf(stderr,"Host delivery: video-send-gap=%.1fms audio-send-gap=%.1fms",w->max_video_gap*1000,w->max_audio_gap*1000);
             if (n>=76) fprintf(stderr," GamePad radio: PM=%d->%d errors(get/set/verify)=%d/%d/%d",(int32_t)get32(b+56),(int32_t)get32(b+60),(int32_t)get32(b+64),(int32_t)get32(b+68),(int32_t)get32(b+72));
             if (n==84) fprintf(stderr," restart-submit=%uus restart-wait-max=%ums",get32(b+76),get32(b+80));
             if (n==60) fprintf(stderr," receiver-mode=%s kernel-api=%u",b[1]>=7?"host-menu":b[1]==6?"streamed-menu":"immediate",get32(b+56));
             if (b[1]>=8) fprintf(stderr," motion-calibration=%u mic=%s",w->motion_calibration_valid,w->mic?"on":"off");
             fputc('\n',stderr);
+        }
+        if(n==DSWP_DECODER_TELEMETRY_SIZE && b[0]=='T' && b[1]==1 && b[2]<=1 && !b[3] && getenv("WUPSTREAM_DEBUG")) {
+            uint32_t v[12]; for(int i=0;i<12;++i) v[i]=get32(b+4+i*4);
+            fprintf(stderr,"GamePad decoder: %s frames=%u rejected=%u input-seq=%u engine=%08x decoder=%08x queue=%08x rows=%08x ring=%08x..%08x read=%08x audio=%ums uic-report=%04x\n",
+                b[2]?"ending after failed recovery":"state",v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10]/48,v[11]);
         }
         if (b[0] == 'Q' && n == 1) { w->gone=1; if (w->started) pthread_cond_broadcast(&w->cv); }
         if (n >= 4 && b[0] == 'N' && n >= 4 + 8 * b[1]) {                      /* the pad lacks these packets: again, at once */
@@ -299,7 +305,7 @@ static void send_picture(wupstream *w, int at_once) {
     }
     w->took = w->fresh;
     double t = now();
-    int key = (w->keyframe && t - w->last_key > 0.25) || t - w->last_key >= 2.0;                /* requested recovery, plus a clean reference at least every 2 seconds */
+    int key = w->keyframe && t - w->last_key > 0.25;           /* start/recovery only: do not periodically reset a healthy decoder */
     w->pic.i_type = key ? X264_TYPE_IDR : X264_TYPE_AUTO; w->pic.i_pts = w->frame;
     if (key) { w->keyframe = 0; w->last_key = t; w->keys++; }
     static FILE *dump;

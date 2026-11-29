@@ -45,7 +45,12 @@ numbers can change freely.
   audio/video corrupt and input stops seconds after connecting. v0.8.11 stops
   the decoder before replacing its ring at a keyframe (the kernel copied first),
   and L+R at launch records guided raw poses/rotations without streaming.
-  Retest streaming stability and use the measurements to determine the axes.
+  The completed recording measures accel (-1,-2,+0), gyro (+1,+2,+0) in
+  zero-based raw axes; v0.8.12 applies these in the host. Gyro gain units remain
+  unverified. The stream log shows a clean 12 seconds followed by repeated
+  decoder rejection, not rising packet loss. v0.8.12 restores requested-only
+  IDRs, ends unrecoverable decoder loops and logs engine/ring registers.
+  Validate axes and decoder containment; the underlying decoder fault is open.
   Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
   support/performance checks for the remaining hosting platforms. Add the
