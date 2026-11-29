@@ -65,7 +65,8 @@ static int dswr_slot(const char *id) {
 static int dswr_mac(const char *s,uint8_t out[6]) {
     unsigned b[6]; char extra;
     if(sscanf(s,"%2x:%2x:%2x:%2x:%2x:%2x%c",b,b+1,b+2,b+3,b+4,b+5,&extra)!=6) return 0;
-    for(int i=0;i<6;++i) out[i]=(uint8_t)b[i]; return 1;
+    for(int i=0;i<6;++i) out[i]=(uint8_t)b[i];
+    return 1;
 }
 static void dswr_grant(const uint8_t *p,unsigned n,uint32_t address) {
     dswr_host h={0}; char kind[32];
@@ -203,7 +204,8 @@ static void dswr_icon_reply(dsj_reader *r) {
         for(int y=0;y<64;++y) for(int x=0;x<64;++x) {
             // Icons are UI assets. Average covered source texels when reduced.
             unsigned sum[4]={0}; int x0=x*w/64,x1=(x+1)*w/64,y0=y*h/64,y1=(y+1)*h/64;
-            if(x1<=x0) x1=x0+1; if(y1<=y0) y1=y0+1;
+            if(x1<=x0) x1=x0+1;
+            if(y1<=y0) y1=y0+1;
             unsigned count=(unsigned)((x1-x0)*(y1-y0));
             for(int sy=y0;sy<y1;++sy) for(int sx=x0;sx<x1;++sx) for(int c=0;c<4;++c) sum[c]+=rgba[(sy*w+sx)*4+c];
             for(int c=0;c<4;++c) sum[c]/=count;
@@ -304,7 +306,8 @@ static void dswr_home_merge(void) {
         int at=0; while(at<count && next[at].game.played>=entry.game.played) ++at;
         if(at>=DSWR_HOME_MAX) continue;
         if(count<DSWR_HOME_MAX) ++count;
-        for(int j=count-1;j>at;--j) next[j]=next[j-1]; next[at]=entry;
+        for(int j=count-1;j>at;--j) next[j]=next[j-1];
+        next[at]=entry;
     }
     if(count==home_count && !memcmp(next,home_games,sizeof next)) return;
     memcpy(home_games,next,sizeof next); home_count=count;

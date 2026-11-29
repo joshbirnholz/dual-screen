@@ -69,7 +69,8 @@ static void dswc_home_paint(void) {
     int any=0;
     for (int j=0;j<dswc_home_rows() && picker_first+j<DSWC_HOSTS;++j) {
         int i=picker_first+j,y=PICKER_TOP+j*PICKER_STEP;
-        if (!hosts[i].seen) continue; any=1;
+        if (!hosts[i].seen) continue;
+        any=1;
         if (picker_held==i) gfx_rrect(PICKER_X,y,PICKER_W,PICKER_ROW,5,RGB(38,72,102),256);
         if (i==selected && !picker_pointer && !home_focused) gfx_rrect_outline(PICKER_X,y,PICKER_W,PICKER_ROW,5,2,RGB(92,184,255));
         else gfx_fill(PICKER_X+6,y,PICKER_W-12,1,rule);
@@ -112,7 +113,8 @@ static void dswc_init(void) {
     browser=socket(AF_INET,SOCK_DGRAM,0);
     struct sockaddr_in a={0}; a.sin_family=AF_INET; a.sin_port=htons(DSWC_DISCOVERY_PORT);
     if (browser<0 || bind(browser,(struct sockaddr *)&a,sizeof a)<0) {
-        if (browser>=0) close(browser); browser=-1;
+        if (browser>=0) close(browser);
+        browser=-1;
         snprintf(session_notice,sizeof session_notice,"Cannot listen for Dualscreen hosts.");
     }
 }

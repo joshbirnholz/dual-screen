@@ -118,8 +118,10 @@ int main(int argc,char **argv) {
     dswc_init(); uint32_t begin=ms(); int joined=0,left=0;
     // Keep this media smoke test on loopback even while real hosts announce
     // themselves on the developer's LAN. Wire discovery is tested separately.
-    if(browser>=0) close(browser); browser=-1;
-    if(remote_query>=0) close(remote_query); remote_query=-1;
+    if(browser>=0) close(browser);
+    browser=-1;
+    if(remote_query>=0) close(remote_query);
+    remote_query=-1;
     hosts[0].seen=begin; hosts[0].address.s_addr=inet_addr("127.0.0.1");
     hosts[0].beacon.version=DSWC_PROTOCOL; hosts[0].beacon.available=1;
     hosts[0].beacon.port=47821;
