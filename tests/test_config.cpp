@@ -34,6 +34,16 @@ std::string make_sandbox() {
     return directory != nullptr ? std::string(directory) : std::string();
 }
 
+// Configuration IO tests use an explicit temporary convention on every OS;
+// the native platform's convention is checked separately without writing it.
+AppPaths sandbox_paths(const std::string& sandbox) {
+    return AppPaths::under(path_convention(PathStyle::Xdg,sandbox,[&](const char* name) {
+        if(std::strcmp(name,"XDG_CONFIG_HOME")==0) return path_join(sandbox,"config");
+        if(std::strcmp(name,"XDG_DATA_HOME")==0) return path_join(sandbox,"data");
+        return std::string();
+    }));
+}
+
 std::string read_file(const std::string& path) {
     std::ifstream file(path);
     std::stringstream contents;
@@ -89,7 +99,7 @@ void test_paths_resolve_under_xdg() {
     setenv("XDG_CONFIG_HOME", path_join(sandbox, "config").c_str(), 1);
     setenv("XDG_DATA_HOME", path_join(sandbox, "data").c_str(), 1);
 
-    const AppPaths paths = AppPaths::resolve();
+    const AppPaths paths = sandbox_paths(sandbox);
     CHECK_STR_EQ(paths.config_dir, path_join(sandbox, "config/dualscreen"));
     CHECK_STR_EQ(paths.games_dir, path_join(sandbox, "config/dualscreen/games"));
     CHECK_STR_EQ(paths.settings_file, path_join(sandbox, "config/dualscreen/settings.json"));
@@ -237,15 +247,15 @@ void test_path_helpers() {
     CHECK_STR_EQ(path_stem("/a/b/Pokemon Platinum.nds"), "Pokemon Platinum");
     CHECK_STR_EQ(path_stem("noextension"), "noextension");
     CHECK_STR_EQ(path_dirname("/a/b/c.nds"), "/a/b");
-    setenv("HOME", "/home/tester", 1);
-    CHECK_STR_EQ(expand_user_path("~/roms"), "/home/tester/roms");
+    const std::string expected_roms=path_join(user_home_dir(),"roms");
+    CHECK_STR_EQ(expand_user_path("~/roms"), expected_roms);
     CHECK_STR_EQ(expand_user_path("/absolute"), "/absolute");
     CHECK_STR_EQ(expand_user_path("~notauser/x"), "~notauser/x");
 
     // absolute_path is the one that guarantees a path with a parent. "." is
     // the case that matters: path_dirname maps it to itself, so a browser that
     // ever stored a "." could never climb out of it.
-    CHECK_STR_EQ(absolute_path("~/roms"), "/home/tester/roms");
+    CHECK_STR_EQ(absolute_path("~/roms"), expected_roms);
     CHECK_STR_EQ(absolute_path("/a/./b/../c"), "/a/c");
     CHECK_STR_EQ(absolute_path("/a/b/"), "/a/b");
     CHECK_STR_EQ(absolute_path("/"), "/");
@@ -303,7 +313,7 @@ void test_game_config_round_trip() {
     const std::string sandbox = make_sandbox();
     setenv("XDG_CONFIG_HOME", path_join(sandbox, "config").c_str(), 1);
     setenv("XDG_DATA_HOME", path_join(sandbox, "data").c_str(), 1);
-    const AppPaths paths = AppPaths::resolve();
+    const AppPaths paths = sandbox_paths(sandbox);
 
     Settings settings;
     settings.default_bilinear_filtering = true;
@@ -398,7 +408,7 @@ void test_game_config_round_trip() {
 void test_game_config_preserves_unknown_keys() {
     const std::string sandbox = make_sandbox();
     setenv("XDG_CONFIG_HOME", path_join(sandbox, "config").c_str(), 1);
-    const AppPaths paths = AppPaths::resolve();
+    const AppPaths paths = sandbox_paths(sandbox);
     ensure_directory(paths.games_dir);
 
     const std::string sha1 = "0000000000000000000000000000000000000001";
@@ -430,7 +440,7 @@ void test_game_config_preserves_unknown_keys() {
 void test_game_config_survives_a_corrupt_file() {
     const std::string sandbox = make_sandbox();
     setenv("XDG_CONFIG_HOME", path_join(sandbox, "config").c_str(), 1);
-    const AppPaths paths = AppPaths::resolve();
+    const AppPaths paths = sandbox_paths(sandbox);
     ensure_directory(paths.games_dir);
 
     const std::string sha1 = "0000000000000000000000000000000000000002";
@@ -452,7 +462,7 @@ void test_game_config_survives_a_corrupt_file() {
 void test_mapping_profiles_round_trip() {
     const std::string sandbox = make_sandbox();
     setenv("XDG_CONFIG_HOME", path_join(sandbox, "config").c_str(), 1);
-    const AppPaths paths = AppPaths::resolve();
+    const AppPaths paths = sandbox_paths(sandbox);
     CHECK(MappingProfiles::load(paths).of("ds").empty());
 
     MappingProfiles profiles;
@@ -492,7 +502,7 @@ void test_settings_round_trip() {
     const std::string sandbox = make_sandbox();
     setenv("XDG_CONFIG_HOME", path_join(sandbox, "config").c_str(), 1);
     setenv("XDG_DATA_HOME", path_join(sandbox, "data").c_str(), 1);
-    const AppPaths paths = AppPaths::resolve();
+    const AppPaths paths = sandbox_paths(sandbox);
 
     Settings defaults = Settings::load(paths);
     CHECK_STR_EQ(defaults.system_dir, paths.default_system_dir);
@@ -659,7 +669,7 @@ void test_one_left_hand_for_every_layout_is_carried_over() {
     const std::string sandbox = make_sandbox();
     setenv("XDG_CONFIG_HOME", path_join(sandbox, "config").c_str(), 1);
     setenv("XDG_DATA_HOME", path_join(sandbox, "data").c_str(), 1);
-    const AppPaths paths = AppPaths::resolve();
+    const AppPaths paths = sandbox_paths(sandbox);
     CHECK(Settings::load(paths).save(paths));
 
     for (const char* hand : {"left", "right"}) {
@@ -694,7 +704,7 @@ void test_a_lone_device_is_the_gamepad_in_the_hand_and_the_television_on_a_dock(
     const std::string sandbox = make_sandbox();
     setenv("XDG_CONFIG_HOME", path_join(sandbox, "config").c_str(), 1);
     setenv("XDG_DATA_HOME", path_join(sandbox, "data").c_str(), 1);
-    const AppPaths paths = AppPaths::resolve();
+    const AppPaths paths = sandbox_paths(sandbox);
     // A file with nothing to say about it, or something unreadable, is Auto.
     {
         std::ofstream file(paths.settings_file);

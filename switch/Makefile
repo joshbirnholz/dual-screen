@@ -171,7 +171,7 @@ LOCAL_PLAY_CPPFILES := app.cpp local_play.cpp \
                external_frame_link.cpp external_screen_source.cpp \
                libretro_core.cpp libretro_screen_source.cpp core_input_sink.cpp \
                retro_keymap.cpp \
-               host_session.cpp save_exchange.cpp \
+               gamepad_stream.cpp host_session.cpp save_exchange.cpp \
                message_screen.cpp \
                data_management_screen.cpp \
                forwarder_icon.cpp steamgriddb.cpp forwarder_screen.cpp \

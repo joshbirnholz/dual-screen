@@ -1297,3 +1297,16 @@ date and hash in the buildbot's index, which is kept beside it as
 instead. A Switch's DS emulator is built into Dualscreen, and an Android
 device's or an iPhone's comes in its app, so those are updated with Dualscreen
 itself.
+
+
+## Wii U GamePad companion (experimental)
+
+Install the GamePad homebrew app and use an updated desktop host with its GamePad encoder module. The GamePad joins games; it does not run emulators or host games. Its picker lists hosts with game icons, and its control guide uses the GamePad's Nintendo button symbols. HOME opens the streamed quick menu, including the GamePad's screen identity and battery reading. Use the D-pad and A/B to navigate; + opens Settings.
+
+For motion, run **Dualscreen Motion Setup** once on the GamePad. After it reports **Calibration saved**, fully power the GamePad off and back on, then open **Dualscreen**. Calibration is saved locally, so subsequent connections do not query the input controller. The setup utility and physical motion direction/sensitivity still need hardware verification.
+
+When a compatible real GamePad is connected, **Settings → General → GamePad Brightness** adjusts its backlight from 5–100% with buttons or touch. It applies for the session; leaving the GamePad app restores its Homebrew Menu brightness. Controller notifications and other corner notices appear in the GamePad video too.
+
+For Remote Start, enable it on the PC and join a running game once to pair the GamePad. Its games then appear automatically as icons along the bottom of the GamePad home page, like the other companion clients. Use Down from the host list to reach the icons, Left/Right to select, and A to confirm, or tap an icon. Confirmation, waking and launch status appear as popups on Home; there is no separate Remote Start menu. Replacing a running game asks first, and the GamePad joins the game when ready.
+
+Compatible libretro cores can use the GamePad microphone. For Cemu on Linux, launch the host through `wup/run-with-microphone.sh` and select **Dualscreen GamePad** as Cemu's audio input device. Motion and microphone support in this test build still need physical-device verification. Setup, limits and the update procedure are in the [GamePad instructions](../wup/README.md).

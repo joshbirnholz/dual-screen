@@ -6,6 +6,8 @@
 
 // Opaque here on purpose: libretro.h stays out of this header.
 struct retro_hw_render_callback;
+struct retro_microphone;
+struct retro_microphone_params;
 #include <functional>
 #include <map>
 #include <string>
@@ -90,6 +92,8 @@ struct CoreOptionInfo {
 // instance is reached through a file-static pointer.
 class LibretroCore {
 public:
+    using MicrophoneCallback = std::function<int(int16_t*, std::size_t, uint32_t)>;
+    void set_microphone_callback(MicrophoneCallback callback) { microphone_callback_=std::move(callback); }
     using AudioCallback = std::function<void(const int16_t* interleaved_stereo, std::size_t frames)>;
 
     LibretroCore();
@@ -243,6 +247,14 @@ public:
     unsigned microphone_button() const { return mic_button_id_; }
 
 private:
+    MicrophoneCallback microphone_callback_;
+    std::vector<retro_microphone*> microphones_;
+    static retro_microphone* open_mic(const retro_microphone_params* params);
+    static void close_mic(retro_microphone* mic);
+    static bool mic_params(const retro_microphone* mic, retro_microphone_params* params);
+    static bool mic_state(retro_microphone* mic, bool active);
+    static bool mic_active(const retro_microphone* mic);
+    static int mic_read(retro_microphone* mic, int16_t* samples, std::size_t frames);
     // libretro frontend callbacks (static thunks -> active instance)
     static bool environment_thunk(unsigned command, void* data);
     static void video_refresh_thunk(const void* data, unsigned width, unsigned height, std::size_t pitch);

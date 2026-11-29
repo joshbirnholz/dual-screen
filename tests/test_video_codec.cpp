@@ -143,6 +143,7 @@ void test_the_picture_survives_the_round_trip() {
     std::string error;
     CHECK(encoder.open(software_config(), &error));
     video::DecoderConfig decoder_config;
+    decoder_config.backends={"h264"}; // This test compares CPU pixels, including on a Mac.
     CHECK_MSG(decoder.open(decoder_config, &error), "no decoder to test with: " + error);
 
     std::vector<uint32_t> sent;

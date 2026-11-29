@@ -203,6 +203,7 @@ std::string SettingsScreen::row_label(Row row) const {
 #if DS_REMOTE_START_HOST
         case Row::RemoteStart: return remote_start_on_ ? "Disable Remote Start" : "Enable Remote Start";
 #endif
+        case Row::GamePadBrightness: return "GamePad Brightness";
         case Row::UiSounds: return "Sound Effects";
 #if DS_TOUCH_DEVICE
         case Row::TouchControls: return "Touch Controls";
@@ -261,6 +262,7 @@ std::string SettingsScreen::row_value(Row row) const {
 #if DS_REMOTE_START_HOST
         case Row::RemoteStart: return std::string();
 #endif
+        case Row::GamePadBrightness: return std::to_string(gamepad_brightness_.value_or(70))+"%";
         case Row::UiSounds: return settings_.ui_sounds ? "On" : "Off";
 #if DS_TOUCH_DEVICE
         case Row::TouchControls: return settings_.touch_controls ? "On" : "Off";
@@ -318,6 +320,7 @@ std::vector<SettingsScreen::Item> SettingsScreen::group_items(SettingsGroup grou
                 add(Row::VideoHold);
                 add(Row::Vsync);
             }
+            if(gamepad_brightness_) add(Row::GamePadBrightness);
             add(Row::UiSounds);
             break;
         case SettingsGroup::Consoles: {
@@ -722,7 +725,14 @@ void SettingsScreen::press_row(SettingsScreenResult& result, const Geometry& geo
 #endif
 }
 
+void SettingsScreen::set_gamepad_brightness(std::optional<int> percent) {
+    if(percent) *percent=std::clamp(*percent,5,100);
+    if(gamepad_brightness_==percent) return;
+    gamepad_brightness_=percent;
+    if(open_) refresh_items();
+}
 bool SettingsScreen::is_slider(Row row) {
+    if(row==Row::GamePadBrightness) return true;
 #if DS_PLAYS_WII_U
     return row == Row::WiiUTvVolume;
 #else
@@ -732,6 +742,7 @@ bool SettingsScreen::is_slider(Row row) {
 }
 
 int SettingsScreen::slider_value(Row row) const {
+    if(row==Row::GamePadBrightness) return gamepad_brightness_.value_or(70)-5;
 #if DS_PLAYS_WII_U
     if (row == Row::WiiUTvVolume) return std::clamp(settings_.wii_u_tv_volume, 0, 100);
 #endif
@@ -739,11 +750,15 @@ int SettingsScreen::slider_value(Row row) const {
     return 0;
 }
 
-int SettingsScreen::slider_steps(Row row) const { return is_slider(row) ? 101 : 0; }
+int SettingsScreen::slider_steps(Row row) const { return row==Row::GamePadBrightness?96:is_slider(row)?101:0; }
 
 void SettingsScreen::set_slider(Row row, int value, SettingsScreenResult& result) {
     value = std::clamp(value, 0, std::max(0, slider_steps(row) - 1));
     if (value == slider_value(row)) return;
+    if(row==Row::GamePadBrightness) {
+        if(gamepad_brightness_) { gamepad_brightness_=value+5; result.gamepad_brightness=value+5; refresh_items(); }
+        return;
+    }
 #if DS_PLAYS_WII_U
     if (row == Row::WiiUTvVolume) settings_.wii_u_tv_volume = value;
 #endif
@@ -1589,6 +1604,7 @@ void SettingsScreen::describe_for_sound(UiSoundView& view) const {
                                    (settings_.wii_u_notify_controller_battery ? 8u : 0u) |
                                    (settings_.wii_u_notify_shader_compiling ? 16u : 0u) |
                                    (settings_.wii_u_notify_friends ? 32u : 0u));
+    mix_sound_state(view.rest, gamepad_brightness_.value_or(-1)+1);
     mix_sound_state(view.rest, settings_.ui_sounds ? 1u : 0u);
     mix_sound_state(view.rest, settings_.discord_status ? 1u : 0u);
     mix_sound_state(view.rest, settings_.web_play ? 1u : 0u);

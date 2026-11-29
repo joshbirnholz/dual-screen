@@ -1,0 +1,182 @@
+# Wii U GamePad companion
+
+The receiver-only companion runs on the GamePad itself using [libwup](https://github.com/ravensclawx/wup-homebrew). It receives games from updated desktop Dualscreen hosts and does not host or emulate games. Support for the other hosting platforms remains in progress.
+
+**Current status: v0.8.3 passed real-game testing on a wired SteamOS host.** The user confirmed good video, touch, controls and audio, with HOME opening the host quick menu. Version **0.8** addresses the reported UI/scaling omissions and adds motion, Remote Start and microphone input. Its GamePad build and focused software checks pass; the new hardware paths still need real-device confirmation.
+
+Version 0.8 uses the normal companion picker layout, discovers and assembles game icons, includes the app's Homebrew Menu icon, and draws Nintendo button artwork in tappable control guides. Games and streamed menus are filtered to the GamePad's resolution before encoding. The host renders a separate menu view with the GamePad screen icon, the GamePad's reported battery, and Nintendo button prompts. The decoder timing and two-frame cushion are unchanged.
+
+The private encoder module builds for desktop Linux, macOS and Windows (MinGW). SteamOS and Windows nightly downloads include it; Android, iOS and Switch host encoding remains unfinished. A host without the module refuses the connection with an explanation. This is not yet the promised support for every hosting platform. The old hardware-test app and sender remain separate for comparisons.
+
+## Install from the nightly release
+
+Update the SteamOS or Windows host through **Settings → System → Check for Updates**. Its download includes the GamePad encoder module, so a separate source build is not needed.
+
+Download [the GamePad companion](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad.wup) and copy it to `/apps/dualscreen.wup` with the Homebrew Menu's FTP server. For motion, also download [Motion Setup](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad-motion-setup.wup) and copy it to `/apps/dualscreen_motion_setup.wup`; run it once and fully power the GamePad off and back on after it reports success. No firmware is bundled or replaced.
+
+The GamePad app currently updates by replacing its `.wup` file; it does not yet check and install updates itself. CI publishes fresh homebrew files alongside the desktop and other client releases.
+
+## Normal-host integration test (v0.8)
+
+Build an updated host and its private encoder module:
+
+```sh
+cmake -S . -B build
+cmake --build build --target dualscreen -j4
+sh wup/build-module.sh
+```
+
+Place `wup/build/host/libdualscreen_gamepad.so` (Linux) or `libdualscreen_gamepad.dylib` (macOS) beside the host executable. Alternatively, set `DUALSCREEN_GAMEPAD_MODULE` to its absolute path. `tools/build-steamos.sh` now builds and copies the module beside its normal host executable. On macOS, the root desktop/test build additionally needs `-DDUALSCREEN_PORTABLE=OFF`.
+
+Build the GamePad apps using the SDK command below. Copy **`wup/build/apps/dualscreen.wup`** to the GamePad, launch it, and choose a host running a game. A connects; B leaves the picker. Both devices must use this updated build: the normal protocol is now version 28, which prevents older hosts from mistaking raw GamePad video for ordinary H.264.
+
+The host composes the selected companion layout into 854×480 video and maps touch through the same placement and rotation. HOME opens/closes the host menu; D-pad/A/B work its pages; + opens Settings, and touch operates the streamed host UI. Disconnect leaves the GamePad app through normal kernel teardown. Keep Ethernet on the host for the first real-game test. Verify gameplay, both sticks, audio, layout changes, touch, HOME/Continue and Disconnect. Motion uses timestamped raw input and a saved factory calibration file. Copy `dualscreen_motion_setup.wup` to `/apps/` and run **Dualscreen Motion Setup** once. Wait for **Calibration saved**, fully power the GamePad off and back on, then open **Dualscreen**. The companion never reads the input controller's EEPROM at startup: those queries disrupted input in v0.8. Direct factory reads happen only in the setup utility. Motion axes/gain and the setup utility still need hardware verification. The host rejects invalid calibration rather than inventing a gain.
+
+With v0.8.5 on both ends, **Settings → General → GamePad Brightness** appears only while a compatible real GamePad is connected. Pad buttons or touch adjust its physical backlight from 5–100% for the current session; leaving the app restores the Homebrew Menu level. Controller notices and other Dualscreen corner alerts are composited into the GamePad feed during gameplay and menus. Clean reference frames are sent at least every two seconds to help video recover, but the reported long-session corruption still needs hardware investigation.
+
+### Remote Start
+
+Enable **Remote Start** on the PC, then join a running game from the updated GamePad app once. The normal host grants the same pairing token it gives other companions; the GamePad saves it in its own filesystem. Reopen Dualscreen: games from paired computers appear automatically as icons along the bottom of Home. There is no separate Remote Start menu. Press Down from the last host to reach the icons, Left/Right to move among them, and Up to return to the host list; touch works too. Choosing an icon opens a confirmation popup on Home. A paired sleeping computer can be woken with its advertised hardware addresses. Starting a different game while one is running requires confirmation before closing it. After launch, the GamePad joins the matching game beacon automatically.
+
+### Microphone
+
+The GamePad records 48 kHz mono PCM when requested. Compatible libretro cores receive it through the standard microphone interface at their requested sample rate. While the GamePad is connected, supported melonDS cores switch from synthesized blow noise to recorded microphone input; disconnect restores the previous blow/hold behavior.
+
+For Wii U games on SteamOS/Linux, expose it as a temporary capture device for Cemu:
+
+```sh
+bash wup/run-with-microphone.sh ./build/dualscreen
+```
+
+In Cemu's audio input settings, select **Dualscreen GamePad**. The helper uses `pactl` and PipeWire/PulseAudio's [pipe-source module](https://docs.pipewire.org/page_pulse_module_pipe_source.html), creates a private FIFO, and removes the capture source when the host exits. Running this helper explicitly keeps GamePad capture enabled while it is connected. The ordinary libretro path requests capture only while a core reads it. Slow capture consumers do not block video or retain an unbounded audio backlog. Cemu routing and physical microphone quality still need a real Linux/GamePad test.
+
+The decoder pacing, two-frame cushion, fragment repair and audio reorder buffer come from the validated probe. The private module exposes only a versioned function table; its patched x264 symbols are hidden so they cannot replace a normal host's FFmpeg/x264 implementation. Audio is resampled to 48 kHz and sent from a separate 5 ms clock with bounded buffering; the host's UI sounds are mixed into that stream.
+
+Focused software verification:
+
+```sh
+sh wup/test.sh
+cmake --build build --target test_gamepad_wire gamepad_host_driver test_protocol test_session -j4
+ctest --test-dir build -R '^(test_protocol|test_session|test_gamepad_wire)$' --output-on-failure
+python3 wup/tests/session_smoke.py
+python3 wup/tests/remote_start_smoke.py
+```
+
+The loopback test runs the actual C discovery/control client against `HostSession` and the real private encoder, with a UDP decoder stub. It checks joining, game controls, host-menu actions, continuous menu video, audio packets and disconnect. It does not validate the hardware decoder or the host's GPU menu readback. The Remote Start test uses the actual launch service and checks persisted pairing, the game list, icon decoding and an authorized launch. The core test checks microphone handle/state lifecycle and delivery at a requested 16 kHz rate. The wire test checks the GamePad's packet encoder against the ordinary C++ protocol and verifies bounded beacon parsing and touch mapping.
+
+
+Real-GamePad testing with the x86-64 Linux sender over Ethernet produced 2,945 frames (about 49 seconds) with one initial keyframe, no recovery requests, decoder stops/rejections, retransmissions, skipped refreshes, late video sends, audio underruns or reorder-buffer overruns. Video send gaps were 16.7 ms; the largest arrival gap was 24 ms, and queued audio stayed around 35–40 ms. The user reported no visible or audible issues. Keep this v0.6 path as the known working baseline.
+
+The Mac-over-Wi-Fi run remained unstable, with repeated decoder stops, audio interruptions and visible vertical wrapping. The supplied recording shows bottom button indicators reappearing higher on the display. The wired result establishes that this behavior is not inevitable for the GamePad decoder, but does not identify its exact cause: CPU, OS and the sending network connection all changed. A mostly static drawing probe also does not establish performance for busy game content or every hosting platform.
+
+Version **0.6 streams the test menu from the host**. HOME/Continue change only input/menu state while video stays open; the app no longer stops/reopens the decoder or switches its memory into native menu drawing. Real-GamePad testing confirms HOME works again with this streamed-menu path. The red-screen trigger is avoided in that test; the underlying SDK fault has not been diagnosed. Disconnect now ends the test app and returns to the Homebrew Menu through normal libwup/kernel cleanup, rather than drawing a waiting screen after stopping video.
+
+A solid red screen is the kernel's fatal-fault screen. HOME cannot dismiss it. Hold Power until the GamePad turns off, then restart it.
+
+## Hardware probe (v0.6)
+
+1. Use wup-homebrew **2.x**, with its standalone kernel and current video API. Version 1 ran around Nintendo's firmware and is not compatible with this build. Connect to Wi-Fi in the Homebrew Menu.
+2. Copy `build/apps/dualscreen_hardware_test.wup` to `/apps/dualscreen_hardware_test.wup` over the Homebrew Menu's FTP File Sharing, or use its Netloader:
+
+   ```sh
+   python3 "$WUP_SDK/libwup/tools/wuplink.py" build/apps/dualscreen_hardware_test.wup
+   ```
+
+   For Netloader, press Y in the Homebrew Menu first.
+3. Open **Dualscreen Hardware Test** on the GamePad. On the Mac that built it, run:
+
+   ```sh
+   ./build/host/dualscreen-gamepad-probe
+   ```
+
+   Discovery uses UDP broadcast. If it cannot find the pad, supply its IP:
+
+   ```sh
+   ./build/host/dualscreen-gamepad-probe 192.168.1.50
+   ```
+
+4. Draw on the screen. The picture is held and encoded on the computer, so the line follows a complete input/video round trip. A steady 440 Hz tone sounds while touching; moving vertically does not change its pitch. Left/Right change the ink; Up/Down change brush size. X clears the page and briefly rumbles. The dots at the bottom show buttons; two dots at the right show the sticks.
+5. Press HOME to open the **streamed** test menu. Choose **Continue** with A or touch; B or HOME also resumes. These actions leave the decoder and media stream running. **Disconnect to Homebrew Menu** ends the GamePad test app and closes the Mac sender. Reopen the test app to connect again. B on the initial waiting screen returns to the Homebrew Menu.
+
+Please report whether the picture is correct, drawing feels responsive, sound works, both sticks/buttons respond, and HOME/Continue and Disconnect avoid the red screen. A photo or description of any corruption helps distinguish bitstream errors from network loss.
+
+The test is 854×480 at approximately 59.94 Hz, CRF 18 with a 10 Mbit/s ceiling. The sender holds a two-frame cushion to avoid starving the hardware decoder; this is a starting point for measurement, not a final latency claim. It repeats the latest picture at each refresh if the source stalls. To try a lower network load:
+
+```sh
+WUPSTREAM_KBPS=6000 ./build/host/dualscreen-gamepad-probe
+```
+
+Audio is generated on a separate 48 kHz sample clock in 5 ms chunks, so a repeated or delayed picture does not interrupt the test tone. Display-phase corrections are limited to 100 microseconds per feedback window; network jitter no longer adjusts the nominal refresh frequency.
+
+For streamed-menu version **0.6**, replace the installed `.wup` as well as rebuilding the Mac sender. First test HOME, Continue and Disconnect. Capture `GamePad live:` lines if the red screen returns. The Mac sender must also be restarted with the new executable for the streamed menu to work. The startup message must say `GamePad receiver v0.6`. To inspect receiver and host timing statistics:
+
+```sh
+WUPSTREAM_DEBUG=1 ./build/host/dualscreen-gamepad-probe
+python3 "$WUP_SDK/libwup/tools/wuplog.py"
+```
+
+The sender applies the same DSCP marking and macOS video service class as normal Dualscreen sessions, and raises only its own media threads' QoS. Startup should print `Mac media priority: IP=set Wi-Fi service=set` on macOS. Version 0.6 makes no direct radio-control calls. The experimental ioctl queries timed out on the installed firmware. Radio settings are left to the homebrew kernel.
+
+The receiver reports once a second while `WUPSTREAM_DEBUG=1`:
+
+- `recovery` / `repair`: application video resets and requested packet pieces.
+- `decode-reject` / `decoder-stop`: frames the SDK refused and transitions into hardware keyframe-needed state. Menu reopening is excluded from the hardware stop count.
+- `video-queue` / `video-gap` / `loop-gap`: hardware queued frames, largest video packet arrival gap and largest active receiver-loop gap in milliseconds.
+- `audio-missing` / `audio-overrun` / `audio-empty`: audio packet gaps replaced with silence, bounded reorder-buffer resets and playback queue underrun transitions.
+- `audio-queue`: playback queue depth in milliseconds, including the SDK's startup lead. The small reorder buffer defers writes when this queue is full; it no longer drops every packet above the target depth.
+- `menu`: 1 while the streamed menu is open. Video decoding and audio packet handling continue, so this state should not itself cause a decoder restart.
+
+Each `GamePad live:` row is followed by `Mac delivery:`. `video-send-gap` and `audio-send-gap` measure the largest intervals between source sends in milliseconds, so they can be compared with GamePad arrival gaps. Version 0.6 prints `receiver-mode=streamed-menu kernel-api=N`, identifying the menu path and installed kernel API version. Capture both rows together.
+
+Counters are cumulative within the running test app. After Disconnect, the Mac also prints audio scheduling hitches, video keyframes, skipped refreshes, late video sends and worst send lateness. Include several live lines captured while drawing, plus the final lines, when reporting remaining freezes or crackling.
+
+## Build
+
+Use a current wup-homebrew checkout, tested against revision `7482e98fb1a34eaca8fdadf64b7c0b304970a1e4`. Needs LLVM/Clang, LLD, Python with Pillow and Meson, Ninja, Git, make and a host C compiler. The script builds a native test sender on macOS/Linux; Windows and console encoder integration are future work. The first build downloads the SDK's pinned dependencies and patched x264 source.
+
+```sh
+export WUP_SDK=/absolute/path/to/wup-homebrew
+# Set PYTHON to your virtual environment's Python if needed.
+sh build.sh
+sh test.sh
+python3 tests/sender_smoke.py
+```
+
+Artifacts: `build/apps/dualscreen.wup`, `build/apps/dualscreen_hardware_test.wup` and `build/host/dualscreen-gamepad-probe`. Build products are ignored by Git. The receiver uses about 600 KiB of fixed reassembly storage, rejects oversized and malformed fragments, requests missing pieces, and falls back to a keyframe after a 45 ms repair deadline. The SDK owns the decoder/display buffers.
+
+## SteamOS / Linux Ethernet comparison
+
+The host-only sender needs no GamePad SDK:
+
+```sh
+sh build-host.sh
+```
+
+A prebuilt **x86-64 Linux** package is at `build/packages/dualscreen-gamepad-probe-linux-x86_64.tar.gz`. It contains a static musl binary, `run.sh`, licenses and corresponding source. Keep the GamePad v0.6 app. On the SteamOS PC, connect Ethernet, disable its Wi-Fi for the comparison, extract the archive in your home folder and run `./run.sh` in Desktop Mode. Stop the Mac sender and reopen the GamePad test before connecting the PC. An IP argument bypasses discovery: `./run.sh <GamePad-IP>`.
+
+The sender is cross-compiled and its ELF architecture, static linkage, archive hashes and executable permissions have been checked. The user subsequently verified it on a real SteamOS PC over Ethernet with no reported issues in the roughly 49-second probe run described above. The legacy `Mac delivery:` label describes the current sender, including on Linux. `Wi-Fi service=unavailable` is expected on Linux because that particular service-class socket option is Apple-specific; IP traffic marking still applies. Changing the computer also changes CPU/OS, so this is a useful comparison rather than a test changing only the Mac's Wi-Fi connection.
+
+`build-linux-static.py` preserves the Zig 0.14.1 + NASM cross-build recipe. Native Linux builds need a compiler, make, Git and optionally NASM for optimized x86 assembly. SteamOS users should use the prebuilt package or a development container rather than modify the read-only OS.
+
+## Software bitstream validation
+
+The recovered upstream checker reconstructs the headers the GamePad decoder assumes, then uses FFmpeg to decode the stream. Run it against a loopback capture:
+
+```sh
+DSWP_BITSTREAM_DUMP="$PWD/build/tests/probe.h264" python3 tests/sender_smoke.py
+python3 third_party/wupstream/drcverify.py build/tests/probe.h264 - 854 480
+```
+
+The current capture decoded all 308 encoded frames without errors, including menu changes. Sampled decoded images showed stable screen geometry. This narrows the investigation toward delivery/recovery and the device display path; it does not establish the hardware cause. With `-` as the source, the checker's printed PSNR compares the decoded file to itself and is not a quality measurement.
+
+## Remaining work
+
+- Validate v0.8's physical motion axes/gain, microphone, picker interactions and separate menu rendering on the real GamePad.
+- Confirm the new Linux build and busy-game scaling cost, preserving the verified low-latency transport.
+- Package and measure the specialized encoder on Windows, mobile and console hosts. Desktop results do not establish those devices' CPU budget.
+- Home keeps up to 16 game shortcuts across six paired computers, with six icons visible at once. Each computer's background library reply is bounded to 128 games / 128 KiB. Visible icons and shortcuts are cached locally for sleeping computers. Test larger libraries, revocation and wake behavior; wake relays and grouping duplicate games across computers remain future work.
+- Native picker fonts currently cover ASCII. Expand glyph coverage for non-Latin game titles.
+
+The old hardware probe still uses its separate test discovery. The normal companion negotiates a GamePad media capability over Dualscreen's standard session, and Remote Start uses the existing authenticated service and pairing rules.
+
+The SDK and recovered WUP Stream source are GPL-3.0-or-later. See `third_party/wupstream/ORIGIN.md` and `COPYING`; the SDK's Inter font retains its SIL Open Font License. Preserve corresponding source and notices when distributing the binary.

@@ -12,3 +12,6 @@ switch/melonds_deko/build/
 __pycache__/
 .deps-windows/
 dualscreen-windows.zip
+
+# Pinned GamePad SDK checkout used by CI.
+.wup-sdk/

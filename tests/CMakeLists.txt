@@ -615,3 +615,10 @@ if(Python3_Interpreter_FOUND)
              COMMAND ${Python3_EXECUTABLE} -c "import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])"
                      ${CMAKE_SOURCE_DIR}/assets/windows/dualscreen.manifest)
 endif()
+
+# The tiny GamePad wire encoder is checked against the normal C++ protocol.
+dualscreen_add_test(test_gamepad_wire)
+add_executable(gamepad_host_driver gamepad_host_driver.cpp)
+target_link_libraries(gamepad_host_driver PRIVATE dualscreen_core)
+add_executable(gamepad_remote_host_driver gamepad_remote_host_driver.cpp)
+target_link_libraries(gamepad_remote_host_driver PRIVATE dualscreen_core)

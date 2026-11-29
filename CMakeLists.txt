@@ -205,6 +205,7 @@ add_library(dualscreen_core STATIC
     src/layout/layout.cpp
     src/net/companion_session.cpp
     src/net/discovery.cpp
+    src/net/gamepad_stream.cpp
     src/net/host_session.cpp
     src/net/protocol.cpp
     src/net/launch_service.cpp
@@ -278,7 +279,8 @@ target_link_libraries(dualscreen_core
 # A save state's time is written the way the Mac's own region and 24-Hour Time
 # setting say -- see device_time_style().
 if(APPLE)
-    target_link_libraries(dualscreen_core PUBLIC "-framework CoreFoundation")
+    target_link_libraries(dualscreen_core PUBLIC "-framework CoreFoundation"
+        "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox")
 endif()
 
 # PUBLIC so that anything linking the core -- the companion client included --
@@ -385,7 +387,8 @@ target_link_libraries(dualscreen-companion PRIVATE
     Threads::Threads
 )
 if(APPLE)
-    target_link_libraries(dualscreen-companion PRIVATE "-framework CoreFoundation")
+    target_link_libraries(dualscreen-companion PRIVATE "-framework CoreFoundation"
+        "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox")
 endif()
 # The same answer the core got, so both ends of a session agree about whether
 # there is a codec before they try to negotiate one.

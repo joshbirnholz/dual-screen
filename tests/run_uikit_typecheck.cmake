@@ -32,7 +32,7 @@ foreach(tv IN ITEMS 0 1)
     execute_process(
         COMMAND "${COMPILER}" -fsyntax-only -x objective-c -fobjc-runtime=macosx -fblocks
                 -Wall -Wextra -Werror
-                -DTARGET_OS_IPHONE=1 "-DTARGET_OS_TV=${tv}"
+                -UTARGET_OS_IPHONE -UTARGET_OS_TV -DTARGET_OS_IPHONE=1 "-DTARGET_OS_TV=${tv}"
                 "-I${STUB_DIR}" "${SOURCE}"
         RESULT_VARIABLE result
         OUTPUT_VARIABLE output

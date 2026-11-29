@@ -152,3 +152,14 @@ The Android device on Data Management's game page is the robot's head, drawn
 by that script rather than copied. The Android robot is reproduced or modified
 from work created and shared by Google and used according to terms described
 in the Creative Commons 3.0 Attribution License.
+
+## Wii U GamePad streaming and homebrew
+
+The private host encoder in `wup/third_party/wupstream` is derived from
+[ravensclawx/wup-homebrew](https://github.com/ravensclawx/wup-homebrew),
+GPL-3.0-or-later; its licence and provenance are included as `COPYING` and
+`ORIGIN.md`. It builds x264 at the revision pinned in `build.sh`, with the
+included GamePad patch. Desktop release packages include the encoder licence.
+The GamePad apps are built against libwup at the pinned revision in CI; no
+Nintendo firmware is distributed. Inter font data in `wup/` is SIL OFL 1.1;
+see `wup/FONT-LICENSE.txt`.

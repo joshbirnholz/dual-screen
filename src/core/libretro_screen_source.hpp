@@ -74,6 +74,8 @@ public:
     void close();
 
     void set_audio_callback(AudioCallback callback);
+    void set_microphone_callback(LibretroCore::MicrophoneCallback callback);
+    void set_gamepad_microphone(bool enabled);
     void set_rumble_callback(LibretroCore::RumbleCallback callback) {
         core_->set_rumble_callback(std::move(callback));
     }
@@ -214,6 +216,7 @@ private:
     bool blit_unavailable_reported_ = false;
     bool first_gpu_crop_reported_ = false;
     bool silence_reported_ = false;
+    bool gamepad_microphone_ = false;
     // Frames the core has run since it last presented a new picture. Counted
     // where frames are run, not where screens are drawn: a game paused under
     // a menu is drawn a hundred times over without running once, and that is

@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+mkdir -p build/tests
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    probe/reassembly.c tests/reassembly_test.c -o build/tests/reassembly-test
+build/tests/reassembly-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    tests/refresh_clock_test.c -lm -o build/tests/refresh-clock-test
+build/tests/refresh-clock-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    probe/audio_buffer.c tests/audio_buffer_test.c -o build/tests/audio-buffer-test
+build/tests/audio-buffer-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror \
+    tests/media_priority_test.c -lpthread -o build/tests/media-priority-test
+build/tests/media-priority-test
+
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    tests/menu_state_test.c -o build/tests/menu-state-test
+build/tests/menu-state-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    host/menu_render.c tests/menu_render_test.c host/fonts.c -o build/tests/menu-render-test
+build/tests/menu-render-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror \
+    tests/control_driver.c -lz -o build/tests/control-driver
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    tests/companion_data_test.c -lz -o build/tests/companion-data-test
+build/tests/companion-data-test
+
+${CXX:-c++} -std=c++17 -g -Wall -Wextra -Werror \
+    tests/mic_pipe_test.cpp -lpthread -o build/tests/mic-pipe-test
+build/tests/mic-pipe-test
+python3 tests/mic_helper_test.py

@@ -1,4 +1,4 @@
-# Builds Dualscreen for SteamOS, Windows, the Switch and Android on every push, and
+# Builds Dualscreen for SteamOS, Windows, the Switch, Android and Wii U GamePad on every push, and
 # publishes them together as one rolling pre-release, "nightly", on this
 # repository's Releases page: the newest build always in the same place, which
 # is what an app checking for updates will look at.
@@ -50,7 +50,7 @@ jobs:
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            build-essential cmake pkg-config git ca-certificates nasm \
+            build-essential cmake pkg-config git ca-certificates nasm python3 \
             libsdl2-dev libgl-dev zlib1g-dev libzstd-dev nlohmann-json3-dev \
             libva-dev libdrm-dev
       - uses: actions/checkout@v4
@@ -66,11 +66,20 @@ jobs:
         env:
           DUALSCREEN_IN_CONTAINER: '1'
         run: ./tools/build-steamos.sh
+      - name: GamePad integration checks
+        run: |
+          cc -std=c11 -O2 wup/tests/control_driver.c -lz -o build/tests/control-driver
+          mkdir -p wup/build/tests
+          cp build/tests/control-driver wup/build/tests/control-driver
+          python3 wup/tests/session_smoke.py
+          python3 wup/tests/remote_start_smoke.py
       - name: Package
         run: |
           mkdir -p dist/dualscreen
           cp build/dualscreen build/dualscreen-companion dist/dualscreen/
           cp -L build/lib*.so* dist/dualscreen/ 2>/dev/null || true
+          test -s dist/dualscreen/libdualscreen_gamepad.so
+          cp wup/third_party/wupstream/COPYING dist/dualscreen/GamePad-encoder-LICENSE.txt
           strip --strip-debug dist/dualscreen/dualscreen dist/dualscreen/dualscreen-companion
           tar -C dist -czf dualscreen-steamos.tar.gz dualscreen
       - uses: actions/upload-artifact@v4
@@ -253,11 +262,56 @@ jobs:
           name: android
           path: dualscreen-android.apk
 
+  gamepad:
+    name: Wii U GamePad
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ravensclawx/wup-homebrew
+          ref: 7482e98fb1a34eaca8fdadf64b7c0b304970a1e4
+          path: .wup-sdk
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-19 lld-19 llvm-19 build-essential zlib1g-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python tools
+        run: python -m pip install pillow meson ninja
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .wup-sdk/libwup/build/sdk
+            .wup-sdk/libwup/third_party
+          key: wup-sdk-linux-llvm19-7482e98-py312-v1
+      - name: Receiver checks
+        run: sh wup/test.sh
+      - name: Build homebrew apps
+        env:
+          WUP_SDK: ${{ github.workspace }}/.wup-sdk
+          LLVM_BIN: /usr/lib/llvm-19/bin
+        run: sh wup/build-apps.sh
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp wup/build/apps/dualscreen.wup dist/dualscreen-gamepad.wup
+          cp wup/build/apps/dualscreen_motion_setup.wup dist/dualscreen-gamepad-motion-setup.wup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamepad
+          path: dist/*.wup
+          if-no-files-found: error
+
   publish:
     name: Publish
-    needs: [steamos, windows, switch, switch2, android]
+    needs: [steamos, windows, switch, switch2, android, gamepad]
     # Whatever was built, even if something else was not.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/claude/emulator-display-streaming-xnfjj0' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -277,6 +331,7 @@ jobs:
           [ -f dist/Dualscreen.nro ] || missing="$missing Switch"
           [ -f dist/Dualscreen-Switch2.nro ] || missing="$missing Switch 2"
           [ -f dist/dualscreen-android.apk ] || missing="$missing Android"
+          [ -f dist/dualscreen-gamepad.wup ] && [ -f dist/dualscreen-gamepad-motion-setup.wup ] || missing="$missing GamePad"
           short="${GITHUB_SHA::7}"
           cat > dist/version.json <<EOF
           {"build": ${{ github.run_number }}, "commit": "${GITHUB_SHA}", "branch": "${GITHUB_REF_NAME}", "built": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
@@ -289,6 +344,9 @@ jobs:
             echo "- **Switch**: \`Dualscreen.nro\` -- copy it to \`/switch/\` on the SD card."
             echo "- **Switch 2** (kaiHEN): \`Dualscreen-Switch2.nro\` -- copy it to \`/switch/\` on the SD card. It joins games on other devices; it does not play DS games itself yet."
             echo "- **Android**: \`dualscreen-android.apk\`."
+            echo "- **Wii U GamePad**: \`dualscreen-gamepad.wup\` -- copy to \`/apps/dualscreen.wup\` using the Homebrew Menu's FTP server. Receiver only; joins games on a desktop host."
+            echo "- **GamePad motion setup**: \`dualscreen-gamepad-motion-setup.wup\` -- run once, wait for Calibration saved, then fully power the GamePad off and on."
+            echo "SteamOS and Windows downloads include the GamePad encoder module; no separate host build is needed."
             if [ "${{ needs.android.result }}" = "success" ] && [ "${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" != "true" ]; then
               echo
               echo "The APK is signed with a key made for this build alone: it will not install over another build."

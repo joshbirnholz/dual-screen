@@ -64,8 +64,14 @@ void test_hello_round_trip() {
     CHECK(decode_hello(payload.data(), payload.size(), received));
     CHECK(!received.has_pointer);
 
-    // A build from before the question was asked stops one byte short, and
+    // A build from before the pointer and GamePad questions were asked
+    // stops two bytes short, and
     // still decodes -- as a device with a pointer, which is what was assumed.
+    payload.pop_back();
+    HelloMessage before_gamepad;
+    CHECK(decode_hello(payload.data(), payload.size(), before_gamepad));
+    CHECK(!before_gamepad.gamepad_stream);
+    CHECK(!before_gamepad.has_pointer);
     payload.pop_back();
     HelloMessage older;
     older.has_pointer = false;

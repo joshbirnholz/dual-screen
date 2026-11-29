@@ -1,0 +1,58 @@
+#pragma once
+#include <SDL.h>
+#include <atomic>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+#include "../../wup/host/module_api.h"
+#include "audio/ui_sounds.hpp"
+
+namespace ds::net {
+// Owns the private encoder module and the paced stream. Publishing copies into
+// bounded storage; a stalled GamePad never blocks the emulation thread.
+class GamePadStream {
+public:
+    ~GamePadStream();
+    bool start(const std::string& address, std::string* error);
+    void stop();
+    bool failed() const { return failed_; }
+    bool ready() const { return ready_; }
+    bool input(wupstream_input_t& out);
+    static std::vector<uint8_t> scale(const void* pixels, int width, int height, int stride,
+                                      bool bgra, bool flip, int out_width, int out_height);
+    void picture(const void* rgba, int width, int height, int stride, bool bgra, bool flip = false);
+    void audio(const int16_t* samples, std::size_t frames, uint32_t rate);
+    int microphone(int16_t* samples, std::size_t frames, uint32_t rate);
+    void sound(UiSound sound);
+    void overlay(const void* rgba,int width,int height);
+    static void blend_overlay(uint8_t* rgba,const uint8_t* overlay,std::size_t pixels);
+    int brightness();
+    void set_brightness(int percent);
+    void rumble(bool on) { rumble_ = on; }
+    // Maps a touch through the letterbox used by picture().
+    static bool touch(int x, int y, int width, int height, int& out_x, int& out_y);
+private:
+    void run(std::string address);
+    void play_audio(wupstream* pad);
+    void* module_ = nullptr;
+    const dswp_api* api_ = nullptr;
+    std::thread worker_;
+    std::atomic<bool> quit_{false}, failed_{false}, ready_{false}, rumble_{false};
+    std::mutex mutex_;
+    wupstream_input_t input_{};
+    bool have_input_ = false, fresh_ = false;
+    std::vector<uint8_t> picture_,overlay_;
+    bool overlay_fresh_=false;
+    std::deque<int16_t> audio_;
+    uint32_t audio_rate_ = 0;
+    double audio_phase_ = 0;
+    std::deque<int16_t> microphone_;
+    double microphone_phase_ = 0;
+    std::atomic<uint64_t> microphone_until_{0};
+    std::atomic<int> brightness_{-1};
+    UiSoundPack sound_pack_;
+    UiSoundMixer sounds_;
+};
+}

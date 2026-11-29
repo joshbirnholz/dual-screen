@@ -66,6 +66,7 @@ std::vector<BiosFileStatus> check_bios_files(const std::string& system_dir);
 struct SettingsScreenResult {
     bool close_requested = false;
     bool settings_changed = false;
+    std::optional<int> gamepad_brightness;
     // Its Data Management row was chosen: the app opens it, and comes back
     // here when it is left.
     bool open_data_management = false;
@@ -114,6 +115,7 @@ public:
 
     void open(const Settings& settings, const std::vector<CoreStatus>& cores);
     void close() { open_ = false; }
+    void set_gamepad_brightness(std::optional<int> percent);
     // The settings it shows and hands back, replaced: after the app has
     // changed one itself -- the Wii U program, once Cemu is downloaded.
     void refresh_settings(const Settings& settings) { settings_ = settings; }
@@ -273,6 +275,7 @@ private:
         // first in an alert that says what it will do.
         RemoteStart,
 #endif
+        GamePadBrightness,
         UiSounds,
 #if DS_TOUCH_DEVICE
         // A controller on the screen while no pad is connected.
@@ -312,6 +315,8 @@ private:
     // Where the knob is drawn, gliding to its value.
     float slider_shown_ = -1.0f;
     std::chrono::steady_clock::time_point slider_shown_at_{};
+
+    std::optional<int> gamepad_brightness_;
 
     // melonDS's rows, in order.
     enum class MelonRow {
