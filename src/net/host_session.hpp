@@ -16,6 +16,7 @@
 #include "input/ds_input.hpp"
 #include "net/discovery.hpp"
 #include "net/gamepad_stream.hpp"
+#include "net/gamepad_motion.hpp"
 #include "util/battery.hpp"
 #include "net/protocol.hpp"
 #include "net/transport.hpp"
@@ -406,6 +407,7 @@ public:
     void publish_screens(const ScreenPixels& top, const ScreenPixels& bottom, uint64_t serial);
     void set_gamepad_layout(const Layout& layout, const SystemScreens& screens);
     bool is_gamepad_companion() const { return gamepad_ && has_companion(); }
+    uint32_t gamepad_pressing() const;
     bool streams_gamepad_menu() const { return gamepad_ && has_companion() && (shared_.menu_open || shared_.settings_open); }
     int read_gamepad_microphone(int16_t* samples, std::size_t frames, uint32_t rate);
     BatteryReading gamepad_battery() const;
@@ -636,6 +638,7 @@ private:
     uint32_t audio_sequence_[3] = {0, 0, 0};
 
     std::unique_ptr<GamePadStream> gamepad_;
+    GamePadMotion gamepad_motion_;
     uint32_t gamepad_buttons_ = 0;
     bool gamepad_touching_ = false, gamepad_input_gate_ = false;
     int gamepad_touch_x_ = 0, gamepad_touch_y_ = 0;

@@ -442,6 +442,7 @@ bool HostSession::start(const Config& config, std::string* error) {
 }
 
 void HostSession::stop(bool companion_quits_too) {
+    gamepad_motion_ = {};
     gamepad_.reset();
     gamepad_layout_.reset(); gamepad_placements_.clear();
     gamepad_buttons_ = 0; gamepad_input_gate_ = false; gamepad_touching_ = false;
@@ -760,6 +761,7 @@ void HostSession::refresh_beacon() {
 }
 
 void HostSession::drop_companion(const std::string& reason) {
+    gamepad_motion_ = {};
     gamepad_.reset();
     gamepad_layout_.reset(); gamepad_placements_.clear();
     gamepad_buttons_ = 0; gamepad_touching_ = false; gamepad_serial_ = UINT64_MAX;
@@ -3076,6 +3078,14 @@ void HostSession::publish_gamepad_menu(const void* rgba, int width, int height, 
     gamepad_menu_width_ = width; gamepad_menu_height_ = height;
     gamepad_->picture(rgba, width, height, width * 4, false, bottom_up);
 }
+uint32_t HostSession::gamepad_pressing() const {
+    uint32_t buttons = 0;
+    const uint32_t bits[] = {WUPSTREAM_A,WUPSTREAM_B,WUPSTREAM_X,WUPSTREAM_Y,WUPSTREAM_L,WUPSTREAM_R,
+        WUPSTREAM_PLUS,WUPSTREAM_MINUS,WUPSTREAM_UP,WUPSTREAM_DOWN,WUPSTREAM_LEFT,WUPSTREAM_RIGHT,
+        WUPSTREAM_ZL,WUPSTREAM_ZR,WUPSTREAM_L3,WUPSTREAM_R3};
+    for (unsigned i=0;i<sizeof(bits)/sizeof(*bits);++i) if (gamepad_buttons_ & bits[i]) buttons |= 1u<<i;
+    return buttons;
+}
 void HostSession::poll_gamepad() {
     if (!gamepad_) return;
     if (gamepad_->failed()) { drop_companion("The GamePad stopped answering."); return; }
@@ -3090,6 +3100,7 @@ void HostSession::poll_gamepad() {
     }
     gamepad_buttons_ = in.buttons;
     const bool menu = streams_gamepad_menu();
+    const auto motion = gamepad_motion_.sample(in, menu);
     const auto press = [&](MenuAction action) {
         if (menu_presses_.size() >= kMaxQueuedMenuPresses) return;
         MenuPress p; p.has_action = true; p.action = action; menu_presses_.push_back(p);
@@ -3130,10 +3141,7 @@ void HostSession::poll_gamepad() {
         gamepad_input_gate_ = false;
     }
     DsInputState input;
-    const uint32_t bits[] = {WUPSTREAM_A,WUPSTREAM_B,WUPSTREAM_X,WUPSTREAM_Y,WUPSTREAM_L,WUPSTREAM_R,
-        WUPSTREAM_PLUS,WUPSTREAM_MINUS,WUPSTREAM_UP,WUPSTREAM_DOWN,WUPSTREAM_LEFT,WUPSTREAM_RIGHT,
-        WUPSTREAM_ZL,WUPSTREAM_ZR,WUPSTREAM_L3,WUPSTREAM_R3};
-    for (unsigned i=0;i<sizeof(bits)/sizeof(*bits);++i) if (in.buttons & bits[i]) input.buttons |= 1u<<i;
+    input.buttons = gamepad_pressing();
     const auto stick = [](int v) { return static_cast<int16_t>(std::clamp(v*32767/1100,-32767,32767)); };
     input.circle_x=stick(in.lx); input.circle_y=stick(-in.ly);
     input.c_stick_x=stick(in.rx); input.c_stick_y=stick(-in.ry);
@@ -3148,7 +3156,7 @@ void HostSession::poll_gamepad() {
             GamePadStream::touch(in.tx,in.ty,size.width,size.height,input.touch_x,input.touch_y);
     }
     InputMessage message;
-    if (system_profile(config_.system).uses_motion) message.motion=gamepad_motion(in);
+    if (system_profile(config_.system).uses_motion) message.motion=motion;
     message.buttons=input.buttons; message.touching=input.touching;
     message.touch_x=static_cast<int16_t>(input.touch_x); message.touch_y=static_cast<int16_t>(input.touch_y);
     message.circle_x=input.circle_x; message.circle_y=input.circle_y;

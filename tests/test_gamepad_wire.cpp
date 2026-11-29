@@ -50,7 +50,7 @@ int main() {
     const auto converted=gamepad_motion(motion);
     CHECK(converted.present); CHECK_EQ(converted.sampled_us,123456u);
     CHECK(std::abs(converted.accel_y-9.80665f)<0.001f);
-    CHECK(std::abs(converted.gyro_x-1.5707963f)<0.001f);
+    CHECK(std::abs(converted.gyro_x-10.053096f)<0.001f);
     // Independent known poses/directed rotations from the guided hardware log.
     const int poses[6][3]={{0,0,-8192},{0,0,8192},{-8192,0,0},{8192,0,0},{0,8192,0},{0,-8192,0}};
     const float gravity[6][3]={{0,1,0},{0,-1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
@@ -66,10 +66,46 @@ int main() {
     for(int turn=0;turn<3;++turn) {
         for(int axis=0;axis<3;++axis) motion.gyro[axis]=turns[turn][axis];
         const auto turned=gamepad_motion(motion);
-        CHECK(std::abs(turned.gyro_x-angular[turn][0]*1.5707963f)<0.001f);
-        CHECK(std::abs(turned.gyro_y-angular[turn][1]*1.5707963f)<0.001f);
-        CHECK(std::abs(turned.gyro_z-angular[turn][2]*1.5707963f)<0.001f);
+        CHECK(std::abs(turned.gyro_x-angular[turn][0]*10.053096f)<0.001f);
+        CHECK(std::abs(turned.gyro_y-angular[turn][1]*10.053096f)<0.001f);
+        CHECK(std::abs(turned.gyro_z-angular[turn][2]*10.053096f)<0.001f);
     }
+    // Independent recorded turns: integrate the measured raw gyro over each
+    // full gesture and compare with its accelerometer-derived physical angle.
+    const float raw_integral[] = {-6581.3185f,-12524.926f};
+    const float physical_degrees[] = {55.45f,100.86f};
+    const int gyro_span[] = {153791,155414};
+    for(int i=0;i<2;++i) {
+        wupstream_input_t recorded{};
+        recorded.motion_calibration_valid=3; recorded.motion_sampled_us=1;
+        for(int axis=0;axis<3;++axis) {
+            recorded.motion_calibration[axis+3]=8192;
+            recorded.motion_calibration[axis+9]=gyro_span[i];
+        }
+        recorded.motion_calibration[12]=200;
+        recorded.gyro[1]=static_cast<int>(raw_integral[i]);
+        const float degrees = std::abs(gamepad_motion(recorded).gyro_x)*180/3.14159265f;
+        CHECK(std::abs(degrees-physical_degrees[i])<5);
+    }
+    GamePadMotion tracker;
+    motion.motion_calibration[12]=200;
+    for(int i=0;i<3;++i) {
+        motion.motion_calibration[i+9]=155000;
+        motion.accel[i]=0; motion.gyro[i]=i==1 ? -1100 : 300;
+    }
+    motion.accel[2]=-8192;
+    for(int n=0;n<170;++n) { motion.motion_sampled_us=1000000+n*5000; tracker.sample(motion,false); }
+    auto still=tracker.sample(motion,false);
+    CHECK(std::abs(still.gyro_x)<0.001f && std::abs(still.gyro_y)<0.001f && std::abs(still.gyro_z)<0.001f);
+    // A one-second turn arrives immediately, including the first and last
+    // sample. No smoothing tail; a held gameplay turn does not become bias.
+    motion.gyro[1]+=10898;
+    motion.motion_sampled_us+=5000;
+    CHECK(std::abs(tracker.sample(motion,false).gyro_x-1.5707f)<0.002f);
+    for(int n=0;n<220;++n) { motion.motion_sampled_us+=5000; tracker.sample(motion,false); }
+    CHECK(std::abs(tracker.sample(motion,false).gyro_x-1.5707f)<0.002f);
+    motion.gyro[1]-=10898; motion.motion_sampled_us+=5000;
+    CHECK(std::abs(tracker.sample(motion,false).gyro_x)<0.001f);
     motion.motion_calibration[0]=INT32_MIN; CHECK(!gamepad_motion(motion).present);
     motion.motion_calibration_valid=0; CHECK(!gamepad_motion(motion).present);
     return test::finish("gamepad wire");

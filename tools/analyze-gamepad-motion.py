@@ -40,13 +40,26 @@ def analyze(path):
             raise ValueError(f'{stage}: rotation is not isolated enough to identify its axis')
         gyro_axes[output]=(order[0]+1)*(positive if integral[order[0]]>0 else -positive)
         rotations[stage]={'raw_integral':integral,'dominance':dominance}
+        # Gravity independently measures pitch/roll angle, without using gyro
+        # units or asking the player to turn through an exact number of degrees.
+        if stage != 'turn_screen_left':
+            ends=[]
+            for batch in (rows[:8],rows[-8:]):
+                ends.append([(statistics.median(r[f'accel_{i}'] for r in batch)-calibration[i])/abs(calibration[i+3]-calibration[i]) for i in range(3)])
+            a,b=ends
+            cosine=sum(x*y for x,y in zip(a,b))/math.sqrt(sum(x*x for x in a)*sum(x*x for x in b))
+            angle=math.degrees(math.acos(max(-1,min(1,cosine))))
+            axis=order[0]
+            factory_angle=abs(integral[axis])*calibration[12]/abs(calibration[axis+9]-calibration[axis+6])
+            rotations[stage].update(gravity_angle_degrees=angle,
+                                    gyro_gain_against_gravity=angle/factory_angle)
     if len({abs(axis) for axis in gyro_axes})!=3:
         raise ValueError('directed rotations did not identify three distinct axes')
     return {'convention':'signed one-based raw axes, in SDL x/y/z order',
             'accel_axes':fits[0][1],'accel_rms_g':math.sqrt(fits[0][0]/18),
             'accel_runner_up_error_ratio':fits[1][0]/max(fits[0][0],1e-12),
             'gyro_axes':gyro_axes,'rotations':rotations,
-            'gyro_gain':'not fitted; factory speed units require independent verification'}
+            'gyro_gain':'measured against gravity; factory speed units remain undocumented'}
 
 
 if __name__=='__main__':

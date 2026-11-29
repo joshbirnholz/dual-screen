@@ -14,6 +14,7 @@ int main() {
     std::vector<uint32_t> pixels(256*192,0xff40a0e0u);
     HostSession::ScreenPixels image{pixels.data(),256,192,256,PixelChannelOrder::Rgba};
     HostSession::SharedState state;
+    bool raw_menu_button=false;
     bool joined=false, button=false, opened=false, confirm=false, left=false, microphone=false,settings=false,brightness=false;
     uint64_t serial=0; double phase=0;
     const uint64_t begin=monotonic_millis(); uint64_t last_audio=begin;
@@ -31,7 +32,13 @@ int main() {
             while (host.take_menu_press(press)) if (press.has_action && press.action==MenuAction::Settings) { settings=true; } else if (press.has_action && press.action==MenuAction::Confirm) {
                 confirm=true; state.menu_open=false; host.set_session_state(state);
             }
-            if (host.streams_gamepad_menu()) host.publish_gamepad_menu(pixels.data(),256,192);
+            if (host.streams_gamepad_menu()) {
+                if (host.gamepad_pressing()) {
+                    raw_menu_button=true;
+                    if (host.companion_input().buttons) return 2;
+                }
+                host.publish_gamepad_menu(pixels.data(),256,192);
+            }
             host.publish_screens(image,image,++serial);
             if (now-last_audio>=5) {
                 int16_t pcm[480];
@@ -43,5 +50,5 @@ int main() {
     }
     host.stop(); SDL_Quit();
     std::cout<<"joined="<<joined<<" game-button="<<button<<" host-menu="<<opened<<" confirm="<<confirm<<" brightness="<<brightness<<" settings="<<settings<<" microphone="<<microphone<<" disconnected="<<left<<'\n';
-    return joined&&button&&opened&&confirm&&settings&&brightness&&microphone&&left?0:1;
+    return raw_menu_button&&joined&&button&&opened&&confirm&&settings&&brightness&&microphone&&left?0:1;
 }
