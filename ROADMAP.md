@@ -50,7 +50,13 @@ numbers can change freely.
   unverified. The stream log shows a clean 12 seconds followed by repeated
   decoder rejection, not rising packet loss. v0.8.12 restores requested-only
   IDRs, ends unrecoverable decoder loops and logs engine/ring registers.
-  Validate axes and decoder containment; the underlying decoder fault is open.
+  Hardware confirms v0.8.12 has correct axes and stable video/audio, with no
+  stalls or corruption in the latest session. Keep that streaming path unchanged.
+  The next host update keeps a real GamePad in its controller role across view
+  swaps, exposes raw menu presses for Change Order, restores remote controllers
+  when reconnecting the GamePad slot, and corrects the measured gyro rate scale
+  with in-memory stationary bias correction. Validate role changes/rebinding and
+  immediate motion response on hardware.
   Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
   support/performance checks for the remaining hosting platforms. Add the

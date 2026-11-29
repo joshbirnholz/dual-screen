@@ -275,6 +275,21 @@ each was taken. Nothing here turns that into an orientation, because Cemu
 already does, with sensor fusion tuned to what a real GamePad reports. Sending
 it a second opinion about which way is up would be worse than sending it none.
 
+The physical Wii U GamePad sends raw UIC samples and factory calibration.
+Its axis map is measured from six gravity poses and directed turns. The factory
+speed byte's units are undocumented: treating it as degrees per second produced
+only 8.56° and 16.12° during gravity-measured 55.45° and 100.86° turns. The host
+uses a measured 6.4 gain, agreeing with those independent angles within 3%.
+`tools/analyze-gamepad-motion.py` reproduces the comparison from a guided CSV.
+This scale is measured on the tested GamePad; broader hardware validation remains.
+A stable interval of at least 750 ms learns the resting gyro offset in memory,
+without a setup app or saved calibration. Once learned, it stays fixed during
+gameplay; opening a menu allows another stationary update. Angular velocity is
+not smoothed, so a turn starts and stops with the sensor samples. As with any
+stationary detector without an external reference, a sufficiently slow, steady
+yaw during initial settling can be mistaken for a resting offset; resting the
+GamePad briefly with a menu open refreshes it.
+
 On a Switch, which of its six-axis axes is which is not documented anywhere and
 was got wrong repeatedly, so it is no longer asserted: the app works it out from
 the console's own accelerometer, since the direction the ground lies in turns

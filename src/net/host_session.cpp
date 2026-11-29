@@ -442,6 +442,7 @@ bool HostSession::start(const Config& config, std::string* error) {
 }
 
 void HostSession::stop(bool companion_quits_too) {
+    gamepad_motion_ = {};
     gamepad_.reset();
     gamepad_layout_.reset(); gamepad_placements_.clear();
     gamepad_buttons_ = 0; gamepad_input_gate_ = false; gamepad_touching_ = false;
@@ -760,6 +761,7 @@ void HostSession::refresh_beacon() {
 }
 
 void HostSession::drop_companion(const std::string& reason) {
+    gamepad_motion_ = {};
     gamepad_.reset();
     gamepad_layout_.reset(); gamepad_placements_.clear();
     gamepad_buttons_ = 0; gamepad_touching_ = false; gamepad_serial_ = UINT64_MAX;
@@ -3098,6 +3100,7 @@ void HostSession::poll_gamepad() {
     }
     gamepad_buttons_ = in.buttons;
     const bool menu = streams_gamepad_menu();
+    const auto motion = gamepad_motion_.sample(in, menu);
     const auto press = [&](MenuAction action) {
         if (menu_presses_.size() >= kMaxQueuedMenuPresses) return;
         MenuPress p; p.has_action = true; p.action = action; menu_presses_.push_back(p);
@@ -3153,7 +3156,7 @@ void HostSession::poll_gamepad() {
             GamePadStream::touch(in.tx,in.ty,size.width,size.height,input.touch_x,input.touch_y);
     }
     InputMessage message;
-    if (system_profile(config_.system).uses_motion) message.motion=gamepad_motion(in);
+    if (system_profile(config_.system).uses_motion) message.motion=motion;
     message.buttons=input.buttons; message.touching=input.touching;
     message.touch_x=static_cast<int16_t>(input.touch_x); message.touch_y=static_cast<int16_t>(input.touch_y);
     message.circle_x=input.circle_x; message.circle_y=input.circle_y;

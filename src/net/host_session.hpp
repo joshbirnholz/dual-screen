@@ -16,6 +16,7 @@
 #include "input/ds_input.hpp"
 #include "net/discovery.hpp"
 #include "net/gamepad_stream.hpp"
+#include "net/gamepad_motion.hpp"
 #include "util/battery.hpp"
 #include "net/protocol.hpp"
 #include "net/transport.hpp"
@@ -637,6 +638,7 @@ private:
     uint32_t audio_sequence_[3] = {0, 0, 0};
 
     std::unique_ptr<GamePadStream> gamepad_;
+    GamePadMotion gamepad_motion_;
     uint32_t gamepad_buttons_ = 0;
     bool gamepad_touching_ = false, gamepad_input_gate_ = false;
     int gamepad_touch_x_ = 0, gamepad_touch_y_ = 0;
