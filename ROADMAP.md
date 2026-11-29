@@ -31,7 +31,10 @@ numbers can change freely.
   cache persistence and navigation pass focused checks; hardware validation
   remains. SteamOS and Windows release builds now package the private
   encoder; CI builds the pinned-SDK GamePad companion and Motion Setup as
-  nightly assets. Validate brightness/notices, cursor rings/settings,
+  nightly assets. Motion Setup failed on hardware with an ambiguous error;
+  v0.8.7 splits factory-read/checksum and storage errors and saves a report.
+  Obtain the hardware report to identify the calibration failure.
+  Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
   support/performance checks for the remaining hosting platforms. Add the
   GamePad's own HTTPS update/install flow; CI publishing alone is not self-update. Expand native text glyph coverage and Remote Start's

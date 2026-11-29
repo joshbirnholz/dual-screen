@@ -1,8 +1,14 @@
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE 1
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <zlib.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#define DSWC_MOTION_STORE "motion.dat"
 #define RGB(r,g,b) ((uint16_t)((((unsigned)(r)>>3)<<11)|(((unsigned)(g)>>2)<<5)|((unsigned)(b)>>3)))
 static int wup_inflate(void *out,unsigned *size,const void *in,unsigned length) {
     z_stream z={0}; z.next_in=(Bytef *)in; z.avail_in=length; z.next_out=out; z.avail_out=*size;
@@ -45,6 +51,17 @@ int main(void) {
     gyro[18]=90; put16(accel+12,dswc_crc16(accel,12)); put16(gyro+19,dswc_crc16(gyro,19));
     dswc_motion_calibration calibration; dswc_motion_load(&calibration,read_factory);
     assert(calibration.valid==3 && calibration.values[0]==10 && calibration.values[3]==8202 && calibration.values[12]==90);
+    // Exercise real file replacement and failure reporting in an isolated folder.
+    char directory[]="/tmp/dualscreen-motion-XXXXXX",previous[4096];
+    assert(getcwd(previous,sizeof previous) && mkdtemp(directory) && !chdir(directory));
+    assert(dswc_crc16((const uint8_t *)"123456789",9)==0x6f91);
+    assert(dswc_motion_save(&calibration));
+    dswc_motion_calibration persisted;
+    assert(dswc_motion_restore(&persisted) && !memcmp(&persisted,&calibration,sizeof persisted));
+    assert(!remove(DSWC_MOTION_STORE) && !mkdir(DSWC_MOTION_STORE,0700));
+    assert(!dswc_motion_save(&calibration) && errno==EISDIR);
+    assert(access(DSWC_MOTION_STORE ".tmp",F_OK)!=0);
+    assert(!rmdir(DSWC_MOTION_STORE) && !chdir(previous) && !rmdir(directory));
     uint8_t saved[DSWC_MOTION_RECORD]; dswc_motion_encode(saved,&calibration);
     dswc_motion_calibration loaded; assert(dswc_motion_decode(&loaded,saved));
     assert(!memcmp(&loaded,&calibration,sizeof loaded));

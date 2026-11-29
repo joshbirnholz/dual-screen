@@ -1303,7 +1303,7 @@ itself.
 
 Install the GamePad homebrew app and use an updated desktop host with its GamePad encoder module. The GamePad joins games; it does not run emulators or host games. Its picker lists hosts with game icons, and its control guide uses the GamePad's Nintendo button symbols. HOME opens the streamed quick menu, including the GamePad's screen identity and battery reading. Use the D-pad and A/B to navigate; + opens Settings.
 
-For motion, run **Dualscreen Motion Setup** once on the GamePad. After it reports **Calibration saved**, fully power the GamePad off and back on, then open **Dualscreen**. Calibration is saved locally, so subsequent connections do not query the input controller. The setup utility and physical motion direction/sensitivity still need hardware verification.
+For motion, run **Dualscreen Motion Setup** once on the GamePad. After it reports **Calibration saved**, fully power the GamePad off and back on, then open **Dualscreen**. Calibration is saved locally, so subsequent connections do not query the input controller. If setup fails, its results distinguish factory-read/checksum failures from storage failures. Photograph the results or retrieve `/dualscreen-motion-setup.log` through the Homebrew Menu FTP server. The result screen stays open for two minutes; fully power off before reopening Dualscreen. The setup utility and physical motion direction/sensitivity still need hardware verification.
 
 When a compatible real GamePad is connected, **Settings → General → GamePad Brightness** adjusts its backlight from 5–100% with buttons or touch. It applies for the session; leaving the GamePad app restores its Homebrew Menu brightness. Controller notifications and other corner notices appear in the GamePad video too.
 
