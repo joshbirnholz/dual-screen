@@ -33,7 +33,9 @@ numbers can change freely.
   encoder; CI builds the pinned-SDK GamePad companion and Motion Setup as
   nightly assets. Motion Setup failed on hardware with an ambiguous error;
   v0.8.7 splits factory-read/checksum and storage errors and saves a report.
-  Obtain the hardware report to identify the calibration failure.
+  The hardware report returned all-zero EEPROM data, before any save attempt.
+  v0.8.8 matches the reference flasher's 60 us command/argument gap with
+  setup-only, bounded SPI reads. Validate factory reads on hardware.
   Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
   support/performance checks for the remaining hosting platforms. Add the

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "wup.h"
-#include "wupk.h"
+#include "eeprom.h"
 #include "../companion/motion_store.h"
 #include <errno.h>
 WUP_APP("Dualscreen Motion Setup");
@@ -20,8 +20,13 @@ static int read_factory(unsigned address,uint8_t *out,unsigned size) {
     // separately from a complete reply whose checksum or values are invalid.
     for(unsigned i=0;i<size;++i) {
         unsigned a=address+i;
-        uint8_t q[4]={3,(uint8_t)(a>>8),(uint8_t)a,1};
-        r->error=WUPK->uic(q,4,out+i,1);
+        // A bounded, interrupt-protected staged transaction preserves the
+        // command/argument delay missing from the kernel's combined call.
+        for(int attempt=0;attempt<3;++attempt) {
+            r->error=dswe_read_factory_byte(a,out+i);
+            if(r->error!=-3) break;
+            wup_sleep(5);
+        }
         if(r->error) return -1;
         r->bytes[i]=out[i]; r->read_size=i+1;
         wup_sleep(5);
@@ -36,7 +41,7 @@ static void line(FILE *log,int y,const char *text) {
 int main(void) {
     gfx_fill(0,0,854,480,RGB(13,15,23));
     gfx_text(&font_title,40,65,"Dualscreen Motion Setup",RGB(235,240,247));
-    gfx_text(&font_body,735,65,"v0.8.7",RGB(153,166,189));
+    gfx_text(&font_body,735,65,"v0.8.8",RGB(153,166,189));
     gfx_text(&font_body,40,125,"Reading factory calibration...",RGB(153,166,189));
     gfx_present_all();
     dswc_motion_calibration calibration; dswc_motion_load(&calibration,read_factory);
@@ -59,6 +64,7 @@ int main(void) {
     snprintf(text,sizeof text,"Accelerometer: %s    Gyroscope: %s",
         calibration.valid&1?"OK":"Unavailable",calibration.valid&2?"OK":"Unavailable");
     line(log,155,text);
+    if(log) fprintf(log,"Reader: staged UIC command, 60 us command/argument delay (v0.8.8)\n");
     for(unsigned i=0;i<read_count;++i) {
         const factory_read *r=&reads[i];
         if(r->error) snprintf(text,sizeof text,"%04X: Read error %d at %04X",r->address,r->error,r->address+r->read_size);
