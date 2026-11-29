@@ -2,7 +2,10 @@
 #pragma once
 #include "motion.h"
 #include <stdio.h>
+#include <errno.h>
+#ifndef DSWC_MOTION_STORE
 #define DSWC_MOTION_STORE "/dualscreen-motion.dat"
+#endif
 #define DSWC_MOTION_RECORD 62
 static inline void dswc_motion_encode(uint8_t out[DSWC_MOTION_RECORD],const dswc_motion_calibration *c) {
     memset(out,0,DSWC_MOTION_RECORD); memcpy(out,"DSMC",4); out[4]=1; out[5]=(uint8_t)c->valid;
@@ -28,5 +31,6 @@ static inline int dswc_motion_save(const dswc_motion_calibration *c) {
     int ok=fwrite(record,1,sizeof record,f)==sizeof record;
     if(fclose(f)) ok=0;
     if(ok && !rename(DSWC_MOTION_STORE ".tmp",DSWC_MOTION_STORE)) return 1;
-    remove(DSWC_MOTION_STORE ".tmp"); return 0;
+    int saved_errno=errno;
+    remove(DSWC_MOTION_STORE ".tmp"); errno=saved_errno; return 0;
 }
