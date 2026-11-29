@@ -14,7 +14,7 @@
 #include <arpa/inet.h>
 #ifdef DSWP_NORMAL_CLIENT
 #include "../companion/session.h"
-#include "../companion/motion_store.h"
+#include "../companion/motion_factory.h"
 #include "../companion/brightness.h"
 static int stream_brightness;
 static dswc_motion_calibration motion_calibration;
@@ -127,6 +127,25 @@ static void packet(const uint8_t *p, unsigned n, const struct sockaddr_in *from,
 }
 int main(void) {
     clock_previous=wup_us();
+#ifdef DSWP_NORMAL_CLIENT
+    // Read factory values at every launch before networking/video starts.
+    // Keep them in RAM; no setup app or calibration file is involved.
+    dswc_motion_factory_load(&motion_calibration);
+    printf("GamePad factory motion calibration: accel=%s gyro=%s\n",motion_calibration.valid&1?"ok":"unavailable",motion_calibration.valid&2?"ok":"unavailable");
+    uint32_t input_sequence=*WUPK->report_seq;
+    int input_live=0;
+    for(int i=0;i<20;++i) {
+        wup_sleep(5);
+        if(*WUPK->report_seq!=input_sequence) { input_live=1; break; }
+    }
+    if(!input_live) {
+        gfx_fill(0,0,854,480,RGB(13,15,23));
+        gfx_text(&font_picker_title,40,65,"Dualscreen",RGB(235,240,247));
+        gfx_text(&font_picker_row,40,135,"The GamePad's input controller stopped responding.",RGB(235,240,247));
+        gfx_text(&font_picker_detail,40,185,"Fully power the GamePad off and back on, then try again.",RGB(153,166,189));
+        gfx_present_all(); wup_sleep(12000); return 1;
+    }
+#endif
     if (wup_net_init()<0) { printf("Join Wi-Fi in the Homebrew Menu first\n"); return 1; }
     fd=socket(AF_INET,SOCK_DGRAM,0);
     struct sockaddr_in me={0}; me.sin_family=AF_INET; me.sin_port=htons(50000);
@@ -138,11 +157,9 @@ int main(void) {
     int tos=0xb8; setsockopt(fd,IPPROTO_IP,IP_TOS,&tos,sizeof tos);
 #endif
 #ifdef DSWP_NORMAL_CLIENT
-    // The separate setup utility reads the UIC once; session startup only reads a file.
     stream_brightness=wup_backlight_level();
-    dswc_motion_restore(&motion_calibration);
-    printf("GamePad factory motion calibration: accel=%s gyro=%s\n",motion_calibration.valid&1?"ok":"unavailable",motion_calibration.valid&2?"ok":"unavailable");
     dswc_init();
+    if(motion_calibration.valid!=3) snprintf(session_notice,sizeof session_notice,"Motion is unavailable: the factory calibration could not be read.");
 #endif
     dswp_reset(&rx); draw(); unsigned held=wup_buttons();
     static uint8_t buf[1536] __attribute__((aligned(4)));

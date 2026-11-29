@@ -345,7 +345,7 @@ jobs:
             echo "- **Switch 2** (kaiHEN): \`Dualscreen-Switch2.nro\` -- copy it to \`/switch/\` on the SD card. It joins games on other devices; it does not play DS games itself yet."
             echo "- **Android**: \`dualscreen-android.apk\`."
             echo "- **Wii U GamePad**: \`dualscreen-gamepad.wup\` -- copy to \`/apps/dualscreen.wup\` using the Homebrew Menu's FTP server. Receiver only; joins games on a desktop host."
-            echo "- **GamePad motion setup**: \`dualscreen-gamepad-motion-setup.wup\` -- run once, wait for Calibration saved, then fully power the GamePad off and on."
+            echo "- **GamePad motion diagnostics (optional)**: \`dualscreen-gamepad-motion-setup.wup\` -- optional troubleshooting utility; the main GamePad app reads its factory motion values automatically, without a calibration file."
             echo "SteamOS and Windows downloads include the GamePad encoder module; no separate host build is needed."
             if [ "${{ needs.android.result }}" = "success" ] && [ "${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" != "true" ]; then
               echo
