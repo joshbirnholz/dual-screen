@@ -161,5 +161,7 @@ GPL-3.0-or-later; its licence and provenance are included as `COPYING` and
 `ORIGIN.md`. It builds x264 at the revision pinned in `build.sh`, with the
 included GamePad patch. Desktop release packages include the encoder licence.
 The GamePad apps are built against libwup at the pinned revision in CI; no
-Nintendo firmware is distributed. Inter font data in `wup/` is SIL OFL 1.1;
+Nintendo firmware is distributed. The setup-only EEPROM SPI/DMA reader is
+derived from that SDK's `kernel/src/spi.c` and reference flash tool's
+`wup/uic.c`, also GPL-3.0-or-later. Inter font data in `wup/` is SIL OFL 1.1;
 see `wup/FONT-LICENSE.txt`.

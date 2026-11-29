@@ -31,6 +31,10 @@ ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror \
     tests/control_driver.c -lz -o build/tests/control-driver
 
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    tests/eeprom_protocol_test.c -o build/tests/eeprom-protocol-test
+build/tests/eeprom-protocol-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     tests/companion_data_test.c -lz -o build/tests/companion-data-test
 build/tests/companion-data-test
 
