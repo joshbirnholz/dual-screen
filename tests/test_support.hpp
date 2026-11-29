@@ -7,6 +7,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace test {
 

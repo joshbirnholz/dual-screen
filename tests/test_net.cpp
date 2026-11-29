@@ -360,9 +360,16 @@ void test_streams_enable_keepalive_with_a_short_idle_time() {
         // be asked. So only that it is on is checked there.
         continue;
 #endif
+#if defined(TCP_KEEPIDLE)
+        const int idle_option = TCP_KEEPIDLE;
+#elif defined(TCP_KEEPALIVE)
+        const int idle_option = TCP_KEEPALIVE;
+#else
+        continue;
+#endif
         int idle_seconds = 0;
         length = sizeof(idle_seconds);
-        CHECK(::getsockopt(descriptor, IPPROTO_TCP, TCP_KEEPIDLE, DS_SOCKOPT_OUT(&idle_seconds), &length) == 0);
+        CHECK(::getsockopt(descriptor, IPPROTO_TCP, idle_option, DS_SOCKOPT_OUT(&idle_seconds), &length) == 0);
         // The OS default is two hours -- ten seconds' worth of probing has to
         // have actually been configured, not left at that default.
         CHECK_MSG(idle_seconds > 0 && idle_seconds <= 10,

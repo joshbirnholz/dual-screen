@@ -23,8 +23,14 @@ foreach(file ${FILES})
     configure_file("${SOURCE_DIR}/${file}" "${WORK_DIR}/${file}" COPYONLY)
 endforeach()
 
+set(PLATFORM_WARNINGS "")
+if(CMAKE_HOST_APPLE)
+    # The non-Linux fallback intentionally carries unused Linux transport fields.
+    list(APPEND PLATFORM_WARNINGS -Wno-unused-private-field)
+endif()
+
 execute_process(
-    COMMAND "${COMPILER}" -std=c++17 -Wall -Wextra -Werror
+    COMMAND "${COMPILER}" -std=c++17 -Wall -Wextra -Werror ${PLATFORM_WARNINGS}
             -I "${WORK_DIR}"
             -c "${WORK_DIR}/core/external_frame_link.cpp"
             -o "${WORK_DIR}/external_frame_link.o"
@@ -43,7 +49,7 @@ endif()
 # The audio stretcher, which Cemu vendors the same way for the screen it plays
 # itself -- see audio/audio_stretch.hpp.
 execute_process(
-    COMMAND "${COMPILER}" -std=c++17 -Wall -Wextra -Werror
+    COMMAND "${COMPILER}" -std=c++17 -Wall -Wextra -Werror ${PLATFORM_WARNINGS}
             -I "${WORK_DIR}"
             -c "${WORK_DIR}/audio/audio_stretch.cpp"
             -o "${WORK_DIR}/audio_stretch.o"

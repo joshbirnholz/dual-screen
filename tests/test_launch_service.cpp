@@ -25,8 +25,8 @@ using namespace ds::net;
 namespace {
 
 // Below 32768, as the save exchange test's are, and apart from them.
-constexpr uint16_t kQueryPort = 29943;
-constexpr uint16_t kPort = 29944;
+constexpr uint16_t kQueryPort = 29961;
+constexpr uint16_t kPort = 29962;
 constexpr uint16_t kWakeQueryPort = 29947;
 constexpr uint16_t kWakePort = 29948;
 

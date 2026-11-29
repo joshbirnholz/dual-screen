@@ -3,6 +3,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -857,13 +858,15 @@ bool SaveStore::set_aside(const SaveInfo& info, const std::string& reason, std::
     }
     std::vector<uint8_t> bytes;
     if (!read_save(info, bytes, error)) return false;
-    // Named for when it was set aside, to the millisecond, so that the names
-    // sort in that order however many land in one second.
+    // APFS can finish several writes in one millisecond. Reserve monotonically
+    // increasing timestamps so random ID suffixes cannot reorder or prune them.
+    static std::atomic<int64_t> last_stamp{0};
+    const int64_t wall=std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    int64_t previous=last_stamp.load(),millis;
+    do { millis=std::max(wall,previous+1); } while(!last_stamp.compare_exchange_weak(previous,millis));
     char stamp[20];
-    std::snprintf(stamp, sizeof(stamp), "%013lld",
-                  static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                             std::chrono::system_clock::now().time_since_epoch())
-                                             .count()));
+    std::snprintf(stamp, sizeof(stamp), "%013lld",static_cast<long long>(millis));
     const std::string id = std::string(stamp) + "-" + new_save_version_id().substr(0, 6);
     if (!write_file_atomically(path_join(directory, id + kSaveExtension), bytes.data(), bytes.size(),
                                error)) {
