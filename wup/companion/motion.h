@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Factory EEPROM offsets/CRC documented by libdrc's device-config.cpp:
+// Offsets are relative to the configuration blob beginning at EEPROM 0x1100.
+// Physical map: https://kuribo64.net/wup/doku.php?id=uic#command_03
+// Factory record offsets/CRC are documented by libdrc's device-config.cpp:
 // https://github.com/opencma/libdrc/blob/master/src/device-config.cpp
 #pragma once
 #include "wire.h"
@@ -15,7 +17,8 @@ static inline int32_t dswc_s24(const uint8_t *p) {
 }
 static inline void dswc_motion_load(dswc_motion_calibration *c,int (*read)(unsigned,uint8_t *,unsigned)) {
     memset(c,0,sizeof *c);
-    const unsigned accel[]={0x1213,0x111e,0x119e},gyro[]={0x112c,0x11ac};
+    const unsigned base=0x1100;
+    const unsigned accel[]={base+0x213,base+0x11e,base+0x19e},gyro[]={base+0x12c,base+0x1ac};
     uint8_t b[21];
     for(unsigned j=0;j<3;++j) if (!read(accel[j],b,14) && dswc_crc16(b,12)==dswc_u16(b+12)) {
         int valid=1;
