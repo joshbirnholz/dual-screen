@@ -35,7 +35,10 @@ numbers can change freely.
   v0.8.7 splits factory-read/checksum and storage errors and saves a report.
   The hardware report returned all-zero EEPROM data, before any save attempt.
   v0.8.8 matches the reference flasher's 60 us command/argument gap with
-  setup-only, bounded SPI reads. Validate factory reads on hardware.
+  setup-only, bounded SPI reads. The next report contains a valid neighboring
+  volume-record CRC, confirming transport works; calibration addresses were
+  0x100 too low. v0.8.9 uses configuration base 0x1100 with a physical EEPROM
+  blob regression fixture. Validate corrected calibration reads on hardware.
   Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
   support/performance checks for the remaining hosting platforms. Add the

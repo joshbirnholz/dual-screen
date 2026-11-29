@@ -41,7 +41,7 @@ static void line(FILE *log,int y,const char *text) {
 int main(void) {
     gfx_fill(0,0,854,480,RGB(13,15,23));
     gfx_text(&font_title,40,65,"Dualscreen Motion Setup",RGB(235,240,247));
-    gfx_text(&font_body,735,65,"v0.8.8",RGB(153,166,189));
+    gfx_text(&font_body,735,65,"v0.8.9",RGB(153,166,189));
     gfx_text(&font_body,40,125,"Reading factory calibration...",RGB(153,166,189));
     gfx_present_all();
     dswc_motion_calibration calibration; dswc_motion_load(&calibration,read_factory);
@@ -64,7 +64,7 @@ int main(void) {
     snprintf(text,sizeof text,"Accelerometer: %s    Gyroscope: %s",
         calibration.valid&1?"OK":"Unavailable",calibration.valid&2?"OK":"Unavailable");
     line(log,155,text);
-    if(log) fprintf(log,"Reader: staged UIC command, 60 us command/argument delay (v0.8.8)\n");
+    if(log) fprintf(log,"Reader: staged UIC command, 60 us command/argument delay (v0.8.9)\n");
     for(unsigned i=0;i<read_count;++i) {
         const factory_read *r=&reads[i];
         if(r->error) snprintf(text,sizeof text,"%04X: Read error %d at %04X",r->address,r->error,r->address+r->read_size);

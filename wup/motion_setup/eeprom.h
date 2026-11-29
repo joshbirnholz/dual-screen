@@ -15,7 +15,7 @@ typedef struct {
 // Keep chip select asserted across both writes, as the reference flash tool
 // does; a single four-byte write through WUPK->uic omits this interval.
 static inline int dswe_read_byte(const dswe_bus *bus,unsigned address,uint8_t *out) {
-    if(!out || address<0x1000 || address>=0x1800) return -10;
+    if(!out || address<0x1100 || address>=0x1800) return -10;
     int result=bus->begin(bus->context);
     if(result) return result;
     const uint8_t command=3,arguments[3]={(uint8_t)(address>>8),(uint8_t)address,1};

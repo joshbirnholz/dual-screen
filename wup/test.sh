@@ -2,15 +2,15 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p build/tests
-${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     probe/reassembly.c tests/reassembly_test.c -o build/tests/reassembly-test
 build/tests/reassembly-test
 
-${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/refresh_clock_test.c -lm -o build/tests/refresh-clock-test
 build/tests/refresh-clock-test
 
-${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     probe/audio_buffer.c tests/audio_buffer_test.c -o build/tests/audio-buffer-test
 build/tests/audio-buffer-test
 
@@ -19,22 +19,22 @@ ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror \
 build/tests/media-priority-test
 
 
-${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/menu_state_test.c -o build/tests/menu-state-test
 build/tests/menu-state-test
 
-${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     host/menu_render.c tests/menu_render_test.c host/fonts.c -o build/tests/menu-render-test
 build/tests/menu-render-test
 
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror \
     tests/control_driver.c -lz -o build/tests/control-driver
 
-${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/eeprom_protocol_test.c -o build/tests/eeprom-protocol-test
 build/tests/eeprom-protocol-test
 
-${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/companion_data_test.c -lz -o build/tests/companion-data-test
 build/tests/companion-data-test
 

@@ -19,13 +19,19 @@ static int wup_inflate(void *out,unsigned *size,const void *in,unsigned length) 
 #include "../companion/icon.h"
 #include "../companion/motion_store.h"
 #include "../companion/brightness.h"
-static uint8_t accel[14],gyro[21];
+// A 768-byte configuration blob, as returned by the stock service. It is
+// physically stored at 0x1100; record offsets below are relative to this blob.
+static uint8_t factory_blob[0x300];
+#define accel (factory_blob+0x11e)
+#define gyro (factory_blob+0x1ac)
+static unsigned factory_reads[5],factory_read_count;
 static void put16(uint8_t *p,unsigned v) { p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); }
 static void put32(uint8_t *p,uint32_t v) { for(int i=0;i<4;++i) p[i]=(uint8_t)(v>>(i*8)); }
 static int read_factory(unsigned address,uint8_t *p,unsigned n) {
-    if(address==0x111e && n==14) { memcpy(p,accel,n); return 0; }
-    if(address==0x11ac && n==21) { memcpy(p,gyro,n); return 0; }
-    memset(p,0,n); return -1;
+    assert(factory_read_count<5);
+    factory_reads[factory_read_count++]=address;
+    if(address<0x1100 || address-0x1100+n>sizeof factory_blob) return -1;
+    memcpy(p,factory_blob+(address-0x1100),n); return 0;
 }
 int main(void) {
     assert(dswc_brightness_command((const uint8_t[]){'L',1,5,0},4)==5);
@@ -51,6 +57,10 @@ int main(void) {
     gyro[18]=90; put16(accel+12,dswc_crc16(accel,12)); put16(gyro+19,dswc_crc16(gyro,19));
     dswc_motion_calibration calibration; dswc_motion_load(&calibration,read_factory);
     assert(calibration.valid==3 && calibration.values[0]==10 && calibration.values[3]==8202 && calibration.values[12]==90);
+    // Physical addresses are fixed by the EEPROM map, independently of the
+    // loader's offset arithmetic. The previous 0x1000 base must fail this test.
+    assert(factory_read_count==4 && factory_reads[0]==0x1313 && factory_reads[1]==0x121e &&
+        factory_reads[2]==0x122c && factory_reads[3]==0x12ac);
     // Exercise real file replacement and failure reporting in an isolated folder.
     char directory[]="/tmp/dualscreen-motion-XXXXXX",previous[4096];
     assert(getcwd(previous,sizeof previous) && mkdtemp(directory) && !chdir(directory));
@@ -66,7 +76,14 @@ int main(void) {
     dswc_motion_calibration loaded; assert(dswc_motion_decode(&loaded,saved));
     assert(!memcmp(&loaded,&calibration,sizeof loaded));
     saved[20]^=1; assert(!dswc_motion_decode(&loaded,saved) && !loaded.valid);
-    gyro[19]^=1; dswc_motion_load(&calibration,read_factory); assert(calibration.valid==1);
+    gyro[19]^=1; factory_read_count=0;
+    dswc_motion_load(&calibration,read_factory); assert(calibration.valid==1);
+    // The newer primary accelerometer record takes precedence over backups.
+    memcpy(factory_blob+0x213,accel,14);
+    put16(factory_blob+0x213,20);
+    put16(factory_blob+0x21f,dswc_crc16(factory_blob+0x213,12));
+    factory_read_count=0; dswc_motion_load(&calibration,read_factory);
+    assert(calibration.valid==1 && calibration.values[0]==20 && factory_reads[0]==0x1313);
     // Feed a normal compressed discovery icon, then corrupt its checksum.
     uint8_t rgba[64*64*4];
     for(unsigned i=0;i<sizeof rgba;++i) rgba[i]=(uint8_t)(i*37+(i/256));
