@@ -44,7 +44,7 @@ std::string make_fake_rom() {
 }
 
 void test_recorded_microphone_input_reaches_the_core() {
-    SDL_setenv("MOCK_CORE_REAL_MIC","1",1);
+    ::setenv("MOCK_CORE_REAL_MIC","1",1);
     int calls=0;
     {
         LibretroCore core;
@@ -62,7 +62,7 @@ void test_recorded_microphone_input_reaches_the_core() {
         CHECK(heard); CHECK(calls>0);
         core.unload();
     }
-    SDL_setenv("MOCK_CORE_REAL_MIC","",1);
+    ::unsetenv("MOCK_CORE_REAL_MIC");
 }
 
 void test_core_loads_and_runs() {
