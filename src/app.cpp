@@ -2395,6 +2395,8 @@ bool App::Impl::gamepad_is_here() const {
     if (system_profile(system).solo_screens == SoloScreens::Both) {
         return true;
     }
+    // A real GamePad remains the console's GamePad when the two views swap.
+    if (host_session && host_session->is_gamepad_companion()) return false;
     const ScreenId here = (host_session && host_session->has_companion())
                               ? host_session->host_screen()
                               : solo_screen;
@@ -2426,6 +2428,10 @@ std::vector<KnownPad> App::Impl::gather_pads(bool companion_here) const {
         pad.on_this_device = false;
         pad.id = net::RumbleMessage::kWholeDevice;
         pad.held = host_session->companion_input();
+        if (host_session->is_gamepad_companion()) {
+            pad.name = "Wii U GamePad";
+            pad.pressing = host_session->gamepad_pressing();
+        }
         pad.held.touching = false;
         pad.controls = pad_controls_from_ds_buttons(pad.held.buttons);
         pads.push_back(pad);
@@ -3841,15 +3847,15 @@ void App::Impl::set_gamepad_connected(bool connected) {
     }
     pad_order.no_gamepad = false;
     PadLineup lineup = line_up_pads(pads, pad_order, holds_gamepad());
-    if (lineup.gamepad < 0 && holds_gamepad()) {
+    if (lineup.gamepad < 0) {
         // The controller that was it, or the first player's here, the
         // GamePad's again -- and a last player it leaves with none gone, as
         // it came.
         int pad = pad_index(pads, gamepad_pad_before);
-        if (pad < 0 || std::find(lineup.players.begin(), lineup.players.end(), pad) == lineup.players.end()) {
+        if (pad < 0) {
             pad = -1;
             for (const int each : lineup.players) {
-                if (each >= 0 && pads[static_cast<std::size_t>(each)].on_this_device) {
+                if (each >= 0 && pads[static_cast<std::size_t>(each)].on_this_device == holds_gamepad()) {
                     pad = each;
                     break;
                 }
