@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "../motion_setup/eeprom.h"
+#include "../companion/eeprom.h"
 #include "../companion/motion.h"
 
 typedef struct {

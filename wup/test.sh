@@ -35,6 +35,10 @@ ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sa
 build/tests/eeprom-protocol-test
 
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I tests/motion_sdk_stubs companion/motion_factory.c tests/motion_factory_test.c -o build/tests/motion-factory-test
+build/tests/motion-factory-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/companion_data_test.c -lz -o build/tests/companion-data-test
 build/tests/companion-data-test
 

@@ -38,7 +38,10 @@ numbers can change freely.
   setup-only, bounded SPI reads. The next report contains a valid neighboring
   volume-record CRC, confirming transport works; calibration addresses were
   0x100 too low. v0.8.9 uses configuration base 0x1100 with a physical EEPROM
-  blob regression fixture. Validate corrected calibration reads on hardware.
+  blob regression fixture. v0.8.9 factory reading and saving are confirmed on
+  hardware. v0.8.10 initializes motion directly in the main companion at each
+  launch, in memory, before networking/video; no setup app or calibration file
+  is required. Verify integrated startup, input responsiveness and live motion.
   Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
   support/performance checks for the remaining hosting platforms. Add the

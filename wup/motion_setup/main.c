@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "wup.h"
-#include "eeprom.h"
+#include "../companion/eeprom.h"
 #include "../companion/motion_store.h"
 #include <errno.h>
 WUP_APP("Dualscreen Motion Setup");
