@@ -41,7 +41,16 @@ numbers can change freely.
   blob regression fixture. v0.8.9 factory reading and saving are confirmed on
   hardware. v0.8.10 initializes motion directly in the main companion at each
   launch, in memory, before networking/video; no setup app or calibration file
-  is required. Verify integrated startup, input responsiveness and live motion.
+  is required. Hardware confirms live motion but axes feel rotated by 90 degrees;
+  audio/video corrupt and input stops seconds after connecting. v0.8.11 stops
+  the decoder before replacing its ring at a keyframe (the kernel copied first),
+  and L+R at launch records guided raw poses/rotations without streaming.
+  The completed recording measures accel (-1,-2,+0), gyro (+1,+2,+0) in
+  zero-based raw axes; v0.8.12 applies these in the host. Gyro gain units remain
+  unverified. The stream log shows a clean 12 seconds followed by repeated
+  decoder rejection, not rising packet loss. v0.8.12 restores requested-only
+  IDRs, ends unrecoverable decoder loops and logs engine/ring registers.
+  Validate axes and decoder containment; the underlying decoder fault is open.
   Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
   support/performance checks for the remaining hosting platforms. Add the

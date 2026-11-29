@@ -7,6 +7,14 @@ ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sa
 build/tests/reassembly-test
 
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+    tests/video_submit_test.c -o build/tests/video-submit-test
+build/tests/video-submit-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+    tests/decoder_guard_test.c -o build/tests/decoder-guard-test
+build/tests/decoder-guard-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/refresh_clock_test.c -lm -o build/tests/refresh-clock-test
 build/tests/refresh-clock-test
 
@@ -37,6 +45,11 @@ build/tests/eeprom-protocol-test
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I tests/motion_sdk_stubs companion/motion_factory.c tests/motion_factory_test.c -o build/tests/motion-factory-test
 build/tests/motion-factory-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I tests/motion_sdk_stubs -DDSWC_MOTION_RECORD_PATH='"build/tests/motion-record.csv"' \
+    companion/motion_record.c tests/motion_record_test.c -o build/tests/motion-record-test
+build/tests/motion-record-test
 
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/companion_data_test.c -lz -o build/tests/companion-data-test

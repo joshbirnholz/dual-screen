@@ -46,11 +46,30 @@ int main() {
     wupstream_input_t motion{};
     motion.motion_calibration_valid=3; motion.motion_sampled_us=123456;
     for(int i=0;i<3;++i) { motion.motion_calibration[i+3]=8192; motion.motion_calibration[i+9]=4096; }
-    motion.motion_calibration[12]=90; motion.accel[2]=-8192; motion.gyro[2]=4096;
+    motion.motion_calibration[12]=90; motion.accel[2]=-8192; motion.gyro[1]=4096;
     const auto converted=gamepad_motion(motion);
     CHECK(converted.present); CHECK_EQ(converted.sampled_us,123456u);
     CHECK(std::abs(converted.accel_y-9.80665f)<0.001f);
     CHECK(std::abs(converted.gyro_x-1.5707963f)<0.001f);
+    // Independent known poses/directed rotations from the guided hardware log.
+    const int poses[6][3]={{0,0,-8192},{0,0,8192},{-8192,0,0},{8192,0,0},{0,8192,0},{0,-8192,0}};
+    const float gravity[6][3]={{0,1,0},{0,-1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
+    for(int pose=0;pose<6;++pose) {
+        for(int axis=0;axis<3;++axis) motion.accel[axis]=poses[pose][axis];
+        const auto held=gamepad_motion(motion);
+        CHECK(std::abs(held.accel_x-gravity[pose][0]*9.80665f)<0.001f);
+        CHECK(std::abs(held.accel_y-gravity[pose][1]*9.80665f)<0.001f);
+        CHECK(std::abs(held.accel_z-gravity[pose][2]*9.80665f)<0.001f);
+    }
+    const int turns[3][3]={{0,-4096,0},{4096,0,0},{0,0,-4096}};
+    const float angular[3][3]={{-1,0,0},{0,0,1},{0,-1,0}};
+    for(int turn=0;turn<3;++turn) {
+        for(int axis=0;axis<3;++axis) motion.gyro[axis]=turns[turn][axis];
+        const auto turned=gamepad_motion(motion);
+        CHECK(std::abs(turned.gyro_x-angular[turn][0]*1.5707963f)<0.001f);
+        CHECK(std::abs(turned.gyro_y-angular[turn][1]*1.5707963f)<0.001f);
+        CHECK(std::abs(turned.gyro_z-angular[turn][2]*1.5707963f)<0.001f);
+    }
     motion.motion_calibration[0]=INT32_MIN; CHECK(!gamepad_motion(motion).present);
     motion.motion_calibration_valid=0; CHECK(!gamepad_motion(motion).present);
     return test::finish("gamepad wire");

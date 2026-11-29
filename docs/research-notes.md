@@ -1755,3 +1755,33 @@ drive, so the whole path is exercised except the emulator itself.
 `docs/cemu-integration.md` is what a fork of Cemu would have to do -- three files
 and four calls, with the three files checked by `external_link_stands_alone` to
 be droppable into a tree that has none of the rest of this app.
+
+
+### Real GamePad axes measured with the guided recorder
+
+The completed v0.8.11 hardware recording has 990 samples across six static
+poses and three directed rotations. `tools/analyze-gamepad-motion.py` fits all
+signed permutations to the static gravity vectors and identifies gyro axes
+from the bias-corrected integral of each directed turn. Raw accelerometer
+axes map to SDL as `(-a1, -a2, +a0)`; gyro axes map as `(+g1, +g2, +g0)`.
+Screen-up/down isolate raw accel 2, upright/upside-down isolate raw accel 0,
+and right/left grip-down isolate raw accel 1. Top-away tilt isolates gyro 1,
+left yaw isolates gyro 0, and right roll isolates gyro 2. The former mapping
+exchanged accelerometer 0/1 and gyro 1/2 and applied incorrect signs.
+
+The gyro angle integral is also smaller than the gravity-vector angle change.
+That does not establish the factory speed byte's units; the axis correction
+does not change the gyro gain until those units are independently verified.
+The host conversion regression covers all six poses and all three directed
+rotations instead of testing only one flat pose.
+
+The matching stream log runs cleanly for roughly 12 seconds, then enters a
+quarter-second recovery loop: decoder rejects/stops rise together, repairs
+stay at 33, the app loop remains 4 ms, and audio remains queued. Stopping before
+keyframe ring replacement did not fix this failure. The receiver now stops the
+session after four failed decoder submissions within 1.5 seconds, before the
+recorded prolonged reset loop; it sends engine/decoder/ring registers to the
+private encoder's debug log. Healthy streams no longer receive speculative
+periodic IDRs; recovery remains explicitly requested by the receiver. Hardware
+validation is still required, and this is containment/diagnostics rather than a
+claim that the underlying decoder fault is repaired.

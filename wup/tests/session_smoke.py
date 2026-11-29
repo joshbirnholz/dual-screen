@@ -9,12 +9,12 @@ if os.name != 'nt' and not module.exists():
 with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
     media.bind(('127.0.0.1',50000)); media.settimeout(.002)
     proc = subprocess.Popen([str(root/'build/tests/gamepad_host_driver')],stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-        env={**os.environ,'DUALSCREEN_GAMEPAD_MODULE':str(module),'SDL_VIDEODRIVER':'dummy','SDL_AUDIODRIVER':'dummy'})
+        env={**os.environ,'DUALSCREEN_GAMEPAD_MODULE':str(module),'SDL_VIDEODRIVER':'dummy','SDL_AUDIODRIVER':'dummy','WUPSTREAM_DEBUG':'1'})
     receiver = subprocess.Popen([str(root/'wup/build/tests/control-driver')],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     control = None
     try:
-        begin=time.monotonic(); stream_begin=None; peer=None; feedback_at=0; sequence=0; frames=set(); keys=set(); audio=0
-        menu_frames=0; sent_quit=False; audio_data=[]; mic_requested=False; mic_phase=0; mic_sequence=0; brightness=70; brightness_commands=0
+        begin=time.monotonic(); stream_begin=None; peer=None; feedback_at=0; sequence=0; frames=set(); keys=set(); healthy_keys=set(); audio=0
+        menu_frames=0; sent_quit=False; sent_telemetry=False; audio_data=[]; mic_requested=False; mic_phase=0; mic_sequence=0; brightness=70; brightness_commands=0
         while time.monotonic()-begin<6:
             now=time.monotonic(); elapsed=now-stream_begin if stream_begin is not None else 0
             if peer and now-feedback_at>=.005:
@@ -24,7 +24,7 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
                 # Calibrate at rest, press game A, open HOME, confirm in host menu.
                 buttons=0x8000 if .65<elapsed<.9 or 1.6<elapsed<1.85 else 2 if 1.15<elapsed<1.4 else 8 if 1.45<elapsed<1.55 else 0
                 struct.pack_into('>H',report,2,buttons)
-                feedback=bytearray(struct.pack('<BBH4x',ord('I'),(not keys)|(2<<1),int((now%.0166833)*997300))+report)
+                feedback=bytearray(struct.pack('<BBH4x',ord('I'),((not keys) or 2.2<elapsed<2.25)|(2<<1),int((now%.0166833)*997300))+report)
                 feedback[5]=9; feedback[4]=brightness
                 feedback.extend(struct.pack("<I",int(now*1000000)&0xffffffff))
                 media.sendto(feedback,peer); feedback_at=now; sequence+=1
@@ -32,6 +32,9 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
                     samples=[int(math.sin((mic_phase+i)*2*math.pi*330/48000)*9000) for i in range(240)]
                     media.sendto(b'M\x01\0\0'+struct.pack('<I',mic_sequence)+struct.pack('<240h',*samples),peer)
                     mic_phase+=240; mic_sequence+=1
+            if peer and elapsed>.5 and not sent_telemetry:
+                media.sendto(b'T\x01\0\0'+struct.pack('<12I',1,0,17,0,0,1,30,0x3d68a0,0x3fe310,0x3d6900,1440,0x1234),peer)
+                sent_telemetry=True
             if peer and elapsed>2.8 and not sent_quit:
                 media.sendto(b'Q',peer); sent_quit=True
             if proc.poll() is not None: break
@@ -50,7 +53,9 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
             elif data[:1]==b'V':
                 _,key,_,serial,offset,total=struct.unpack('<BBHIII',data[:16]); frames.add(serial)
                 assert 0<total<=150*1024 and offset<total
-                if key: keys.add(serial)
+                if key:
+                    keys.add(serial)
+                    if elapsed<2.15: healthy_keys.add(serial)
                 if 1.3<elapsed<1.6: menu_frames+=1
             elif data[:1]==b'A':
                 assert (len(data)-8)%16==0
@@ -62,7 +67,9 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
         assert proc.returncode==0,(out.decode(),err.decode())
         assert len(frames)>60 and audio>100 and menu_frames>5,(len(frames),audio,menu_frames)
         assert brightness==35 and brightness_commands>=2,'brightness command was not retried and acknowledged'
-        assert len(keys)>=2,'periodic clean recovery frame was missing'
+        assert b'GamePad decoder: state' in err and b'uic-report=1234' in err,'decoder telemetry was not captured'
+        assert len(healthy_keys)==1,'healthy stream was restarted without a receiver request'
+        assert len(keys)>=2,'an explicitly requested recovery keyframe was missing'
         assert max(audio_data)>1000,'game audio was silent'
         print(out.decode().strip())
         print(f'normal session: {len(frames)} video frames, {audio} audio packets, continuous video while host menu open')
