@@ -9280,6 +9280,12 @@ int App::run(const AppOptions& options) {
             impl.host_session->poll(network_now);
             impl.settings_screen->set_gamepad_brightness(impl.host_session->gamepad_brightness());
             if (impl.source) impl.source->set_gamepad_microphone(impl.host_session->is_gamepad_companion());
+            if (impl.external_source && impl.external_source->microphone_supported()) {
+                const bool connected=impl.host_session->is_gamepad_companion();
+                int16_t samples[1600];
+                const int count=connected ? impl.host_session->read_gamepad_microphone(samples,1600,32000) : 0;
+                impl.external_source->send_microphone(connected,samples,static_cast<std::size_t>(count));
+            }
             impl.pass_times.network_us += steady_micros() - poll_began_us;
 
             const bool host_now_has_companion = impl.host_session->has_companion();

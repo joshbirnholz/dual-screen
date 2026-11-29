@@ -1,5 +1,6 @@
 #include "net/gamepad_stream.hpp"
 #include "net/gamepad_mic_pipe.hpp"
+#include "util/log.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -188,7 +189,7 @@ void GamePadStream::run(std::string address) {
     ready_ = true;
     std::thread sound(&GamePadStream::play_audio, this, pad);
     std::vector<uint8_t> pixels(854 * 480 * 4, 0),overlay,composed;
-    bool recording=false;
+    bool recording=false, microphone_received=false, microphone_signal=false;
     GamePadMicPipe microphone_pipe;
     const bool pipe_enabled=microphone_pipe.open();
     while (!quit_ && !failed_) {
@@ -202,9 +203,14 @@ void GamePadStream::run(std::string address) {
         }
         const auto now=std::chrono::steady_clock::now().time_since_epoch();
         const bool wanted=pipe_enabled || static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now).count())<microphone_until_;
+        if (wanted && !recording) log_info("recording the GamePad microphone");
         if (wanted) {
             int16_t samples[1920]; const int count=api_->mic(pad,samples,1920);
             if (count>0) {
+                if(!microphone_received) { log_info("the GamePad microphone is sending audio"); microphone_received=true; }
+                if(!microphone_signal && std::any_of(samples,samples+count,[](int16_t v){return std::abs(static_cast<int>(v))>256;})) {
+                    log_info("sound is reaching the GamePad microphone"); microphone_signal=true;
+                }
                 if(pipe_enabled) microphone_pipe.write(samples,count);
                 std::lock_guard<std::mutex> lock(mutex_);
                 while (microphone_.size()+static_cast<std::size_t>(count)>4800) { microphone_.pop_front(); microphone_phase_=0; }
