@@ -149,10 +149,15 @@ cmake -S "$REPO_DIR" -B "$BUILD_DIR" -G Ninja \
     ${DUALSCREEN_CMAKE_ARGS:-}
 cmake --build "$BUILD_DIR" -j"$JOBS"
 
+say "GamePad encoder module"
+CC="$CC" AR="${HOST}-ar" WUPSTREAM_TARGET=windows WUPSTREAM_CROSS_PREFIX="${HOST}-" \
+    sh "$REPO_DIR/wup/build-module.sh"
+
 # The DLLs a Windows binary needs beside it: SDL2's, FFmpeg's, and MinGW's own
 # thread library (the C++ runtime is linked in statically).
 copy_runtime() {  # destination
     local dest="$1"
+    cp "$REPO_DIR/wup/build/host/dualscreen_gamepad.dll" "$dest/"
     cp "$PREFIX/bin/SDL2.dll" "$dest/"
     cp "$PREFIX"/bin/avcodec-*.dll "$PREFIX"/bin/avutil-*.dll "$PREFIX"/bin/swscale-*.dll "$dest/"
     local pthread
@@ -169,6 +174,7 @@ if [ "$PACKAGE" -eq 1 ]; then
     mkdir -p "$stage"
     cp "$BUILD_DIR/dualscreen.exe" "$BUILD_DIR/dualscreen-companion.exe" "$stage/"
     copy_runtime "$stage"
+    cp "$REPO_DIR/wup/third_party/wupstream/COPYING" "$stage/GamePad-encoder-LICENSE.txt"
     ${HOST}-strip --strip-debug "$stage"/*.exe
     (cd "$BUILD_DIR/package" && rm -f "$REPO_DIR/dualscreen-windows.zip" && zip -qr "$REPO_DIR/dualscreen-windows.zip" Dualscreen)
     ls -la "$REPO_DIR/dualscreen-windows.zip"
