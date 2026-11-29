@@ -16,11 +16,12 @@ inline DsMotionState gamepad_motion(const wupstream_input_t& input) {
         a[i]=(input.accel[i]-c[i])*9.80665f/std::abs(da);
         g[i]=(input.gyro[i]-c[i+6])*(c[12]*0.01745329252f)/std::abs(dg);
     }
-    // UIC gyro order: roll, yaw, pitch. SDL controller frame: x right,
-    // y out of the face, z towards the player (flat +g on y).
+    // Measured with six gravity poses and three directed rotations on hardware.
+    // UIC accel (0,1,2) -> SDL (-1,-2,+0); gyro -> (+1,+2,+0).
+    // SDL controller frame: x right, y out of the face, z towards the player.
     out.present=true; out.sampled_us=input.motion_sampled_us;
-    out.accel_x=-a[0]; out.accel_y=-a[2]; out.accel_z=-a[1];
-    out.gyro_x=g[2]; out.gyro_y=-g[1]; out.gyro_z=g[0];
+    out.accel_x=-a[1]; out.accel_y=-a[2]; out.accel_z=a[0];
+    out.gyro_x=g[1]; out.gyro_y=g[2]; out.gyro_z=g[0];
     return out;
 }
 }
