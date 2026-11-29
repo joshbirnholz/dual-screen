@@ -564,3 +564,16 @@ The Switch, Switch 2, Android and Windows builds are built by CI on every push
 (see [building.md](building.md)), and the iOS build is checked by
 `.github/workflows/ios.yml`, but none of them can be run in CI on the real
 hardware, so how they behave on a device is checked by hand.
+
+### GamePad microphone input to Cemu
+
+Cemu advertises `kExternalFeatureMicrophone`; only then does the host request
+GamePad capture and send `Microphone` messages over the existing game link.
+They carry a connection byte and 32 kHz mono little-endian signed PCM, resampled
+from the GamePad's 48 kHz capture. Messages contain at most 50 ms of samples;
+each receiver retains at most 100 ms, dropping oldest audio on overflow and
+clearing on disconnect. Cemu feeds 96 samples per 3 ms MIC update, padding an
+underrun with silence. Its capture queue has a separate small mutex so the audio
+thread never waits on video conversion or control-socket writes. While connected
+this input takes precedence over Cemu's local audio input. Older Cemu builds
+without the feature keep their existing capture-device behavior.

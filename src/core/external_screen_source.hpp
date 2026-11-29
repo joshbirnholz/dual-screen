@@ -65,6 +65,10 @@ public:
     bool wants_shutdown() const override { return ended_; }
 
     void set_audio_callback(AudioCallback callback) { audio_callback_ = std::move(callback); }
+    bool microphone_supported() const { return link_.connected() && (link_.info().features & kExternalFeatureMicrophone); }
+    void send_microphone(bool connected, const int16_t* samples, std::size_t count) {
+        link_.send_microphone(connected,samples,count);
+    }
     double audio_sample_rate() const;
     double frames_per_second() const;
 

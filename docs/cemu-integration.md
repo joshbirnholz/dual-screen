@@ -330,5 +330,6 @@ about the shape of this changes.
 **Anything back towards Cemu except a reset and the pad.** The shell has no way
 to ask it to pause, to save, or to load. That has not been needed yet.
 
-**Motion controls and the GamePad's camera and microphone.** No title this is
-aimed at needs them, and no device this runs on has anywhere to get them from.
+**GamePad camera.** Camera forwarding remains unimplemented. Motion crosses
+the controller link, and updated builds forward a real GamePad's microphone
+directly to Cemu's MIC input.

@@ -56,7 +56,11 @@ numbers can change freely.
   swaps, exposes raw menu presses for Change Order, restores remote controllers
   when reconnecting the GamePad slot, and corrects the measured gyro rate scale
   with in-memory stationary bias correction. Validate role changes/rebinding and
-  immediate motion response on hardware.
+  immediate motion response on hardware. Build 269 is confirmed working for
+  controller ownership/rebinding and responsive motion. Microphone did not
+  work through the normal Steam launch: the Cemu path required a separate
+  virtual-device helper. Direct, feature-negotiated PCM forwarding now connects
+  GamePad capture to Cemu MIC automatically; validate capture on hardware.
   Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
   support/performance checks for the remaining hosting platforms. Add the

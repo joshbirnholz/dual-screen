@@ -46,13 +46,17 @@ Enable **Remote Start** on the PC, then join a running game from the updated Gam
 
 The GamePad records 48 kHz mono PCM when requested. Compatible libretro cores receive it through the standard microphone interface at their requested sample rate. While the GamePad is connected, supported melonDS cores switch from synthesized blow noise to recorded microphone input; disconnect restores the previous blow/hold behavior.
 
-For Wii U games on SteamOS/Linux, expose it as a temporary capture device for Cemu:
+For Wii U games, update both Dualscreen and its Cemu build. A connected
+GamePad's microphone feeds Cemu automatically through the game connection,
+including when Dualscreen is launched from Steam. No audio-device selection or
+launcher script is required. Disconnecting the GamePad restores Cemu's ordinary
+configured input. This works on the supported Linux and Windows hosts; the
+existing GamePad app remains compatible. Physical capture quality still needs
+hardware verification.
 
-```sh
-bash wup/run-with-microphone.sh ./build/dualscreen
-```
-
-In Cemu's audio input settings, select **Dualscreen GamePad**. The helper uses `pactl` and PipeWire/PulseAudio's [pipe-source module](https://docs.pipewire.org/page_pulse_module_pipe_source.html), creates a private FIFO, and removes the capture source when the host exits. Running this helper explicitly keeps GamePad capture enabled while it is connected. The ordinary libretro path requests capture only while a core reads it. Slow capture consumers do not block video or retain an unbounded audio backlog. Cemu routing and physical microphone quality still need a real Linux/GamePad test.
+The optional `wup/run-with-microphone.sh` helper remains available for older
+Linux Cemu builds that lack direct microphone support. It exposes a temporary
+**Dualscreen GamePad** capture source, selected in Cemu's audio input settings.
 
 The decoder pacing, two-frame cushion, fragment repair and audio reorder buffer come from the validated probe. The private module exposes only a versioned function table; its patched x264 symbols are hidden so they cannot replace a normal host's FFmpeg/x264 implementation. Audio is resampled to 48 kHz and sent from a separate 5 ms clock with bounded buffering; the host's UI sounds are mixed into that stream.
 

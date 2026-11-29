@@ -1462,7 +1462,48 @@ void test_a_games_dialogs_cross_and_are_answered() {
               "the producer was never told to draw them again");
 }
 
+void test_gamepad_microphone_reaches_the_game_and_disconnects_cleanly() {
+    ExternalFrameLink link;
+    ExternalFrameProducer producer;
+    auto info=wii_u_info(); info.features|=kExternalFeatureMicrophone;
+    if(!bring_up(link,producer,info)) return;
+    bool reset=false; std::string error;
+    const std::vector<int16_t> signal{-32768,-15000,-1,0,1,15000,32767};
+    CHECK(!producer.microphone_connected());
+    link.send_microphone(true,signal.data(),signal.size());
+    CHECK(producer.poll(reset,&error));
+    CHECK(producer.microphone_connected());
+    std::vector<int16_t> heard;
+    producer.take_microphone(heard); CHECK(heard==signal);
+    producer.take_microphone(heard); CHECK(heard.empty());
+    // A paused/slow consumer retains the newest 100 ms rather than replaying
+    // an ever-growing backlog after the game resumes.
+    for(int n=1;n<=3;++n) {
+        std::vector<int16_t> chunk(1600,static_cast<int16_t>(n));
+        link.send_microphone(true,chunk.data(),chunk.size());
+        CHECK(producer.poll(reset,&error));
+    }
+    producer.take_microphone(heard);
+    CHECK_EQ(heard.size(),3200u); CHECK_EQ(heard.front(),2); CHECK_EQ(heard.back(),3);
+    link.send_microphone(true,signal.data(),signal.size());
+    link.send_microphone(false,nullptr,0);
+    CHECK(producer.poll(reset,&error));
+    CHECK(!producer.microphone_connected());
+    producer.take_microphone(heard); CHECK(heard.empty());
+    link.send_microphone(true,signal.data(),signal.size());
+    CHECK(producer.poll(reset,&error));
+    producer.close(); CHECK(!producer.microphone_connected());
+    producer.take_microphone(heard); CHECK(heard.empty());
+    link.close();
+    // Old Cemu builds keep their ordinary audio-input behavior. New hosts do
+    // not send a microphone stream to a producer that did not advertise it.
+    if(!bring_up(link,producer)) return;
+    link.send_microphone(true,signal.data(),signal.size());
+    CHECK(producer.poll(reset,&error)); CHECK(!producer.microphone_connected());
+}
+
 int main() {
+    test_gamepad_microphone_reaches_the_game_and_disconnects_cleanly();
     test_a_large_menu_crosses_whole();
     test_two_screens_of_one_moment_arrive_whole();
     test_a_frame_caught_mid_write_is_dropped_rather_than_torn();
