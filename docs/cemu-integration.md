@@ -330,6 +330,10 @@ about the shape of this changes.
 **Anything back towards Cemu except a reset and the pad.** The shell has no way
 to ask it to pause, to save, or to load. That has not been needed yet.
 
-**GamePad camera.** Camera forwarding remains unimplemented. Motion crosses
-the controller link, and updated builds forward a real GamePad's microphone
-directly to Cemu's MIC input.
+## GamePad camera input
+
+Updated builds negotiate `kExternalFeatureCamera`. Cemu sends `CameraWanted` only while a game has opened a camera. Dualscreen requests the physical GamePad’s hardware encoder, reconstructs standard H.264 access units from its native slices, and forwards complete frames through eight appended shared-memory slots (100,000 bytes maximum per frame). Only a small slot/serial announcement crosses the control socket, keeping camera payloads out of the input queue. The existing shared-header version and older layouts stay compatible.
+
+Cemu decodes on a dedicated worker with the existing ih264d dependency. The CAM callback copies the newest NV12 picture into the game’s linear surface, respecting dimensions, padded pitch and buffer size; an unavailable camera supplies black. Capture closes with the final CAMClose or GamePad disconnect. Missing dependent frames, overwritten slots, bounded-queue overflow and decode errors request a new independent frame. Camera recovery does not restart the game video decoder.
+
+`DualscreenCameraSmoke` in the Cemu fork decodes generated keyframe/dependent-frame fixtures made by `wup/tests/generate_camera_fixture.c`, through the actual camera packet reconstruction code. It checks pixel values, target pitch/resizing/bounds, missing-key recovery and disconnect behavior. Both Cemu release jobs run it. Dualscreen’s Linux integration checks cover capture requests, shared-slot overwrite recovery, continued control messages and compatibility with older native clients. Physical capture still needs a real-device test.

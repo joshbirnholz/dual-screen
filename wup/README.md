@@ -2,7 +2,7 @@
 
 The receiver-only companion runs on the GamePad itself using [libwup](https://github.com/ravensclawx/wup-homebrew). It receives games from updated desktop Dualscreen hosts and does not host or emulate games. Support for the other hosting platforms remains in progress.
 
-**Current status: GamePad v0.8.12 and host build 269 passed real-game testing on wired SteamOS.** Video, audio, touch, controls, HOME, responsive motion and controller ownership/rebinding are confirmed working. Updated PC and Cemu builds add direct microphone forwarding. GamePad v0.8.13 fixes bounded Quick Start library loading and adds native self-updates; these new paths pass software checks and await hardware confirmation.
+**Current status: GamePad v0.8.12 and host build 269 passed real-game testing on wired SteamOS.** Video, audio, touch, controls, HOME, responsive motion and controller ownership/rebinding are confirmed working. Updated PC and Cemu builds add direct microphone forwarding. GamePad v0.8.15 and matching desktop/Cemu builds add on-demand camera input; software checks pass and physical camera capture still needs hardware verification. GamePad v0.8.13 fixes bounded Quick Start library loading and adds native self-updates; these new paths pass software checks and await hardware confirmation.
 
 Version 0.8 uses the normal companion picker layout, discovers and assembles game icons, includes the app's Homebrew Menu icon, and draws Nintendo button artwork in tappable control guides. Games and streamed menus are filtered to the GamePad's resolution before encoding. The host renders a separate menu view with the GamePad screen icon, the GamePad's reported battery, and Nintendo button prompts. The decoder timing and two-frame cushion are unchanged.
 
@@ -197,3 +197,9 @@ The current capture decoded all 308 encoded frames without errors, including men
 The old hardware probe still uses its separate test discovery. The normal companion negotiates a GamePad media capability over Dualscreen's standard session, and Remote Start uses the existing authenticated service and pairing rules.
 
 The SDK and recovered WUP Stream source are GPL-3.0-or-later. See `third_party/wupstream/ORIGIN.md` and `COPYING`; the SDK's Inter font retains its SIL Open Font License. Preserve corresponding source and notices when distributing the binary.
+
+## Camera input
+
+GamePad v0.8.15 and updated desktop/Cemu builds forward the physical camera automatically when a Wii U game opens it. Capture stops when the game closes its camera or the GamePad disconnects. There is no camera setup utility, virtual capture device, or saved image file. Update all three components before testing a game that uses the camera; older GamePad apps keep their existing streaming behavior without camera capture.
+
+The hardware encoder supplies 640×480 video while the GamePad continues receiving its game screen. Bounded, nonblocking camera sends run after the existing video/audio/input service. The PC reassembles complete frames and requests a fresh independent frame after packet loss; decoding runs on Cemu’s own camera worker, outside its renderer and control loop.

@@ -15,6 +15,8 @@ int main() {
     HostSession::ScreenPixels image{pixels.data(),256,192,256,PixelChannelOrder::Rgba};
     HostSession::SharedState state;
     bool raw_menu_button=false;
+    const bool legacy_camera=std::getenv("DSWP_TEST_LEGACY_CAMERA")!=nullptr;
+    bool camera_key=false,camera_delta=false,camera_recovered=false; unsigned camera_keys=0;
     bool joined=false, button=false, opened=false, confirm=false, left=false, microphone=false,settings=false,brightness=false;
     uint64_t serial=0; double phase=0;
     const uint64_t begin=monotonic_millis(); uint64_t last_audio=begin;
@@ -22,6 +24,13 @@ int main() {
         const uint64_t now=monotonic_millis(); host.poll(now);
         if (host.has_companion()) {
             joined=true;
+            const bool capture=now-begin>400 && now-begin<2300;
+            host.set_gamepad_camera(capture,0);
+            std::vector<ExternalCameraFrame> camera; host.take_gamepad_camera(camera);
+            for(const auto& frame:camera) {
+                if(frame.bytes.size()<26 || frame.bytes[4]!=0x67) return 3;
+                if(frame.keyframe) { camera_key=true; camera_recovered=++camera_keys>=2; } else camera_delta=true;
+            }
             if(host.gamepad_brightness()) host.set_gamepad_brightness(35);
             if(host.gamepad_brightness()==std::optional<int>(35)) brightness=true;
             int16_t mic[160]; int count=host.read_gamepad_microphone(mic,160,16000);
@@ -49,6 +58,7 @@ int main() {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     host.stop(); SDL_Quit();
-    std::cout<<"joined="<<joined<<" game-button="<<button<<" host-menu="<<opened<<" confirm="<<confirm<<" brightness="<<brightness<<" settings="<<settings<<" microphone="<<microphone<<" disconnected="<<left<<'\n';
-    return raw_menu_button&&joined&&button&&opened&&confirm&&settings&&brightness&&microphone&&left?0:1;
+    std::cout<<"joined="<<joined<<" game-button="<<button<<" host-menu="<<opened<<" confirm="<<confirm<<" brightness="<<brightness<<" settings="<<settings<<" microphone="<<microphone<<" camera-key="<<camera_key<<" camera-delta="<<camera_delta<<" camera-recovered="<<camera_recovered<<" disconnected="<<left<<'\n';
+    const bool camera_ok=legacy_camera?!camera_key&&!camera_delta:camera_key&&camera_delta&&camera_recovered;
+    return camera_ok&&raw_menu_button&&joined&&button&&opened&&confirm&&settings&&brightness&&microphone&&left?0:1;
 }

@@ -67,3 +67,9 @@ ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -Wno-deprecated-declarations \
     -fsanitize=address,undefined -fno-sanitize-recover=all -I tests/update_sdk_stubs \
     tests/update_test.c $task_update_crypto -lpthread -o build/tests/update-test
 build/tests/update-test
+
+for task_camera_test in camera_stream camera_capture; do
+    ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+        tests/${task_camera_test}_test.c -o build/tests/${task_camera_test}-test
+    build/tests/${task_camera_test}-test
+done

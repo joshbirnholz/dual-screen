@@ -1,3 +1,4 @@
+#include "../../host/camera_stream.h"
 /* libwupstream: the PC side of wupstream's stream (protocol: pad/stream/stream.c). Video is x264 with the GamePad patch
  * (x264-drh-mode.patch: no slice headers, no planar prediction), set up as Sunshine for the GamePad did it, which
  * played on the real pad; each frame's slice data, without start code, NAL header and emulation prevention bytes,
@@ -32,6 +33,8 @@ static void nap(void) { struct timespec t = { 0, 1000000 }; nanosleep(&t, 0); }
 #endif
 
 struct wupstream {
+    dswp_camera_rx camera;
+    int camera_on; double camera_restart_at;
 #ifdef _WIN32
     SOCKET sock;
 #else
@@ -110,6 +113,7 @@ static void pump(wupstream *w) {                               /* what the pad s
                 for (int q = k == 0xffff ? 0 : k; q < (k == 0xffff ? npk : k + 1) && q < npk; q++) send_packet(w, j, q), w->resent++;
             }
         }
+        if (w->camera_on && b[0]=='C') dswp_camera_packet(&w->camera,b,(unsigned)n);
         if (b[0] == 'M' && n > 8 && n <= 968 && !(n & 1) && w->mic) for (int i = 8; i + 1 < n; i += 2) {   /* the microphone: 16-bit mono, 48 kHz */
             w->micbuf[w->mic_w] = (int16_t)(b[i] | b[i + 1] << 8); w->mic_w = (w->mic_w + 1) % 48000;
             if (w->mic_n < 48000) w->mic_n++;
@@ -137,7 +141,10 @@ static void pump(wupstream *w) {                               /* what the pad s
         }
     }
     double t = now();
-    if (t - w->last_hello > 0.25) { char h[8] = { 'H', 1, (char)w->host_menu, (char)w->mic, 'D', 'S', 'W', 'P' }; put(w, h, sizeof h);
+    if(w->camera_on && w->camera.restart && t-w->camera_restart_at>0.3) {
+        put(w,"K\0\0",4); w->camera_restart_at=t;
+    }
+    if (t - w->last_hello > 0.25) { char h[8] = { 'H', 1, (char)w->host_menu, (char)(w->mic | w->camera_on<<1), 'D', 'S', 'W', 'P' }; put(w, h, sizeof h);
         if(w->brightness>=5 && w->receiver_version>=9 && w->light_pad!=w->brightness) {
             uint8_t level[4]={'L',1,(uint8_t)w->brightness,0}; put(w,level,sizeof level);
         }
@@ -152,6 +159,7 @@ wupstream *wupstream_open_mode(const char *ip, int timeout_ms, int host_menu) {
     WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd); timeBeginPeriod(1);
 #endif
     wupstream *w = calloc(1, sizeof *w);
+    if(w) dswp_camera_reset(&w->camera);
     if (!w) return NULL;
     w->host_menu = host_menu != 0; w->brightness=-1;
     w->sock = socket(AF_INET, SOCK_DGRAM, 0);                   /* (its own port: several GamePads, several programs) */
@@ -248,6 +256,7 @@ int wupstream_input(wupstream *w, wupstream_input_t *in) {
     pthread_mutex_unlock(&w->mu);
     const uint8_t *r = copy;
     memset(in, 0, sizeof *in);
+    in->receiver_version=(unsigned)version;
     in->motion_sampled_us=sampled_us; in->motion_calibration_valid=calibration_valid;
     memcpy(in->motion_calibration,calibration,sizeof calibration);
     memcpy(in->report, r, 128);
@@ -431,6 +440,20 @@ int wupstream_mic(wupstream *w, int16_t *samples, int max) {
 void wupstream_backlight(wupstream *w, int level, int keep) {
     if (level > 6) level = 6;
     pthread_mutex_lock(&w->mu); w->light = level < 1 ? 0x40 : level | (keep ? 0x80 : 0); w->last_hello = 0; pthread_mutex_unlock(&w->mu);
+}
+
+int wupstream_camera(wupstream *w,uint8_t *frame,int max) {
+    pthread_mutex_lock(&w->mu);
+    int n=0;
+    if(max==-1) {
+        w->camera_on=0; dswp_camera_reset(&w->camera); w->last_hello=0;
+    } else if(w->receiver_version>=DSWP_CAMERA_RECEIVER) {
+        if(!w->camera_on) { w->camera_on=1; dswp_camera_reset(&w->camera); w->last_hello=0; }
+        if(max==-2) { dswp_camera_recover(&w->camera); put(w,"K\0\0",4); w->camera_restart_at=now(); }
+        pump(w);
+        if(max>0) n=dswp_camera_read(&w->camera,frame,(unsigned)max);
+    }
+    pthread_mutex_unlock(&w->mu); return n;
 }
 
 void wupstream_rumble(wupstream *w, int on) {

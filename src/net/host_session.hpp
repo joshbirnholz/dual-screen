@@ -410,6 +410,13 @@ public:
     uint32_t gamepad_pressing() const;
     bool streams_gamepad_menu() const { return gamepad_ && has_companion() && (shared_.menu_open || shared_.settings_open); }
     int read_gamepad_microphone(int16_t* samples, std::size_t frames, uint32_t rate);
+    bool gamepad_camera_supported() const {
+        wupstream_input_t input{};
+        return is_gamepad_companion() && gamepad_->input(input) && input.receiver_version>=10;
+    }
+    void set_gamepad_camera(bool wanted,uint32_t restart) { if(gamepad_) gamepad_->set_camera(wanted,restart); }
+    void recover_gamepad_camera() { if(gamepad_) gamepad_->recover_camera(); }
+    void take_gamepad_camera(std::vector<ExternalCameraFrame>& frames) { if(gamepad_) gamepad_->take_camera(frames); }
     BatteryReading gamepad_battery() const;
     std::optional<int> gamepad_brightness() const;
     void set_gamepad_brightness(int percent);

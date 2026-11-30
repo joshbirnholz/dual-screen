@@ -1502,7 +1502,47 @@ void test_gamepad_microphone_reaches_the_game_and_disconnects_cleanly() {
     CHECK(producer.poll(reset,&error)); CHECK(!producer.microphone_connected());
 }
 
+
+void test_camera_frames_and_capture_requests_cross_without_blocking_controls() {
+    ExternalFrameLink link; ExternalFrameProducer producer;
+    auto info=wii_u_info(); info.features|=kExternalFeatureCamera;
+    if(!bring_up(link,producer,info)) return;
+    bool reset=false; std::string error; std::vector<ExternalCameraFrame> frames;
+    producer.send_camera_wanted(true,7); CHECK(link.poll(&error));
+    CHECK(link.camera_wanted()); CHECK(link.camera_restart()==7);
+    ExternalCameraFrame frame{0,true,std::vector<uint8_t>(100000)};
+    for(std::size_t i=0;i<frame.bytes.size();++i) frame.bytes[i]=static_cast<uint8_t>(i);
+    CHECK(link.send_camera(true,frame)); CHECK(producer.poll(reset,&error));
+    CHECK(producer.camera_connected()); producer.take_camera_frames(frames);
+    CHECK(frames.size()==1); if(!frames.empty()) CHECK(frames[0].bytes==frame.bytes);
+    frame.sequence=2; frame.keyframe=false; CHECK(link.send_camera(true,frame));
+    CHECK(producer.poll(reset,&error)); producer.take_camera_frames(frames);
+    CHECK(frames.empty()); CHECK(producer.take_camera_restart());
+    frame.sequence=3; CHECK(link.send_camera(true,frame)); CHECK(producer.poll(reset,&error));
+    producer.take_camera_frames(frames); CHECK(frames.empty());
+    frame.sequence=4; frame.keyframe=true; CHECK(link.send_camera(true,frame));
+    CHECK(producer.poll(reset,&error)); producer.take_camera_frames(frames); CHECK(frames.size()==1);
+    // Overwrite the shared ring before the producer polls. A stale announcement
+    // must request recovery, never deliver another frame's bytes as its own.
+    frame.keyframe=false;
+    for(unsigned i=5;i<15;++i) { frame.sequence=i; CHECK(link.send_camera(true,frame)); }
+    link.request_reset(); CHECK(producer.poll(reset,&error)); CHECK(reset);
+    producer.take_camera_frames(frames); CHECK(frames.empty()); CHECK(producer.take_camera_restart());
+    frame.sequence=15; frame.keyframe=true; CHECK(link.send_camera(true,frame));
+    CHECK(producer.poll(reset,&error)); producer.take_camera_frames(frames); CHECK(frames.size()==1);
+    CHECK(link.send_camera(false,{})); CHECK(producer.poll(reset,&error)); CHECK(!producer.camera_connected());
+    producer.take_camera_frames(frames); CHECK(frames.empty());
+    producer.send_camera_wanted(false,8); CHECK(link.poll(&error));
+    CHECK(!link.camera_wanted()); CHECK(link.camera_restart()==8);
+    frame.bytes.resize(100001); CHECK(!link.send_camera(true,frame));
+    producer.close(); link.close();
+    if(!bring_up(link,producer)) return;
+    frame.bytes.resize(10); CHECK(!link.send_camera(true,frame));
+    CHECK(producer.poll(reset,&error)); CHECK(!producer.camera_connected());
+}
+
 int main() {
+    test_camera_frames_and_capture_requests_cross_without_blocking_controls();
     test_gamepad_microphone_reaches_the_game_and_disconnects_cleanly();
     test_a_large_menu_crosses_whole();
     test_two_screens_of_one_moment_arrive_whole();

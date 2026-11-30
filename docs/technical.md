@@ -601,3 +601,9 @@ that field keep the complete catalog. This prevents large catalogs from
 exceeding the native JSON/token bounds. Game IDs have 512-byte buffers; the
 Home cache holds at most 16 entries, and the native receiver hides unavailable libraries without status/error text on
 Home; explicit launch failures still use the launch dialog.
+
+### Real GamePad camera input
+
+A Cemu game’s CAMOpen/CAMClose controls capture on the real GamePad. The native companion uses libwup’s concurrent hardware camera encoder and sends at most four 1 KiB fragments per main-loop pass, with nonblocking UDP, after game-video/audio/input service. The private host module reassembles only complete ordered camera frames, rebuilds Annex B H.264 headers, and requests a new encoder run after loss. Receiver capability 10 gates this feature; the updated private module ABI is 4. Older receivers continue their normal streaming behavior.
+
+The external Cemu link carries camera images through feature-negotiated shared-memory slots and tiny serial announcements. A separate Cemu worker decodes to NV12 with ih264d; the game’s camera callback copies the last complete image with checked size/pitch. Queues are bounded throughout. Camera recovery is independent of the GamePad’s receiving-video decoder.
