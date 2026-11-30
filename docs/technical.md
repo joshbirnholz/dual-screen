@@ -580,16 +580,18 @@ without the feature keep their existing capture-device behavior.
 
 ### GamePad native updates
 
-The native companion checks `dualscreen-gamepad.json` at startup over
-certificate-verified HTTPS. CI generates its native version, size and SHA-256
+The native companion checks `dualscreen-gamepad.json` in a background worker over
+certificate-verified HTTPS. Home opens immediately; the worker never draws or
+reads controls. A completed offer waits for idle Home, and failed/current-version
+checks stay silent. The worker uses a 32 KB stack; app shutdown signals it to
+stop without waiting for DNS/TLS, with libwup cleaning up remaining threads. CI generates its native version, size and SHA-256
 from the actual `.wup`; it publishes the package before the manifest. PC build
 numbers do not trigger needless reinstalls of an unchanged native version.
 The GamePad streams a bounded download to a sibling `.update` file, closes it,
 checks the saved bytes' SHA-256 and package identity/version, then uses LittleFS
-rename to replace its own file atomically. Data files are preserved. No network
-checks or flash writes are added to the streaming loop. The updater uses about
-90 KB more image space than the prior app; the full v0.8.13 build retains about
-188 KB of heap. Host tests exercise the real install flow with host SHA-256,
+rename to replace its own file atomically. Data files are preserved. No update prompts or installation writes interrupt streaming. The updater uses about
+90 KB more image space than the prior app; the full v0.8.14 build retains about
+186 KB of heap (before the transient background-worker stack). Host tests exercise the real install flow with host SHA-256,
 network and filesystem stubs, including corruption, cancellation and storage
 failures. HTTPS and native installation still require hardware confirmation.
 
@@ -597,5 +599,5 @@ GamePad Quick Start adds an optional `limit: 32` to the authenticated `list`
 request. The service sorts by last-played time before limiting; clients without
 that field keep the complete catalog. This prevents large catalogs from
 exceeding the native JSON/token bounds. Game IDs have 512-byte buffers; the
-Home cache holds at most 16 entries, and the native receiver reports library
-errors instead of silently discarding them.
+Home cache holds at most 16 entries, and the native receiver hides unavailable libraries without status/error text on
+Home; explicit launch failures still use the launch dialog.

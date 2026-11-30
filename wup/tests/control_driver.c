@@ -106,6 +106,12 @@ static int startup_test(void) {
     remote_host=0; remote_count=1; strcpy(remote_games[0].id,"b"); remote_games[0].played=4;
     dswr_home_merge(); assert(home_count==2 && !strcmp(home_games[1].game.id,"c"));
     home_icons[0].game=0; home_icons[0].ready=1; dswr_home_merge(); assert(home_icons[0].ready);
+    strcpy(session_notice,"unchanged"); home_rpc=1; remote_host=0;
+    dswr_error("The computer took too long to answer.");
+    assert(home_count==1 && home_games[0].host==1 && !strcmp(session_notice,"unchanged") && remote_page==DSWR_OFF && home_changed);
+    home_rpc=2; dswr_error("No artwork.");
+    assert(home_count==1 && !strcmp(session_notice,"unchanged"));
+
     home_count=0;
     puts("native startup: no-video timeout and connection cancellation passed");
     return 0;

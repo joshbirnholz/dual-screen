@@ -8,6 +8,8 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <pthread.h>
+#include <time.h>
 #include "wup_https.h"
 #include "../companion/wire.h"
 #define WUP_A 1u
@@ -18,6 +20,10 @@ static int font_picker_title,font_picker_row,font_picker_detail;
 static char session_notice[192],directory[256];
 static uint8_t package[300];
 static char manifest[512];
+static unsigned draws;
+static pthread_mutex_t probe_lock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t probe_condition=PTHREAD_COND_INITIALIZER;
+static int probe_block,probe_entered,probe_failure;
 static int phase,button_tick,cancel_download,truncate_download,write_failure,rename_failure,calls;
 static const char *wup_app_path(void) { return "/apps/dualscreen.wup"; }
 static uint32_t wup_us(void) { static uint32_t us; return us+=1000; }
@@ -25,7 +31,7 @@ static void wup_sleep(int ms) { (void)ms; }
 static unsigned wup_buttons(void) { if(phase==2 && cancel_download) return WUP_B; return (++button_tick%2)?0:WUP_A; }
 #define gfx_fill(...) ((void)0)
 #define gfx_present_all(...) ((void)0)
-static void gfx_text(const void *font,int x,int y,const char *text,uint16_t color) { (void)font;(void)x;(void)y;(void)text;(void)color; }
+static void gfx_text(const void *font,int x,int y,const char *text,uint16_t color) { (void)font;(void)x;(void)y;(void)text;(void)color; ++draws; }
 static void dswc_guide(const char *action) { (void)action; }
 static unsigned dswc_touch_guide(const char *action) { (void)action; return 0; }
 static void mapped(char *out,size_t size,const char *path) { assert(!strncmp(path,"/apps/",6)); snprintf(out,size,"%s/%s",directory,path+6); }
@@ -40,7 +46,13 @@ static size_t test_write(const void *p,size_t n,size_t count,FILE *f) { return w
 #include "../companion/update.h"
 int wup_https_get(const char *url,const wup_https_opts *options,wup_https_body_fn body,void *arg) {
     ++calls; int result=0;
-    if(strstr(url,".json")) { phase=1; result=body(arg,(const uint8_t *)manifest,strlen(manifest),(long long)strlen(manifest)); }
+    if(strstr(url,".json")) {
+        pthread_mutex_lock(&probe_lock); probe_entered=1; pthread_cond_signal(&probe_condition);
+        while(probe_block) pthread_cond_wait(&probe_condition,&probe_lock);
+        pthread_mutex_unlock(&probe_lock);
+        if(probe_failure) return WUP_HTTPS_ENOTIME;
+        phase=1; result=body(arg,(const uint8_t *)manifest,strlen(manifest),(long long)strlen(manifest));
+    }
     else {
         assert(strstr(url,"/dualscreen-gamepad.wup")); phase=2;
         unsigned size=truncate_download?sizeof package-5:sizeof package;
@@ -61,24 +73,50 @@ static void prepare(int wrong_app,int bad_hash,const char *version) {
     for(int i=0;i<32;++i) snprintf(hex+i*2,3,"%02x",digest[i]);
     snprintf(manifest,sizeof manifest,"{\"version\":\"%s\",\"size\":%u,\"sha256\":\"%s\"}",version,(unsigned)sizeof package,hex);
     FILE *f=fopen(wup_app_path(),"wb"); assert(f); uint8_t old[112]={0}; put32(old,0x30505557u); strcpy((char *)old+96,"0.8.12"); assert(fwrite(old,1,sizeof old,f)==sizeof old); assert(!fclose(f));
+    draws=0; probe_entered=probe_failure=0;
     phase=calls=button_tick=cancel_download=truncate_download=write_failure=rename_failure=0;
 }
 static void kept_old(void) {
     FILE *f=fopen(wup_app_path(),"rb"); uint8_t old[112]; assert(f && fread(old,1,sizeof old,f)==sizeof old); assert(!strcmp((char *)old+96,"0.8.12")); assert(fgetc(f)==EOF); fclose(f);
     char p[512]; mapped(p,sizeof p,"/apps/dualscreen.wup.update"); assert(access(p,F_OK)!=0);
 }
+static int finish_update(void) {
+    while(!__atomic_load_n(&update_ready,__ATOMIC_ACQUIRE)) { struct timespec pause={0,1000000}; nanosleep(&pause,0); }
+    int result=dswu_poll(); return result<0?0:result;
+}
+static int check_update(void) { dswu_start(); return finish_update(); }
 int main(void) {
     alarm(10); char temp[]="/tmp/dualscreen-update-test-XXXXXX"; assert(mkdtemp(temp)); snprintf(directory,sizeof directory,"%s",temp);
     assert(dswu_newer("0.8.13","0.8.12")); assert(!dswu_newer("0.8.12","0.8.13")); assert(!dswu_newer("garbage","0.8.12"));
-    prepare(0,0,"0.8.13"); assert(dswu_check()==1 && calls==2);
+    prepare(0,0,"0.8.13");
+    pthread_mutex_lock(&probe_lock); probe_block=1; pthread_mutex_unlock(&probe_lock);
+    dswu_start();
+    pthread_mutex_lock(&probe_lock);
+    while(!probe_entered) pthread_cond_wait(&probe_condition,&probe_lock);
+    // A pending HTTPS request neither blocks the main loop nor draws a status
+    // screen. Home can continue to paint and process its normal work.
+    assert(draws==0 && dswu_poll()==-1 && calls==1);
+    gfx_text(&font_picker_row,0,0,"Home",0); assert(draws==1);
+    probe_block=0; pthread_cond_signal(&probe_condition); pthread_mutex_unlock(&probe_lock);
+    assert(finish_update()==1 && calls==2);
     FILE *f=fopen(wup_app_path(),"rb"); uint8_t got[300]; assert(f && fread(got,1,sizeof got,f)==sizeof got && !memcmp(got,package,sizeof got)); fclose(f);
-    assert(dswu_check()==0 && calls==3); // Already current: no repeated download.
-    prepare(0,1,"0.8.13"); assert(!dswu_check()); kept_old();
-    prepare(1,0,"0.8.13"); assert(!dswu_check()); kept_old();
-    prepare(0,0,"0.8.13"); truncate_download=1; assert(!dswu_check()); kept_old();
-    prepare(0,0,"0.8.13"); cancel_download=1; assert(!dswu_check()); kept_old();
-    prepare(0,0,"0.8.13"); write_failure=1; assert(!dswu_check()); kept_old();
-    write_failure=0; prepare(0,0,"0.8.13"); rename_failure=1; assert(!dswu_check()); kept_old();
+    draws=0; assert(check_update()==0 && calls==3 && draws==0); // Already current: no repeated download.
+    prepare(0,1,"0.8.13"); assert(!check_update()); kept_old();
+    prepare(1,0,"0.8.13"); assert(!check_update()); kept_old();
+    prepare(0,0,"0.8.13"); truncate_download=1; assert(!check_update()); kept_old();
+    prepare(0,0,"0.8.13"); cancel_download=1; assert(!check_update()); kept_old();
+    prepare(0,0,"0.8.13"); write_failure=1; assert(!check_update()); kept_old();
+    write_failure=0; prepare(0,0,"0.8.13"); rename_failure=1; assert(!check_update()); kept_old();
+    rename_failure=0; prepare(0,0,"0.8.13"); probe_failure=1;
+    strcpy(session_notice,"unchanged"); assert(!check_update() && !draws && !strcmp(session_notice,"unchanged")); kept_old();
+    // Shutdown signals an in-flight check without waiting for its timeout.
+    prepare(0,0,"0.8.13");
+    pthread_mutex_lock(&probe_lock); probe_block=1; pthread_mutex_unlock(&probe_lock);
+    dswu_start();
+    pthread_mutex_lock(&probe_lock); while(!probe_entered) pthread_cond_wait(&probe_condition,&probe_lock);
+    dswu_stop(); assert(__atomic_load_n(&update_stop,__ATOMIC_RELAXED));
+    probe_block=0; pthread_cond_signal(&probe_condition); pthread_mutex_unlock(&probe_lock);
+    assert(!finish_update() && !draws); kept_old();
     dswu_manifest parsed; assert(!dswu_manifest_parse("{}",2,&parsed));
     assert(!dswu_manifest_parse("{\"size\":9999999999}",19,&parsed));
     remove(wup_app_path()); assert(!rmdir(directory));
