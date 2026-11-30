@@ -607,3 +607,14 @@ Home; explicit launch failures still use the launch dialog.
 A Cemu game’s CAMOpen/CAMClose controls capture on the real GamePad. The native companion uses libwup’s concurrent hardware camera encoder and sends at most four 1 KiB fragments per main-loop pass, with nonblocking UDP, after game-video/audio/input service. The private host module reassembles only complete ordered camera frames, rebuilds Annex B H.264 headers, and requests a new encoder run after loss. Receiver capability 10 gates this feature; the updated private module ABI is 4. Older receivers continue their normal streaming behavior.
 
 The external Cemu link carries camera images through feature-negotiated shared-memory slots and tiny serial announcements. A separate Cemu worker decodes to NV12 with ih264d; the game’s camera callback copies the last complete image with checked size/pitch. Queues are bounded throughout. Camera recovery is independent of the GamePad’s receiving-video decoder.
+
+GamePad menu images use the same alpha overlay channel as corner notices, with
+notices restored when the menu closes. Publishing game pixels continues while
+menus are open, so an unpaused Wii U game stays live underneath. Paused GamePad
+backdrops are independent of the TV’s captured still. Controller profile notices
+are filtered by screen at rendering and when sharing ordinary companion state.
+
+The native updater starts libwup’s network-time client if no clock was handed
+over. It checks metadata in the background with bounded retries, retaining
+normal TLS verification, and saves HTTP/TLS/clock diagnostics only when idle
+Home consumes the result. Native v0.8.16 bootstraps this recovery behavior.

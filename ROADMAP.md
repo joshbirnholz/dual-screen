@@ -60,7 +60,7 @@ numbers can change freely.
   controller ownership/rebinding and responsive motion. Microphone did not
   work through the normal Steam launch: the Cemu path required a separate
   virtual-device helper. Direct, feature-negotiated PCM forwarding now connects
-  GamePad capture to Cemu MIC automatically; validate capture on hardware.
+  GamePad capture to Cemu MIC automatically; microphone input is now confirmed working on hardware.
   Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
   support/performance checks for the remaining hosting platforms. v0.8.13 adds
@@ -74,6 +74,15 @@ numbers can change freely.
   complete-frame recovery, shared-memory forwarding and a dedicated Cemu decoder
   worker. Capture/transport/real H.264 decoding pass software checks; validate
   camera input and concurrent long-session video/audio on hardware.
+  v0.8.15 hardware testing found failed post-launch joining, mismatched native
+  confirmation styling, irrelevant profile notices, no camera feed and a TV
+  backdrop on the GamePad menu. v0.8.16 joins by paired address with retries,
+  uses the shared alert style, filters profile notices by screen, and layers the
+  GamePad menu over its own blurred paused image or live unpaused stream. Cemu
+  now reports the camera handle in CAM frame-ready events (not the buffer size).
+  The updater bootstraps missing network time, retries transient failures and
+  records a quiet idle-Home report. Verify these fixes on hardware; an older
+  installation that never offers updates needs v0.8.16 installed once manually.
   Passive Quick Start failures quietly hide unavailable games without status
   text; explicit launch dialogs retain their feedback. Large-library/icon/
   launch and updater failure-path checks pass; validate both flows on hardware.
