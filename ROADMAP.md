@@ -69,6 +69,8 @@ numbers can change freely.
   It also requests bounded recent-game lists, supports longer IDs, retries saved
   paired addresses. v0.8.14 opens Home immediately, checks updates on a
   background worker and offers only available updates while Home is idle.
+  GamePad brightness applies live while dragging its shared settings slider,
+  without a numeric percentage. Camera forwarding to Cemu is now requested.
   Passive Quick Start failures quietly hide unavailable games without status
   text; explicit launch dialogs retain their feedback. Large-library/icon/
   launch and updater failure-path checks pass; validate both flows on hardware.

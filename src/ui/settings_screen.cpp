@@ -262,7 +262,7 @@ std::string SettingsScreen::row_value(Row row) const {
 #if DS_REMOTE_START_HOST
         case Row::RemoteStart: return std::string();
 #endif
-        case Row::GamePadBrightness: return std::to_string(gamepad_brightness_.value_or(70))+"%";
+        case Row::GamePadBrightness: return std::string();
         case Row::UiSounds: return settings_.ui_sounds ? "On" : "Off";
 #if DS_TOUCH_DEVICE
         case Row::TouchControls: return settings_.touch_controls ? "On" : "Off";
@@ -809,6 +809,7 @@ bool SettingsScreen::scroll(const std::vector<PointerEvent>& pointers, float out
                 const PixelRect track = slider_track(geometry.rows[static_cast<std::size_t>(index)], geometry.scale);
                 const int steps = slider_steps(item.row);
                 const float along = track.w > 0.0f ? std::clamp((live.x - track.x) / track.w, 0.0f, 1.0f) : 0.0f;
+                slider_drag_row_ = item.row;
                 slider_drag_at_ = steps >= 2 ? std::round(along * static_cast<float>(steps - 1)) /
                                                    static_cast<float>(steps - 1)
                                              : along;
@@ -822,6 +823,7 @@ bool SettingsScreen::scroll(const std::vector<PointerEvent>& pointers, float out
         // Lifted: the knob goes on from where the finger left it.
         slider_shown_ = slider_drag_at_;
         slider_drag_at_ = -1.0f;
+        slider_drag_row_.reset();
     }
     drag_.update(pointers, geometry.detail, scroll_, geometry.max_scroll());
     return drag_.release_was_drag();
@@ -1350,6 +1352,11 @@ SettingsScreenResult SettingsScreen::update(const std::vector<UiAction>& pressed
         in_group_ = true;
         if (tap_chooses(focus_, index)) press_row(result, compute_geometry(output_width, output_height));
     }
+    // Apply the physical backlight while the finger is still held.
+    if(slider_drag_at_>=0.0f && slider_drag_row_==Row::GamePadBrightness) {
+        set_slider(Row::GamePadBrightness,
+                   static_cast<int>(std::lround(slider_drag_at_*(slider_steps(Row::GamePadBrightness)-1))),result);
+    }
     drag_.settle();
 
     if (result.close_requested) {
@@ -1481,13 +1488,15 @@ void SettingsScreen::render(QuadRenderer& quads,
             const PixelRect track = slider_track(row, scale);
             draw_menu_slider(quads, track, slider_shown_, true, line);
             if (focused) draw_menu_slider_cursor(quads, track, slider_shown_, line, scale);
-            std::string shown_value = item.value;
-            if (slider_drag_at_ >= 0.0f && steps >= 2) {
-                shown_value =
-                    std::to_string(static_cast<int>(std::lround(slider_drag_at_ * static_cast<float>(steps - 1)))) + "%";
+            if(setting!=Row::GamePadBrightness) {
+                std::string shown_value = item.value;
+                if (slider_drag_at_ >= 0.0f && steps >= 2) {
+                    shown_value =
+                        std::to_string(static_cast<int>(std::lround(slider_drag_at_ * static_cast<float>(steps - 1)))) + "%";
+                }
+                text.draw(quads, shown_value, std::round(track.x - menu_slider_knob(line) * 0.5f - line * 0.6f),
+                          page_row_text_y(row, scale * 0.9f), scale * 0.9f, theme.text_dim, TextAlign::Right);
             }
-            text.draw(quads, shown_value, std::round(track.x - menu_slider_knob(line) * 0.5f - line * 0.6f),
-                      page_row_text_y(row, scale * 0.9f), scale * 0.9f, theme.text_dim, TextAlign::Right);
             continue;
         }
         if (setting == Row::DsFavoriteColor) {

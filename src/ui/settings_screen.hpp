@@ -312,6 +312,7 @@ private:
     std::chrono::steady_clock::time_point slider_held_since_{};
     // Under a finger: where along it, 0 to 1, or below 0 with none.
     float slider_drag_at_ = -1.0f;
+    std::optional<Row> slider_drag_row_;
     // Where the knob is drawn, gliding to its value.
     float slider_shown_ = -1.0f;
     std::chrono::steady_clock::time_point slider_shown_at_{};

@@ -2428,6 +2428,26 @@ static void test_connected_gamepad_brightness() {
     for(int i=0;i<150;++i) screen.update({UiAction::Right},{},1280,720);
     auto below_max=screen.update({UiAction::Left},{},1280,720);
     CHECK_EQ(below_max.gamepad_brightness.value_or(-1),99);
+    // Touch-down and movement update the backlight before any release.
+    screen.set_gamepad_brightness(70);
+    float slider_y=-1,left=-1,right=-1;
+    for(float y=0;y<720 && slider_y<0;y+=2) for(float x=0;x<1280;x+=1) {
+        if(screen.entry_at(x,y,1280,720)<0x8000) continue;
+        slider_y=y; if(left<0) left=x; right=x;
+    }
+    CHECK(slider_y>=0);
+    const float middle=(left+right)*0.5f;
+    set_live_pointer(false,left,slider_y);
+    set_live_pointer(true,left,slider_y);
+    PointerEvent down=tap(left,slider_y); down.released=false; down.pressed=true;
+    auto touched=screen.update({},{down},1280,720);
+    CHECK_EQ(touched.gamepad_brightness.value_or(-1),5);
+    set_live_pointer(true,middle,slider_y);
+    auto moved=screen.update({},{},1280,720);
+    CHECK(moved.gamepad_brightness.value_or(-1)>=52 && moved.gamepad_brightness.value_or(-1)<=53);
+    set_live_pointer(false,middle,slider_y);
+    auto lifted=screen.update({},{slide_onto(left,slider_y,middle,slider_y)},1280,720);
+    CHECK(!lifted.gamepad_brightness);
     screen.set_gamepad_brightness(std::nullopt); CHECK(!find_brightness().gamepad_brightness);
 }
 int main() {
