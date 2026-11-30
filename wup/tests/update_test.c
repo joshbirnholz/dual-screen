@@ -23,7 +23,10 @@ static char manifest[512];
 static unsigned draws;
 static pthread_mutex_t probe_lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t probe_condition=PTHREAD_COND_INITIALIZER;
-static int probe_block,probe_entered,probe_failure;
+static int probe_block,probe_entered,probe_failure,probe_transient,clock_known=1,clock_requests;
+static int wup_time_known(void) { return clock_known; }
+static void wup_net_time(void) { ++clock_requests; clock_known=1; }
+int wup_https_tls_error(void) { return 0; }
 static int phase,button_tick,cancel_download,truncate_download,write_failure,rename_failure,calls;
 static const char *wup_app_path(void) { return "/apps/dualscreen.wup"; }
 static uint32_t wup_us(void) { static uint32_t us; return us+=1000; }
@@ -51,6 +54,7 @@ int wup_https_get(const char *url,const wup_https_opts *options,wup_https_body_f
         while(probe_block) pthread_cond_wait(&probe_condition,&probe_lock);
         pthread_mutex_unlock(&probe_lock);
         if(probe_failure) return WUP_HTTPS_ENOTIME;
+        if(probe_transient>0) { --probe_transient; return -7; }
         phase=1; result=body(arg,(const uint8_t *)manifest,strlen(manifest),(long long)strlen(manifest));
     }
     else {
@@ -73,7 +77,7 @@ static void prepare(int wrong_app,int bad_hash,const char *version) {
     for(int i=0;i<32;++i) snprintf(hex+i*2,3,"%02x",digest[i]);
     snprintf(manifest,sizeof manifest,"{\"version\":\"%s\",\"size\":%u,\"sha256\":\"%s\"}",version,(unsigned)sizeof package,hex);
     FILE *f=fopen(wup_app_path(),"wb"); assert(f); uint8_t old[112]={0}; put32(old,0x30505557u); strcpy((char *)old+96,"0.8.12"); assert(fwrite(old,1,sizeof old,f)==sizeof old); assert(!fclose(f));
-    draws=0; probe_entered=probe_failure=0;
+    draws=0; probe_entered=probe_failure=probe_transient=0;
     phase=calls=button_tick=cancel_download=truncate_download=write_failure=rename_failure=0;
 }
 static void kept_old(void) {
@@ -109,6 +113,8 @@ int main(void) {
     write_failure=0; prepare(0,0,"0.8.13"); rename_failure=1; assert(!check_update()); kept_old();
     rename_failure=0; prepare(0,0,"0.8.13"); probe_failure=1;
     strcpy(session_notice,"unchanged"); assert(!check_update() && !draws && !strcmp(session_notice,"unchanged")); kept_old();
+    prepare(0,0,"0.8.16"); clock_known=0; probe_transient=1;
+    assert(check_update()==1 && clock_requests==1 && calls==3); // clock bootstrap, failed check, retry, download
     // Shutdown signals an in-flight check without waiting for its timeout.
     prepare(0,0,"0.8.13");
     pthread_mutex_lock(&probe_lock); probe_block=1; pthread_mutex_unlock(&probe_lock);
@@ -119,6 +125,6 @@ int main(void) {
     assert(!finish_update() && !draws); kept_old();
     dswu_manifest parsed; assert(!dswu_manifest_parse("{}",2,&parsed));
     assert(!dswu_manifest_parse("{\"size\":9999999999}",19,&parsed));
-    remove(wup_app_path()); assert(!rmdir(directory));
+    remove(wup_app_path()); remove("/apps/dualscreen-update.log"); assert(!rmdir(directory));
     puts("GamePad update: verified install, no repeat, cancellation, corruption, wrong app, truncation and storage failures passed");
 }
