@@ -164,9 +164,6 @@ int main(void) {
     if((wup_buttons()&(WUP_L|WUP_R))==(WUP_L|WUP_R)) return dswc_motion_record(&motion_calibration);
 #endif
     if (wup_net_init()<0) { printf("Join Wi-Fi in the Homebrew Menu first\n"); return 1; }
-#ifdef DSWP_NORMAL_CLIENT
-    if(dswu_check()) return 0;
-#endif
     fd=socket(AF_INET,SOCK_DGRAM,0);
     struct sockaddr_in me={0}; me.sin_family=AF_INET; me.sin_port=htons(50000);
     int one=1;
@@ -182,6 +179,9 @@ int main(void) {
     if(motion_calibration.valid!=3) snprintf(session_notice,sizeof session_notice,"Motion is unavailable: the factory calibration could not be read.");
 #endif
     dswp_reset(&rx); draw(); unsigned held=wup_buttons();
+#ifdef DSWP_NORMAL_CLIENT
+    dswu_start();
+#endif
     static uint8_t buf[1536] __attribute__((aligned(4)));
     for (;;) {
         uint32_t now=millis();
@@ -202,6 +202,14 @@ int main(void) {
         int handled=dswc_poll(now,pressed,connected);
         if (handled<0) break;
         if (handled) pressed&=~WUP_B;
+        if(!connected && control<0 && remote_page==DSWR_OFF) {
+            int x,y;
+            if(!wup_touch(&x,&y)) {
+                int update=dswu_poll();
+                if(update==1) break;
+                if(update==0) { draw(); held=wup_buttons(); continue; }
+            }
+        }
 #endif
         if (!connected) { if (pressed&WUP_B) break; }
         else {
@@ -306,6 +314,7 @@ int main(void) {
     }
     if (connected) disconnect_peer();
 #ifdef DSWP_NORMAL_CLIENT
+    dswu_stop();
     dswc_close();
 #endif
     close(fd); return 0;

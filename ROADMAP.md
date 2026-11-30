@@ -67,7 +67,10 @@ numbers can change freely.
   startup HTTPS checks, a consent prompt, readback SHA-256/package verification
   and atomic app replacement; install it manually once to bootstrap self-updates.
   It also requests bounded recent-game lists, supports longer IDs, retries saved
-  paired addresses and surfaces Quick Start errors on Home. Large-library/icon/
+  paired addresses. v0.8.14 opens Home immediately, checks updates on a
+  background worker and offers only available updates while Home is idle.
+  Passive Quick Start failures quietly hide unavailable games without status
+  text; explicit launch dialogs retain their feedback. Large-library/icon/
   launch and updater failure-path checks pass; validate both flows on hardware.
   Expand native text glyph coverage and duplicate-game grouping. Preserve the validated streaming timing;
   Mac-over-Wi-Fi delivery instability remains unresolved.

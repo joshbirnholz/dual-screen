@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "wup_https.h"
+#include <pthread.h>
 #include "update_format.h"
 #define DSWU_RELEASE "https://github.com/joshbirnholz/dual-screen/releases/download/nightly/"
 static const char *update_title,*update_detail,*update_action;
@@ -56,30 +57,58 @@ static int dswu_verify(const char *path,const dswu_manifest *manifest) {
     int ok=!ferror(f) && header && size==manifest->size; if(fclose(f)) ok=0;
     br_sha256_out(&hash,digest); return ok && !memcmp(digest,manifest->sha256,32);
 }
-// Startup only: never run HTTPS or flash writes during a streaming session.
-// Returns 1 after installing so main returns to the Homebrew Menu.
-static int dswu_check(void) {
-    const char *path=wup_app_path(); char current[16]={0},temporary[192]; uint8_t header[112];
-    if(!path || strncmp(path,"/apps/",6) || strlen(path)>160) {
-        snprintf(session_notice,sizeof session_notice,"Update checks need an installed app launched from the Homebrew Menu."); return 0;
-    }
-    FILE *self=fopen(path,"rb"); if(!self) {
-        snprintf(session_notice,sizeof session_notice,"Could not read the installed app to check for updates."); return 0;
-    }
+// The worker only fetches metadata. Graphics, input and installation belong
+// to the main thread; a completed offer waits until Home is idle.
+static pthread_t update_thread;
+static int update_thread_started,update_ready,update_stop;
+static char update_current[16];
+static dswu_manifest update_found;
+static void dswu_background_idle(void) { wup_sleep(1); }
+static int dswu_probe_body(void *arg,const uint8_t *data,size_t n,long long total) {
+    if(__atomic_load_n(&update_stop,__ATOMIC_RELAXED)) return 1;
+    return dswu_json_body(arg,data,n,total);
+}
+static void *dswu_probe(void *arg) {
+    (void)arg;
+    wup_https_opts options={0}; options.timeout_ms=7000; options.idle=dswu_background_idle;
+    dswu_json json={0};
+    int status=wup_https_get(DSWU_RELEASE "dualscreen-gamepad.json",&options,dswu_probe_body,&json);
+    int found=status==200 && dswu_manifest_parse(json.text,json.size,&update_found) &&
+        dswu_newer(update_found.version,update_current);
+    if(status!=200) printf("GamePad update check failed: status=%d\n",status);
+    __atomic_store_n(&update_ready,found?1:2,__ATOMIC_RELEASE);
+    return 0;
+}
+static void dswu_start(void) {
+    const char *path=wup_app_path(); uint8_t header[112];
+    if(!path || strncmp(path,"/apps/",6) || strlen(path)>160) return;
+    FILE *self=fopen(path,"rb"); if(!self) return;
     int ok=fread(header,1,sizeof header,self)==sizeof header && dswc_u32(header)==0x30505557u && memchr(header+96,0,16);
-    fclose(self); if(!ok) return 0; memcpy(current,header+96,16);
-    update_title="Checking for Updates..."; update_detail="You can go back and connect without updating.";
-    update_total=update_bytes=0; update_cancel=0; dswu_draw();
+    fclose(self); if(!ok) return;
+    memcpy(update_current,header+96,16);
+    update_cancel=0;
+    __atomic_store_n(&update_stop,0,__ATOMIC_RELAXED);
+    __atomic_store_n(&update_ready,0,__ATOMIC_RELAXED);
+    pthread_attr_t attributes; pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes,32768);
+    update_thread_started=pthread_create(&update_thread,&attributes,dswu_probe,0)==0;
+    pthread_attr_destroy(&attributes);
+}
+static void dswu_stop(void) {
+    __atomic_store_n(&update_stop,1,__ATOMIC_RELAXED);
+    // On app exit libwup closes sockets and stops all remaining app threads.
+    // Do not make Back wait for an outstanding DNS/TLS timeout.
+}
+// -1: no offer; 0: dismissed/failed; 1: installed (return to Homebrew Menu).
+static int dswu_poll(void) {
+    int ready=__atomic_load_n(&update_ready,__ATOMIC_ACQUIRE);
+    if(!update_thread_started || !ready) return -1;
+    pthread_join(update_thread,0); update_thread_started=0;
+    if(ready!=1) return -1;
+    const char *path=wup_app_path(); char temporary[192];
+    const dswu_manifest manifest=update_found;
     wup_https_opts options={0}; options.timeout_ms=7000; options.idle=dswu_idle;
-    dswu_json json={0}; int status=wup_https_get(DSWU_RELEASE "dualscreen-gamepad.json",&options,dswu_json_body,&json);
-    if(update_cancel) return 0;
-    dswu_manifest manifest;
-    if(status!=200 || !dswu_manifest_parse(json.text,json.size,&manifest)) {
-        printf("GamePad update check failed: status=%d\n",status);
-        snprintf(session_notice,sizeof session_notice,status==WUP_HTTPS_ENOTIME?
-            "Set the Homebrew Menu's clock to check for updates.":"Could not check for GamePad updates. You can still connect."); return 0;
-    }
-    if(!dswu_newer(manifest.version,current)) return 0;
+    int status,ok;
     char title[96]; snprintf(title,sizeof title,"GamePad Update Available: %s",manifest.version);
     update_title=title; update_detail="Update Dualscreen, then reopen it from the Homebrew Menu."; dswu_draw();
     if(!dswu_choice(1)) return 0;

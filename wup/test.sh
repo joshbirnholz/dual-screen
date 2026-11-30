@@ -65,5 +65,5 @@ task_update_crypto=
 if [ "$(uname -s)" != Darwin ]; then task_update_crypto=-lcrypto; fi
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -Wno-deprecated-declarations \
     -fsanitize=address,undefined -fno-sanitize-recover=all -I tests/update_sdk_stubs \
-    tests/update_test.c $task_update_crypto -o build/tests/update-test
+    tests/update_test.c $task_update_crypto -lpthread -o build/tests/update-test
 build/tests/update-test

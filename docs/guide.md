@@ -1301,8 +1301,9 @@ itself.
 
 ## Wii U GamePad companion (experimental)
 
-Install GamePad v0.8.13 manually once. It then checks for newer GamePad versions
-at startup and offers to download and install them over HTTPS. Use **A** or
+Install GamePad v0.8.13 manually once. From v0.8.14, Home opens immediately while an update check runs in the
+background. Only an available update opens a download/install prompt, while
+Home is idle. Use **A** or
 touch **Update**, or **B** to leave it for later. Reopen Dualscreen from the
 Homebrew Menu after installation. Failed checks do not prevent connecting to
 hosts; an unverified or incomplete download does not replace the installed app.
