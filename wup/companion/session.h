@@ -201,7 +201,9 @@ static int dswc_poll(uint32_t now, unsigned pressed, int video_active) {
     int changed=0,remote_handled=0;
     if(video_active && remote_launch_wait) { remote_launch_wait=0; remote_page=DSWR_OFF; }
     if (!video_active && control>=0 && (pressed&WUP_B)) {
-        dswc_reset_control("Connection cancelled."); dswc_draw(); return 1;
+        dswc_reset_control("Connection cancelled.");
+        remote_launch_wait=0; remote_page=DSWR_OFF; home_launch=home_pending_launch=0;
+        dswc_draw(); return 1;
     }
     if (!video_active && control<0) {
         pressed|=dswc_touch_guide(remote_page==DSWR_WAIT?0:"OK");

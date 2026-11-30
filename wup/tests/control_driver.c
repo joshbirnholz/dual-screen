@@ -111,8 +111,9 @@ static int startup_test(void) {
     assert(control==-1 && !welcomed && strstr(session_notice,"did not start video"));
     close(pair[1]);
     assert(socketpair(AF_UNIX,SOCK_STREAM,0,pair)==0);
-    control=pair[0]; connecting=1;
+    control=pair[0]; connecting=1; remote_launch_wait=1; remote_page=DSWR_WAIT;
     assert(dswc_poll(101,WUP_B,0)==1 && control==-1 && !connecting);
+    assert(!remote_launch_wait && remote_page==DSWR_OFF);
     close(pair[1]);
     home_count=2; home_focused=0; home_focus=0; home_first=0;
     memset(hosts,0,sizeof hosts); selected=0;
