@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "config/paths.hpp"
