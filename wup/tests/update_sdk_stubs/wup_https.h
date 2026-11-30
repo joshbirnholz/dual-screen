@@ -19,3 +19,5 @@ typedef int (*wup_https_body_fn)(void *,const uint8_t *,size_t,long long);
 typedef struct { const void *tas; size_t ntas; const char *headers; int timeout_ms; void (*idle)(void); } wup_https_opts;
 enum { WUP_HTTPS_ENOTIME=-2 };
 int wup_https_get(const char *,const wup_https_opts *,wup_https_body_fn,void *);
+
+int wup_https_tls_error(void);

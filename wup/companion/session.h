@@ -199,6 +199,7 @@ static int dswc_control(uint32_t now, int video_active) {
 }
 static int dswc_poll(uint32_t now, unsigned pressed, int video_active) {
     int changed=0,remote_handled=0;
+    if(video_active && remote_launch_wait) { remote_launch_wait=0; remote_page=DSWR_OFF; }
     if (!video_active && control>=0 && (pressed&WUP_B)) {
         dswc_reset_control("Connection cancelled."); dswc_draw(); return 1;
     }
@@ -231,7 +232,7 @@ static int dswc_poll(uint32_t now, unsigned pressed, int video_active) {
                 if (memcmp(&hosts[slot].beacon,&b,sizeof b)) changed=1;
                 hosts[slot].beacon=b; hosts[slot].address=from.sin_addr; hosts[slot].seen=now?now:1;
                 if(dswr_matches(&b,from.sin_addr.s_addr)) {
-                    remote_launch_wait=0; remote_page=DSWR_OFF; selected=slot; dswc_connect(now); changed=1;
+                    selected=slot; dswc_connect(now); changed=1;
                 }
             }
         }

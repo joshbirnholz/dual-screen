@@ -2,6 +2,7 @@
 #pragma once
 #include "wup_https.h"
 #include <pthread.h>
+#include <time.h>
 #include "update_format.h"
 #define DSWU_RELEASE "https://github.com/joshbirnholz/dual-screen/releases/download/nightly/"
 static const char *update_title,*update_detail,*update_action;
@@ -61,7 +62,7 @@ static int dswu_verify(const char *path,const dswu_manifest *manifest) {
 // to the main thread; a completed offer waits until Home is idle.
 static pthread_t update_thread;
 static int update_thread_started,update_ready,update_stop;
-static char update_current[16];
+static char update_current[16],update_report[640];
 static dswu_manifest update_found;
 static void dswu_background_idle(void) { wup_sleep(1); }
 static int dswu_probe_body(void *arg,const uint8_t *data,size_t n,long long total) {
@@ -70,11 +71,24 @@ static int dswu_probe_body(void *arg,const uint8_t *data,size_t n,long long tota
 }
 static void *dswu_probe(void *arg) {
     (void)arg;
-    wup_https_opts options={0}; options.timeout_ms=7000; options.idle=dswu_background_idle;
-    dswu_json json={0};
-    int status=wup_https_get(DSWU_RELEASE "dualscreen-gamepad.json",&options,dswu_probe_body,&json);
-    int found=status==200 && dswu_manifest_parse(json.text,json.size,&update_found) &&
-        dswu_newer(update_found.version,update_current);
+    // An older menu may launch an app before its own SNTP reply arrives.
+    // Bootstrap real network time, rather than disabling certificate checks.
+    if(!wup_time_known()) {
+        wup_net_time();
+        for(int i=0;i<100 && !wup_time_known() && !__atomic_load_n(&update_stop,__ATOMIC_RELAXED);++i) wup_sleep(100);
+    }
+    wup_https_opts options={0}; options.timeout_ms=15000; options.idle=dswu_background_idle;
+    int status=0,found=0;
+    unsigned report_size=(unsigned)snprintf(update_report,sizeof update_report,"version=%s clock-known=%d epoch=%lld\n",update_current,wup_time_known(),(long long)time(0));
+    for(int attempt=0;attempt<3 && !__atomic_load_n(&update_stop,__ATOMIC_RELAXED);++attempt) {
+        dswu_json json={0};
+        status=wup_https_get(DSWU_RELEASE "dualscreen-gamepad.json",&options,dswu_probe_body,&json);
+        int valid=status==200 && dswu_manifest_parse(json.text,json.size,&update_found);
+        found=valid && dswu_newer(update_found.version,update_current);
+        if(report_size<sizeof update_report) report_size+=(unsigned)snprintf(update_report+report_size,sizeof update_report-report_size,"attempt=%d status=%d tls-error=%d bytes=%u valid=%d offered=%d\n",attempt+1,status,wup_https_tls_error(),json.size,valid,found);
+        if(status==200 || status==WUP_HTTPS_ENOTIME) break;
+        for(int pause=0;pause<10*(attempt+1) && !__atomic_load_n(&update_stop,__ATOMIC_RELAXED);++pause) wup_sleep(100);
+    }
     if(status!=200) printf("GamePad update check failed: status=%d\n",status);
     __atomic_store_n(&update_ready,found?1:2,__ATOMIC_RELEASE);
     return 0;
@@ -104,6 +118,10 @@ static int dswu_poll(void) {
     int ready=__atomic_load_n(&update_ready,__ATOMIC_ACQUIRE);
     if(!update_thread_started || !ready) return -1;
     pthread_join(update_thread,0); update_thread_started=0;
+    // This runs only on idle Home. Never write flash from the network worker
+    // while a game may be streaming on the other thread.
+    FILE *report=fopen("/apps/dualscreen-update.log","w");
+    if(report) { fputs(update_report,report); fclose(report); }
     if(ready!=1) return -1;
     const char *path=wup_app_path(); char temporary[192];
     const dswu_manifest manifest=update_found;

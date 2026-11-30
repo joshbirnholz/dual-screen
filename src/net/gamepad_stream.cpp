@@ -198,7 +198,8 @@ void GamePadStream::run(std::string address) {
     std::thread sound(&GamePadStream::play_audio, this, pad);
     std::vector<uint8_t> pixels(854 * 480 * 4, 0),overlay,composed;
     bool recording=false, microphone_received=false, microphone_signal=false;
-    bool camera_recording=false,camera_pending_recovery=false; uint32_t camera_sequence=0,camera_restart=0;
+    bool camera_recording=false,camera_pending_recovery=false,camera_received=false,camera_slow=false;
+    uint64_t camera_requested_at=0; uint32_t camera_sequence=0,camera_restart=0;
     uint64_t camera_reset_at=0;
     std::vector<uint8_t> camera_buffer(100000);
     GamePadMicPipe microphone_pipe;
@@ -238,6 +239,10 @@ void GamePadStream::run(std::string address) {
         camera_restart=restart;
         camera_pending_recovery|=recover;
         const uint64_t camera_now=static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+        if(camera_wanted && !camera_recording) {
+            log_info("recording the GamePad camera"); camera_requested_at=camera_now;
+            camera_received=camera_slow=false;
+        }
         if(camera_wanted) {
             if(camera_pending_recovery && camera_now-camera_reset_at>=300) {
                 api_->camera(pad,nullptr,-2); camera_reset_at=camera_now; camera_pending_recovery=false;
@@ -246,6 +251,7 @@ void GamePadStream::run(std::string address) {
             for(int budget=0;budget<4;++budget) {
                 const int count=api_->camera(pad,camera_buffer.data(),static_cast<int>(camera_buffer.size()));
                 if(count<=0) break;
+                if(!camera_received) { log_info("the GamePad camera is sending pictures"); camera_received=true; }
                 ExternalCameraFrame frame{camera_sequence++,camera_idr(camera_buffer.data(),static_cast<std::size_t>(count)),
                     std::vector<uint8_t>(camera_buffer.begin(),camera_buffer.begin()+count)};
                 bool overflow;
@@ -255,7 +261,11 @@ void GamePadStream::run(std::string address) {
                 }
                 if(overflow) { api_->camera(pad,nullptr,-2); camera_reset_at=camera_now; break; }
             }
+            if(!camera_received && !camera_slow && camera_now-camera_requested_at>3000) {
+                log_warn("the GamePad camera has not sent a complete picture yet"); camera_slow=true;
+            }
         } else if(camera_recording) {
+            log_info("the GamePad camera stopped recording");
             api_->camera(pad,nullptr,-1);
             std::lock_guard<std::mutex> lock(mutex_); camera_.clear();
         }

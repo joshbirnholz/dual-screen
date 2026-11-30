@@ -24,18 +24,45 @@ typedef uint16_t px_t;
 #define FONT_AA_IMPL
 #include "../host/assets/font_aa.h"
 #include "../companion/picker_fonts.h"
-static int gfx_text_w(const font_t *font,const char *s) { return (int)strlen(s)*font->size/2; }
-static void gfx_rrect(int x,int y,int w,int h,int r,px_t c,int a) {(void)x;(void)y;(void)w;(void)h;(void)r;(void)c;(void)a;}
-static void gfx_rrect_outline(int x,int y,int w,int h,int r,int t,px_t c) {(void)x;(void)y;(void)w;(void)h;(void)r;(void)t;(void)c;}
+static uint16_t *preview;
+static int gfx_text_w(const font_t *font,const char *s) {
+    int width=0; for(;*s;++s) { unsigned ch=(unsigned char)*s; if(ch<32 || ch>126) ch='?'; width+=font->g[ch-32].adv4; } return (width+2)/4;
+}
+static void pixel(int x,int y,px_t color,unsigned alpha) {
+    if(!preview || x<0 || x>=854 || y<0 || y>=480) return;
+    unsigned old=preview[y*854+x],r=(((old>>11)&31)*(256-alpha)+((color>>11)&31)*alpha)/256;
+    unsigned g=(((old>>5)&63)*(256-alpha)+((color>>5)&63)*alpha)/256,b=((old&31)*(256-alpha)+(color&31)*alpha)/256;
+    preview[y*854+x]=(uint16_t)(r<<11|g<<5|b);
+}
+static void gfx_rrect(int x,int y,int w,int h,int r,px_t c,int a) {
+    for(int j=0;preview && j<h;++j) for(int i=0;i<w;++i) {
+        int dx=i<r?r-i:i>=w-r?i-(w-r-1):0,dy=j<r?r-j:j>=h-r?j-(h-r-1):0;
+        if(!dx || !dy || dx*dx+dy*dy<=r*r) pixel(x+i,y+j,c,(unsigned)a);
+    }
+}
+static void gfx_rrect_outline(int x,int y,int w,int h,int r,int t,px_t c) {
+    (void)r;
+    for(int j=0;preview && j<h;++j) for(int i=0;i<w;++i) if(i<t || i>=w-t || j<t || j>=h-t) pixel(x+i,y+j,c,256);
+}
 static void gfx_icon(int x,int y,int s,int r,const px_t *p,int w) {(void)x;(void)y;(void)s;(void)r;(void)p;(void)w;}
+static void gfx_fill(int x,int y,int w,int h,px_t c) { gfx_rrect(x,y,w,h,0,c,256); }
+static void gfx_text(const font_t *font,int x,int baseline,const char *s,px_t c) {
+    int pen=x*4;
+    for(;*s;++s) {
+        unsigned ch=(unsigned char)*s; if(ch<32 || ch>126) ch='?'; const glyph_t *g=&font->g[ch-32];
+        for(unsigned j=0;preview && j<g->h;++j) for(unsigned i=0;i<g->w;++i) {
+            unsigned bits=font->bits[g->off+j*((g->w+1)/2)+i/2],alpha=(i&1?bits&15:bits>>4)*17;
+            if(alpha) pixel((pen+2)/4+g->x+(int)i,baseline+g->y+(int)j,c,alpha+1);
+        }
+        pen+=g->adv4;
+    }
+}
 #include <zlib.h>
 static int wup_inflate(void *out,unsigned *n,const void *in,unsigned size) {
  z_stream z={0}; z.next_in=(Bytef *)in; z.avail_in=size; z.next_out=out; z.avail_out=*n;
  if(inflateInit2(&z,-MAX_WBITS)!=Z_OK) return -1;
  int result=inflate(&z,Z_FINISH); *n=(unsigned)z.total_out; inflateEnd(&z); return result==Z_STREAM_END?0:-1;
 }
-#define gfx_fill(x,y,w,h,c) do { (void)(x); (void)(y); (void)(w); (void)(h); (void)(c); } while(0)
-#define gfx_text(f,x,y,t,c) do { (void)(x); (void)(y); (void)(t); (void)(c); } while(0)
 #define gfx_present_all(...) ((void)0)
 static int test_touch,test_x,test_y;
 static int wup_touch(int *x,int *y) { *x=test_x; *y=test_y; return test_touch; }
@@ -67,16 +94,14 @@ static int remote_test(const char *id,const char *token) {
         if(remote_page==DSWR_START) press=WUP_A;
         if(dswc_poll(ms(),press,0)<0) break;
         if(remote_page==DSWR_ERROR) { fprintf(stderr,"Remote Start: %s\n",remote_note); break; }
-        if(remote_launch_wait) {
-            dswc_beacon b={0}; b.version=DSWC_PROTOCOL; b.available=1; snprintf(b.game,sizeof b.game,"Test \"Game\"");
-            started=dswr_matches(&b,inet_addr("127.0.0.1")); break;
-        }
+        if(welcomed) { started=1; break; }
         struct timespec nap={0,1000000}; nanosleep(&nap,0);
     }
+    if(!started) fprintf(stderr,"handoff: page=%d wait=%d control=%d welcomed=%d notice=%s host=%08x seen=%u live=%u\n",remote_page,remote_launch_wait,control,welcomed,session_notice,remote_hosts[remote_host].address,hosts[0].seen,hosts[0].beacon.available);
     dswc_close(); memset(remote_hosts,0,sizeof remote_hosts); dswr_init();
     assert(home_count==DSWR_HOME_MAX && home_icons[0].ready && !strcmp(remote_hosts[home_games[0].host].token,token));
     dswc_close(); remove(DSWC_REMOTE_STORE);
-    printf("native home Quick Start: library=%d icon=%d launched=%d\n",library,icon,started);
+    printf("native home Quick Start: library=%d icon=%d joined-after-launch=%d\n",library,icon,started);
     return library&&icon&&started?0:1;
 }
 static int startup_test(void) {
@@ -117,6 +142,16 @@ static int startup_test(void) {
     return 0;
 }
 int main(int argc,char **argv) {
+    if(argc==3 && !strcmp(argv[1],"--popup-preview")) {
+        preview=calloc(854*480,sizeof *preview); assert(preview);
+        hosts[0].seen=1; hosts[0].beacon.version=DSWC_PROTOCOL; hosts[0].beacon.available=1;
+        strcpy(hosts[0].beacon.game,"Nintendo Land"); strcpy(hosts[0].beacon.device,"SteamOS");
+        remote_page=DSWR_START; strcpy(remote_note,"Start Nintendo Land on SteamOS?"); dswr_draw();
+        FILE *out=fopen(argv[2],"wb"); assert(out); fprintf(out,"P6\n854 480\n255\n");
+        for(int i=0;i<854*480;++i) { unsigned c=preview[i]; uint8_t rgb[]={(uint8_t)(((c>>11)&31)*255/31),(uint8_t)(((c>>5)&63)*255/63),(uint8_t)((c&31)*255/31)}; fwrite(rgb,1,3,out); }
+        fclose(out); free(preview); return 0;
+    }
+
     if(argc==2 && !strcmp(argv[1],"--startup-test")) return startup_test();
     if(argc==3) return remote_test(argv[1],argv[2]);
     struct sockaddr_in unknown={0};

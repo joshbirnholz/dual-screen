@@ -2811,7 +2811,7 @@ void HostSession::publish_screens(const ScreenPixels& top,
                                   const ScreenPixels& bottom,
                                   uint64_t serial) {
     if (gamepad_ && has_companion()) {
-        if (!streams_gamepad_menu() && (serial != gamepad_serial_ || resend_screens_)) {
+        if (serial != gamepad_serial_ || resend_screens_) {
             if (!gamepad_layout_) {
                 const auto& pixels = companion_screen_ == ScreenId::Top ? top : bottom;
                 if (!pixels.pixels) return;
@@ -3076,7 +3076,15 @@ BatteryReading HostSession::gamepad_battery() const {
 void HostSession::publish_gamepad_menu(const void* rgba, int width, int height, bool bottom_up) {
     if (!streams_gamepad_menu()) return;
     gamepad_menu_width_ = width; gamepad_menu_height_ = height;
-    gamepad_->picture(rgba, width, height, width * 4, false, bottom_up);
+    if(!rgba || width<=0 || width>854 || height<=0 || height>480) return;
+    if(bottom_up) {
+        // UI coverage must survive a row flip; the game-image scaler makes
+        // pixels opaque because game sources use XRGB's unused alpha byte.
+        std::vector<uint8_t> flipped(static_cast<std::size_t>(width)*height*4);
+        const auto* bytes=static_cast<const uint8_t*>(rgba);
+        for(int y=0;y<height;++y) std::memcpy(flipped.data()+y*width*4,bytes+(height-1-y)*width*4,width*4);
+        gamepad_->overlay(flipped.data(),width,height);
+    } else gamepad_->overlay(rgba,width,height);
 }
 uint32_t HostSession::gamepad_pressing() const {
     uint32_t buttons = 0;
