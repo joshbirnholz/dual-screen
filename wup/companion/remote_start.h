@@ -30,10 +30,12 @@ typedef struct { dswr_game game; int host; } dswr_home_entry;
 static dswr_home_entry home_games[DSWR_HOME_MAX];
 static struct { int game,ready; uint16_t pixels[64*64]; } home_icons[DSWR_HOME_VISIBLE];
 static int home_count,home_focus,home_first,home_focused,home_held=-1;
+static int home_changed;
 static int home_rpc,home_rpc_index,home_launch,home_pending_launch;
 static uint32_t home_list_at[DSWR_HOSTS],home_icon_at[DSWR_HOME_MAX];
 static void dswr_home_poll(uint32_t now);
 static void dswr_home_merge(void);
+static void dswr_home_hide(void);
 static struct { int game,ready; uint16_t pixels[64*64]; } remote_icons[1];
 static int remote_page,remote_focus,remote_first,remote_host,remote_count,remote_launch_wait;
 static int remote_query=-1,remote_fd=-1,remote_connecting,remote_op;
@@ -85,7 +87,7 @@ static void dswr_grant(const uint8_t *p,unsigned n,uint32_t address,uint32_t now
     remote_hosts[slot]=h; remote_store_dirty=1;
 }
 static void dswr_cancel(void) { if(remote_fd>=0) close(remote_fd); remote_fd=-1; remote_op=0; }
-static void dswr_error(const char *note) { if(home_rpc) { snprintf(session_notice,sizeof session_notice,"Quick Start: %s",note); dswr_cancel(); home_rpc=0; return; } home_pending_launch=0; remote_launch_wait=0; remote_wake_deadline=0; dswr_cancel(); snprintf(remote_note,sizeof remote_note,"%s",note); remote_page=DSWR_ERROR; }
+static void dswr_error(const char *note) { if(home_rpc) { if(home_rpc==1) dswr_home_hide(); dswr_cancel(); home_rpc=0; return; } home_pending_launch=0; remote_launch_wait=0; remote_wake_deadline=0; dswr_cancel(); snprintf(remote_note,sizeof remote_note,"%s",note); remote_page=DSWR_ERROR; }
 static void dswr_init(void) {
     home_count=home_rpc=home_launch=home_pending_launch=home_focused=0;
     memset(home_games,0,sizeof home_games); memset(home_list_at,0,sizeof home_list_at);
@@ -223,11 +225,8 @@ static void dswr_reply(uint32_t now,int op) {
         if(home_rpc) {
             if(dsj_is(&r,dsj_get(&r,0,"unpaired"),"true")) {
                 remote_hosts[remote_host].token[0]=0; remote_store_dirty=1;
-                snprintf(session_notice,sizeof session_notice,"Quick Start: enable Remote Start on the PC, then join a game once to pair.");
-            } else {
-                char error[128]; dsj_string(&r,dsj_get(&r,0,"error"),error,sizeof error);
-                snprintf(session_notice,sizeof session_notice,"Quick Start: %s",error[0]?error:"The computer could not send its games.");
             }
+            if(op==DSWR_LIST || !remote_hosts[remote_host].token[0]) dswr_home_hide();
             home_rpc=0; return;
         }
         if(op==DSWR_ICON) return;
@@ -253,8 +252,6 @@ static void dswr_reply(uint32_t now,int op) {
         }
         for(int i=1;i<remote_count;++i) { dswr_game g=remote_games[i]; int j=i; while(j>0 && remote_games[j-1].played<g.played) { remote_games[j]=remote_games[j-1]; --j; } remote_games[j]=g; }
         dswr_home_merge();
-        if(!remote_count) snprintf(session_notice,sizeof session_notice,"Quick Start: no games were found on %.60s.",remote_hosts[remote_host].name);
-        else snprintf(session_notice,sizeof session_notice,"Quick Start games from %.60s are ready.",remote_hosts[remote_host].name);
         home_rpc=0; return;
     } else if(op==DSWR_LAUNCH) {
         remote_launch_wait=1; remote_deadline=now+45000; remote_page=DSWR_WAIT;
@@ -328,6 +325,10 @@ static void dswr_home_merge(void) {
     memset(home_icon_at,0,sizeof home_icon_at);
     remote_store_dirty=1;
 }
+static void dswr_home_hide(void) {
+    // Invalidate the unavailable host's section without touching other PCs.
+    remote_count=0; dswr_home_merge(); home_changed=1;
+}
 static void dswr_home_poll(uint32_t now) {
     if(remote_fd>=0) return;
     home_rpc=0;
@@ -342,7 +343,7 @@ static void dswr_home_poll(uint32_t now) {
         if(home_icon_at[i] && now-home_icon_at[i]<15000) continue;
         home_icon_at[i]=now?now:1;
         remote_host=host; remote_games[0]=home_games[i].game; remote_icon_game=0;
-        remote_icons[0].ready=0; home_rpc=1; home_rpc_index=i;
+        remote_icons[0].ready=0; home_rpc=2; home_rpc_index=i;
         dswr_begin(DSWR_ICON,now,0); return;
     }
 }
@@ -402,6 +403,7 @@ static int dswr_poll(uint32_t now,unsigned pressed) {
     dswr_query(now); int changed=dswr_discovery(now); changed|=dswr_network(now);
     if(remote_page==DSWR_OFF) {
         dswr_home_poll(now);
+        changed|=home_changed; home_changed=0;
         return changed;
     }
     {
