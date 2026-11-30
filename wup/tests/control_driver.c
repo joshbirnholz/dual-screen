@@ -49,7 +49,7 @@ static int remote_test(const char *id,const char *token) {
     uint8_t grant[512]; unsigned n=0;
     n+=test_string(grant+n,id); n+=test_string(grant+n,"Remote Test PC"); n+=test_string(grant+n,"pc");
     grant[n++]=(uint8_t)47826; grant[n++]=(uint8_t)(47826>>8); n+=test_string(grant+n,token); grant[n++]=0;
-    dswr_grant(grant,n,inet_addr("127.0.0.1"));
+    dswr_grant(grant,n,inet_addr("127.0.0.1"),ms());
     // Receiving a grant must not perform blocking flash I/O during startup.
     assert(access(DSWC_REMOTE_STORE,F_OK)!=0 && remote_store_dirty);
     dswr_close(); memset(remote_hosts,0,sizeof remote_hosts); dswr_init();
@@ -59,7 +59,7 @@ static int remote_test(const char *id,const char *token) {
     while(ms()-begin<6000) {
         unsigned press=0;
         if(remote_page==DSWR_OFF && home_count) {
-            library=home_count==1 && !strcmp(home_games[0].game.title,"Test \"Game\"");
+            library=home_count==DSWR_HOME_MAX && !strcmp(home_games[0].game.title,"Test \"Game\"");
             icon=home_icons[0].ready;
             if(library && icon && tap==0) { test_touch=1; test_x=DSWR_HOME_X+20; test_y=DSWR_HOME_Y+20; tap=1; }
             else if(tap==1) { test_touch=0; tap=2; }
@@ -74,7 +74,7 @@ static int remote_test(const char *id,const char *token) {
         struct timespec nap={0,1000000}; nanosleep(&nap,0);
     }
     dswc_close(); memset(remote_hosts,0,sizeof remote_hosts); dswr_init();
-    assert(home_count==1 && home_icons[0].ready && !strcmp(remote_hosts[home_games[0].host].token,token));
+    assert(home_count==DSWR_HOME_MAX && home_icons[0].ready && !strcmp(remote_hosts[home_games[0].host].token,token));
     dswc_close(); remove(DSWC_REMOTE_STORE);
     printf("native home Quick Start: library=%d icon=%d launched=%d\n",library,icon,started);
     return library&&icon&&started?0:1;

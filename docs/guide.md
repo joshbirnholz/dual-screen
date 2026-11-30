@@ -1301,9 +1301,16 @@ itself.
 
 ## Wii U GamePad companion (experimental)
 
+Install GamePad v0.8.13 manually once. It then checks for newer GamePad versions
+at startup and offers to download and install them over HTTPS. Use **A** or
+touch **Update**, or **B** to leave it for later. Reopen Dualscreen from the
+Homebrew Menu after installation. Failed checks do not prevent connecting to
+hosts; an unverified or incomplete download does not replace the installed app.
+Set the Homebrew Menu's clock so HTTPS certificate checks can work.
+
 Install the GamePad homebrew app and use an updated desktop host with its GamePad encoder module. The GamePad joins games; it does not run emulators or host games. Its picker lists hosts with game icons, and its control guide uses the GamePad's Nintendo button symbols. HOME opens the streamed quick menu, including the GamePad's screen identity and battery reading. Use the D-pad and A/B to navigate; + opens Settings.
 
-Motion is automatic: the GamePad companion reads its factory accelerometer and gyroscope values directly into memory when it starts. No setup utility or calibration file is required. The factory records must pass their checksums before motion is enabled. The optional Motion Setup utility is only for troubleshooting factory reads. To measure motion direction and sensitivity, hold **L + R while opening Dualscreen**, follow the timed poses and rotations, then retrieve `/dualscreen-motion-test.csv` through the Homebrew Menu FTP server. This diagnostic runs without streaming and does not create a calibration file. The matching updated host applies the axes measured with this test. Gyro sensitivity units and live-game behavior still need verification. If decoder recovery repeatedly fails, the companion ends the connection and returns to the Homebrew Menu instead of continuing the repeated recovery loop.
+Motion is automatic: the GamePad companion reads its factory accelerometer and gyroscope values directly into memory when it starts. No setup utility or calibration file is required. The factory records must pass their checksums before motion is enabled. The optional Motion Setup utility is only for troubleshooting factory reads. To measure motion direction and sensitivity, hold **L + R while opening Dualscreen**, follow the timed poses and rotations, then retrieve `/dualscreen-motion-test.csv` through the Homebrew Menu FTP server. This diagnostic runs without streaming and does not create a calibration file. The matching updated host applies the axes measured with this test. The measured host gyro conversion and controller ownership fixes are confirmed working in live games. If decoder recovery repeatedly fails, the companion ends the connection and returns to the Homebrew Menu instead of continuing the repeated recovery loop.
 
 When a compatible real GamePad is connected, **Settings → General → GamePad Brightness** adjusts its backlight from 5–100% with buttons or touch. It applies for the session; leaving the GamePad app restores its Homebrew Menu brightness. Controller notifications and other corner notices appear in the GamePad video too.
 

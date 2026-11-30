@@ -6,7 +6,8 @@
 #define DSWC_REMOTE_STORE "/dualscreen-remote-start.dat"
 #endif
 #define DSWR_HOSTS 6
-#define DSWR_GAMES 128
+#define DSWR_GAMES 32
+#define DSWR_ID 512
 #define DSWR_JSON 131072
 enum { DSWR_OFF,DSWR_WAIT,DSWR_ERROR,DSWR_REPLACE,DSWR_START };
 enum { DSWR_LIST=1,DSWR_LAUNCH,DSWR_ICON };
@@ -16,7 +17,7 @@ typedef struct {
     uint16_t port;
     uint8_t macs[6][6],mac_count;
 } dswr_host;
-typedef struct { char id[128],title[128],system[24]; int64_t played; int tried_icon; } dswr_game;
+typedef struct { char id[DSWR_ID],title[128],system[24]; int64_t played; int tried_icon; } dswr_game;
 static dswr_host remote_hosts[DSWR_HOSTS];
 static dswr_game remote_games[DSWR_GAMES];
 #define DSWR_HOME_MAX 16
@@ -41,7 +42,7 @@ static int remote_icon_game;
 static uint32_t remote_wake_deadline;
 static uint8_t remote_header[8];
 static unsigned remote_header_have,remote_size,remote_have,remote_sent,remote_send_size;
-static char remote_json[DSWR_JSON+1],remote_request[1024],remote_note[192];
+static char remote_json[DSWR_JSON+1],remote_request[2048],remote_note[192];
 static dsj_token remote_tokens[4096];
 static int remote_store_dirty;
 // Flash writes can erase sectors for seconds. Keep them out of the media
@@ -68,13 +69,13 @@ static int dswr_mac(const char *s,uint8_t out[6]) {
     for(int i=0;i<6;++i) out[i]=(uint8_t)b[i];
     return 1;
 }
-static void dswr_grant(const uint8_t *p,unsigned n,uint32_t address) {
+static void dswr_grant(const uint8_t *p,unsigned n,uint32_t address,uint32_t now) {
     dswr_host h={0}; char kind[32];
     if(!dswc_string(&p,&n,h.id,sizeof h.id) || !dswc_string(&p,&n,h.name,sizeof h.name) ||
         !dswc_string(&p,&n,kind,sizeof kind) || n<2) return;
     h.port=(uint16_t)dswc_u16(p); p+=2; n-=2;
     if(!h.port || !h.id[0] || !dswc_string(&p,&n,h.token,sizeof h.token) || !h.token[0]) return;
-    h.address=address;
+    h.address=address; h.seen=now?now:1;
     if(n) { unsigned count=*p++; --n; if(count>16) return;
         for(unsigned j=0;j<count;++j) { char mac[32]; if(!dswc_string(&p,&n,mac,sizeof mac)) return;
             if(h.mac_count<6 && dswr_mac(mac,h.macs[h.mac_count])) ++h.mac_count;
@@ -84,7 +85,7 @@ static void dswr_grant(const uint8_t *p,unsigned n,uint32_t address) {
     remote_hosts[slot]=h; remote_store_dirty=1;
 }
 static void dswr_cancel(void) { if(remote_fd>=0) close(remote_fd); remote_fd=-1; remote_op=0; }
-static void dswr_error(const char *note) { if(home_rpc) { dswr_cancel(); home_rpc=0; return; } home_pending_launch=0; remote_launch_wait=0; remote_wake_deadline=0; dswr_cancel(); snprintf(remote_note,sizeof remote_note,"%s",note); remote_page=DSWR_ERROR; }
+static void dswr_error(const char *note) { if(home_rpc) { snprintf(session_notice,sizeof session_notice,"Quick Start: %s",note); dswr_cancel(); home_rpc=0; return; } home_pending_launch=0; remote_launch_wait=0; remote_wake_deadline=0; dswr_cancel(); snprintf(remote_note,sizeof remote_note,"%s",note); remote_page=DSWR_ERROR; }
 static void dswr_init(void) {
     home_count=home_rpc=home_launch=home_pending_launch=home_focused=0;
     memset(home_games,0,sizeof home_games); memset(home_list_at,0,sizeof home_list_at);
@@ -107,7 +108,7 @@ static void dswr_init(void) {
             extra[3]==dswc_crc32((const uint8_t *)home_icons,sizeof home_icons)) {
             home_count=(int)extra[1];
             for(int i=0;i<home_count;++i) {
-                home_games[i].game.id[127]=0; home_games[i].game.title[127]=0; home_games[i].game.system[23]=0;
+                home_games[i].game.id[DSWR_ID-1]=0; home_games[i].game.title[127]=0; home_games[i].game.system[23]=0;
                 int host=home_games[i].host;
                 if(host<0 || host>=DSWR_HOSTS || !remote_hosts[host].token[0]) { home_count=0; break; }
             }
@@ -160,12 +161,12 @@ static int dswr_discovery(uint32_t now) {
 static void dswr_begin(int op,uint32_t now,int replace) {
     dswr_cancel(); if(op!=DSWR_ICON) remote_wake_deadline=0; dswr_host *h=&remote_hosts[remote_host];
     if(!h->token[0]) { dswr_error("Join a game on this computer once with Remote Start enabled."); return; }
-    char token[200],game[270];
+    char token[200],game[DSWR_ID*2+4];
     if(!dsj_quote(token,sizeof token,h->token) || !dsj_quote(game,sizeof game,remote_games[op==DSWR_ICON?remote_icon_game:remote_focus].id)) {
         dswr_error("The saved Remote Start information could not be read."); return;
     }
     int length=snprintf(remote_request+8,sizeof remote_request-8,
-        "{\"op\":\"%s\",\"token\":%s,\"game\":%s,\"replace\":%s}",
+        "{\"op\":\"%s\",\"token\":%s,\"game\":%s,\"replace\":%s,\"limit\":32}",
         op==DSWR_LIST?"list":op==DSWR_LAUNCH?"launch":"icon",token,game,replace?"true":"false");
     if(length<0 || length>=(int)sizeof remote_request-8) { dswr_error("Remote Start request is too large."); return; }
     memcpy(remote_request,"DSLV",4);
@@ -220,7 +221,13 @@ static void dswr_reply(uint32_t now,int op) {
     if(!dsj_parse(&r,remote_json,(int)remote_size,remote_tokens,4096)) { if(op!=DSWR_ICON || home_rpc) dswr_error("The computer sent an unreadable reply."); return; }
     if(!dsj_is(&r,dsj_get(&r,0,"ok"),"true")) {
         if(home_rpc) {
-            if(dsj_is(&r,dsj_get(&r,0,"unpaired"),"true")) { remote_hosts[remote_host].token[0]=0; remote_store_dirty=1; }
+            if(dsj_is(&r,dsj_get(&r,0,"unpaired"),"true")) {
+                remote_hosts[remote_host].token[0]=0; remote_store_dirty=1;
+                snprintf(session_notice,sizeof session_notice,"Quick Start: enable Remote Start on the PC, then join a game once to pair.");
+            } else {
+                char error[128]; dsj_string(&r,dsj_get(&r,0,"error"),error,sizeof error);
+                snprintf(session_notice,sizeof session_notice,"Quick Start: %s",error[0]?error:"The computer could not send its games.");
+            }
             home_rpc=0; return;
         }
         if(op==DSWR_ICON) return;
@@ -245,7 +252,10 @@ static void dswr_reply(uint32_t now,int op) {
             }
         }
         for(int i=1;i<remote_count;++i) { dswr_game g=remote_games[i]; int j=i; while(j>0 && remote_games[j-1].played<g.played) { remote_games[j]=remote_games[j-1]; --j; } remote_games[j]=g; }
-        dswr_home_merge(); home_rpc=0; return;
+        dswr_home_merge();
+        if(!remote_count) snprintf(session_notice,sizeof session_notice,"Quick Start: no games were found on %.60s.",remote_hosts[remote_host].name);
+        else snprintf(session_notice,sizeof session_notice,"Quick Start games from %.60s are ready.",remote_hosts[remote_host].name);
+        home_rpc=0; return;
     } else if(op==DSWR_LAUNCH) {
         remote_launch_wait=1; remote_deadline=now+45000; remote_page=DSWR_WAIT;
         snprintf(remote_note,sizeof remote_note,"Waiting for %s...",remote_games[remote_focus].title);
@@ -297,7 +307,7 @@ static int dswr_network(uint32_t now) {
     return 0;
 }
 static void dswr_home_merge(void) {
-    char focused_id[128]={0}; int focused_host=-1;
+    char focused_id[DSWR_ID]={0}; int focused_host=-1;
     if(home_count && home_focus<home_count) { snprintf(focused_id,sizeof focused_id,"%s",home_games[home_focus].game.id); focused_host=home_games[home_focus].host; }
     dswr_home_entry next[DSWR_HOME_MAX]; memset(next,0,sizeof next); int count=0;
     for(int i=0;i<home_count;++i) if(home_games[i].host!=remote_host) next[count++]=home_games[i];
@@ -321,14 +331,14 @@ static void dswr_home_merge(void) {
 static void dswr_home_poll(uint32_t now) {
     if(remote_fd>=0) return;
     home_rpc=0;
-    for(int i=0;!home_focused && i<DSWR_HOSTS;++i) if(remote_hosts[i].token[0] && remote_hosts[i].seen && now-remote_hosts[i].seen<4000 &&
+    for(int i=0;!home_focused && i<DSWR_HOSTS;++i) if(remote_hosts[i].token[0] && remote_hosts[i].address &&
         (!home_list_at[i] || now-home_list_at[i]>=15000)) {
         remote_host=i; home_list_at[i]=now?now:1; home_rpc=1; dswr_begin(DSWR_LIST,now,0); return;
     }
     for(int j=0;j<DSWR_HOME_VISIBLE && home_first+j<home_count;++j) {
         int i=home_first+j,slot=i%DSWR_HOME_VISIBLE,host=home_games[i].host;
         if(home_icons[slot].game!=i) { home_icons[slot].game=i; home_icons[slot].ready=0; home_icon_at[i]=0; }
-        if(home_icons[slot].ready || !remote_hosts[host].token[0] || !remote_hosts[host].seen || now-remote_hosts[host].seen>4000) continue;
+        if(home_icons[slot].ready || !remote_hosts[host].token[0] || !remote_hosts[host].address) continue;
         if(home_icon_at[i] && now-home_icon_at[i]<15000) continue;
         home_icon_at[i]=now?now:1;
         remote_host=host; remote_games[0]=home_games[i].game; remote_icon_game=0;

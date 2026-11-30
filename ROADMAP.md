@@ -63,9 +63,13 @@ numbers can change freely.
   GamePad capture to Cemu MIC automatically; validate capture on hardware.
   Validate brightness/notices, cursor rings/settings,
   calibration/motion and microphone routing on hardware, and finish encoder
-  support/performance checks for the remaining hosting platforms. Add the
-  GamePad's own HTTPS update/install flow; CI publishing alone is not self-update. Expand native text glyph coverage and Remote Start's
-  library limits and duplicate-game grouping. Preserve the validated streaming timing;
+  support/performance checks for the remaining hosting platforms. v0.8.13 adds
+  startup HTTPS checks, a consent prompt, readback SHA-256/package verification
+  and atomic app replacement; install it manually once to bootstrap self-updates.
+  It also requests bounded recent-game lists, supports longer IDs, retries saved
+  paired addresses and surfaces Quick Start errors on Home. Large-library/icon/
+  launch and updater failure-path checks pass; validate both flows on hardware.
+  Expand native text glyph coverage and duplicate-game grouping. Preserve the validated streaming timing;
   Mac-over-Wi-Fi delivery instability remains unresolved.
 
 ### After remapping
