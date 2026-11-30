@@ -669,6 +669,11 @@ struct App::Impl {
     // Cemu never answer.
     bool amiibo_scanning = false;
     int gamepad_nfc_notice_state=0;
+    struct PhysicalAmiiboWrite { ExternalAmiiboWrite write; uint32_t backend=0,reply=0; std::string journal; std::chrono::steady_clock::time_point deadline; };
+    std::optional<PhysicalAmiiboWrite> physical_amiibo_write;
+    uint32_t next_physical_amiibo_write=0;
+    std::string physical_amiibo_path;
+    std::vector<uint8_t> physical_amiibo_before;
     std::chrono::steady_clock::time_point amiibo_sent_at;
     // The host's, drawn here while this device is its companion -- see
     // render_mirrored_controllers().
@@ -1349,6 +1354,7 @@ struct App::Impl {
     void update_amiibo_browser(const std::vector<UiAction>& actions,
                                const std::vector<PointerEvent>& pointers);
     void send_pending_amiibo();
+    void service_gamepad_amiibo();
     // The game's own dialogs, which Cemu hands over to be shown here: one
     // put up waits until nothing else is over the game, and is gone once the
     // game puts it away.
@@ -4072,6 +4078,89 @@ void App::Impl::show_steam_keyboard(bool typing) {
     SDL_SetHint("SDL_ENABLE_SCREEN_KEYBOARD", "0");
 }
 
+void App::Impl::service_gamepad_amiibo() {
+    if(!host_session) return;
+    const bool connected=host_session->is_gamepad_companion() && external_source && external_source->running();
+    const bool reading=connected && external_source->amiibo_supported() && external_source->amiibo_reading()==ExternalAmiiboReading::Amiibo &&
+        state==State::Playing && !wii_u_paused && !menu_waiting_for_pause;
+    const auto now=std::chrono::steady_clock::now();
+    const auto begin_write=[&](ExternalAmiiboWrite write,uint32_t reply,const std::string& journal) {
+        uint32_t backend=++next_physical_amiibo_write; if(!backend) backend=++next_physical_amiibo_write;
+        host_session->set_gamepad_nfc_write(backend,write.before,write.after);
+        physical_amiibo_write=PhysicalAmiiboWrite{std::move(write),backend,reply,journal,now+std::chrono::seconds(50)};
+    };
+    if(external_source) {
+        ExternalAmiiboWrite request;
+        while(external_source->take_amiibo_write(request)) {
+            std::string journal,error;
+            if(physical_amiibo_write || !connected || !host_session->gamepad_nfc_write_supported() ||
+               request.path!=physical_amiibo_path || request.before!=physical_amiibo_before ||
+               !net::save_gamepad_write_journal(paths.data_dir,request.before,request.after,journal,&error)) {
+                external_source->send_amiibo_write_result(request.serial,false);
+                if(!error.empty()) { log_warn(error); show_corner_notice(error); }
+            } else begin_write(request,request.serial,journal);
+        }
+    }
+    if(physical_amiibo_write) {
+        const int status=host_session->gamepad_nfc_write_status();
+        const bool verified=status==DSWN_WRITE_VERIFIED;
+        if(!connected || dswn_write_terminal(status) || now>=physical_amiibo_write->deadline) {
+            auto job=std::move(*physical_amiibo_write); physical_amiibo_write.reset();
+            host_session->set_gamepad_nfc_write(0);
+            const bool success=connected && verified;
+            if(job.reply && external_source && external_source->running()) external_source->send_amiibo_write_result(job.reply,success);
+            if(success) {
+                std::remove(job.journal.c_str());
+                if(job.write.path==physical_amiibo_path) physical_amiibo_before=job.write.after;
+                log_info("amiibo: the physical save was read back and verified"); show_corner_notice("Amiibo save complete.");
+                if(!job.reply && reading) {
+                    std::string path,error;
+                    if(net::save_gamepad_amiibo(paths.data_dir,job.write.after,path,&error)) {
+                        physical_amiibo_path=path; physical_amiibo_before=job.write.after;
+                        external_source->scan_amiibo(path,true); amiibo_scanning=true; amiibo_sent_at=now;
+                    }
+                }
+            } else {
+                const char* message=status==DSWN_WRITE_AUTH_FAILED?"Amiibo authentication failed. Writing is disabled for this session; its PC backup is kept.":
+                    status==DSWN_WRITE_CHANGED?"The amiibo changed. Nothing further will be written; its PC backup is kept.":
+                    "Amiibo save unfinished. Hold the same figure again to finish; its PC backup is kept.";
+                log_warn(message); show_corner_notice(message);
+            }
+        }
+    }
+    host_session->set_gamepad_nfc(reading || (connected && physical_amiibo_write.has_value()));
+    const int nfc_state=reading?host_session->gamepad_nfc_status():0;
+    if(nfc_state && nfc_state!=gamepad_nfc_notice_state && !physical_amiibo_write) {
+        const char* message=nfc_state==DSWN_KERNEL?"Update the GamePad Homebrew Menu for NFC scanning.":
+            nfc_state==DSWN_APP?"Update the GamePad app for NFC scanning.":
+            nfc_state==DSWN_OTHER_TAG?"That figure isn't an amiibo.":
+            nfc_state==DSWN_OPEN_ERROR?"The GamePad NFC reader couldn't be opened.":"The figure couldn't be read. Lift it and try again.";
+        show_corner_notice(message); log_warn(message);
+    }
+    gamepad_nfc_notice_state=nfc_state;
+    if(reading && !amiibo_scanning && !physical_amiibo_write) {
+        std::vector<uint8_t> tag;
+        if(host_session->take_gamepad_nfc(tag)) {
+            std::vector<uint8_t> before,after; std::string journal,error;
+            int recovery=net::load_gamepad_write_journal(paths.data_dir,tag,before,after,journal,&error);
+            if(recovery!=0) {
+                if(recovery>0 && host_session->gamepad_nfc_write_supported() && dswn_write_resumable(before.data(),after.data(),tag.data()))
+                    begin_write(ExternalAmiiboWrite{0,"",std::move(before),std::move(after)},0,journal);
+                else { if(error.empty()) error="A pending save belongs to different amiibo data. Its PC backup is kept."; log_warn(error); show_corner_notice(error); }
+                return;
+            }
+            std::string path;
+            if(net::save_gamepad_amiibo(paths.data_dir,tag,path,&error)) {
+                physical_amiibo_path=path; physical_amiibo_before=tag;
+                const bool physical=external_source->amiibo_write_supported() && host_session->gamepad_nfc_write_supported() && dswn_standard(tag.data());
+                external_source->scan_amiibo(path,physical); amiibo_scanning=true;
+                amiibo_sent_at=now; pending_amiibo_name="GamePad scan";
+                log_info("amiibo: holding the GamePad's physical NFC scan to the game");
+            } else { log_warn(error); show_corner_notice(error); }
+        }
+    }
+}
+
 void App::Impl::send_pending_amiibo() {
     if (!external_source || !external_source->running()) {
         pending_amiibo.clear();
@@ -4533,6 +4622,10 @@ bool App::Impl::corner_notice_up() const {
 }
 
 std::string App::Impl::shown_corner_notice() const {
+    if(physical_amiibo_write) {
+        const int status=host_session?host_session->gamepad_nfc_write_status():DSWN_WRITE_WAIT_TAG;
+        return status==DSWN_WRITE_WRONG_TAG?"Hold the same amiibo to finish saving.":"Saving amiibo... Keep the figure on the GamePad.";
+    }
     if (corner_notice_up()) return corner_notice;
     if (amiibo_scanning && state == State::Playing) return "Scanning\u2026";
     return std::string();
@@ -9342,31 +9435,7 @@ int App::run(const AppOptions& options) {
                     }
                 } else impl.external_source->send_camera(false,{});
             } else impl.host_session->set_gamepad_camera(false,0);
-            const bool wants_figure=impl.external_source && impl.external_source->amiibo_supported() &&
-                impl.external_source->amiibo_reading()==ExternalAmiiboReading::Amiibo &&
-                impl.state==Impl::State::Playing && !impl.wii_u_paused && !impl.menu_waiting_for_pause;
-            impl.host_session->set_gamepad_nfc(wants_figure);
-            const int nfc_state=wants_figure?impl.host_session->gamepad_nfc_status():0;
-            if(nfc_state && nfc_state!=impl.gamepad_nfc_notice_state) {
-                const char* message=nfc_state==DSWN_KERNEL?"Update the GamePad Homebrew Menu for NFC scanning.":
-                    nfc_state==DSWN_APP?"Update the GamePad app for NFC scanning.":
-                    nfc_state==DSWN_OTHER_TAG?"That figure isn't an amiibo.":
-                    nfc_state==DSWN_OPEN_ERROR?"The GamePad NFC reader couldn't be opened.":
-                    "The figure couldn't be read. Lift it and try again.";
-                impl.show_corner_notice(message); log_warn(message);
-            }
-            impl.gamepad_nfc_notice_state=nfc_state;
-            if(wants_figure && !impl.amiibo_scanning) {
-                std::vector<uint8_t> tag;
-                if(impl.host_session->take_gamepad_nfc(tag)) {
-                    std::string path,error;
-                    if(net::save_gamepad_amiibo(impl.paths.data_dir,tag,path,&error)) {
-                        impl.external_source->scan_amiibo(path); impl.amiibo_scanning=true;
-                        impl.amiibo_sent_at=std::chrono::steady_clock::now(); impl.pending_amiibo_name="GamePad scan";
-                        log_info("amiibo: holding the GamePad's physical NFC scan to the game");
-                    } else { log_warn(error); impl.show_corner_notice(error); }
-                }
-            }
+            impl.service_gamepad_amiibo();
             impl.pass_times.network_us += steady_micros() - poll_began_us;
 
             const bool host_now_has_companion = impl.host_session->has_companion();

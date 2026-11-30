@@ -19,7 +19,8 @@ int main() {
     const bool legacy_camera=std::getenv("DSWP_TEST_LEGACY_CAMERA")!=nullptr;
     const bool kernel5=std::getenv("DSWP_TEST_NFC_KERNEL5")!=nullptr;
     const bool legacy_nfc=std::getenv("DSWP_TEST_LEGACY_NFC")!=nullptr;
-    unsigned nfc_tags=0; bool nfc_kernel_notice=false;
+    const bool read_only_nfc=std::getenv("DSWP_TEST_READ_ONLY_NFC")!=nullptr;
+    unsigned nfc_tags=0; bool nfc_kernel_notice=false,nfc_write_done=false;
     bool camera_key=false,camera_delta=false,camera_recovered=false; unsigned camera_keys=0;
     bool joined=false, button=false, opened=false, confirm=false, left=false, microphone=false,settings=false,brightness=false;
     uint64_t serial=0; double phase=0;
@@ -30,7 +31,9 @@ int main() {
             joined=true;
             host.set_gamepad_nfc(now-begin>500 && now-begin<2200);
             std::vector<uint8_t> tag;
-            if(host.take_gamepad_nfc(tag)) { if(tag.size()!=532 || !is_amiibo_dump(tag)) return 4; ++nfc_tags; }
+            if(host.take_gamepad_nfc(tag)) { if(tag.size()!=532 || !is_amiibo_dump(tag)) return 4; ++nfc_tags;
+                if(host.gamepad_nfc_write_supported()) { auto after=tag; after[160]^=0x5a; host.set_gamepad_nfc_write(777,tag,after); } }
+            if(!nfc_write_done && host.gamepad_nfc_write_status()==DSWN_WRITE_VERIFIED) { nfc_write_done=true; host.set_gamepad_nfc_write(0); }
             nfc_kernel_notice|=host.gamepad_nfc_status()==DSWN_KERNEL;
             const bool capture=now-begin>400 && now-begin<2300;
             host.set_gamepad_camera(capture,0);
@@ -66,8 +69,9 @@ int main() {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     host.stop(); SDL_Quit();
-    std::cout<<"joined="<<joined<<" game-button="<<button<<" host-menu="<<opened<<" confirm="<<confirm<<" brightness="<<brightness<<" settings="<<settings<<" microphone="<<microphone<<" camera-key="<<camera_key<<" camera-delta="<<camera_delta<<" camera-recovered="<<camera_recovered<<" nfc-tags="<<nfc_tags<<" nfc-kernel-notice="<<nfc_kernel_notice<<" disconnected="<<left<<'\n';
+    std::cout<<"joined="<<joined<<" game-button="<<button<<" host-menu="<<opened<<" confirm="<<confirm<<" brightness="<<brightness<<" settings="<<settings<<" microphone="<<microphone<<" camera-key="<<camera_key<<" camera-delta="<<camera_delta<<" camera-recovered="<<camera_recovered<<" nfc-tags="<<nfc_tags<<" nfc-kernel-notice="<<nfc_kernel_notice<<" nfc-write="<<nfc_write_done<<" disconnected="<<left<<'\n';
     const bool camera_ok=legacy_camera?!camera_key&&!camera_delta:camera_key&&camera_delta&&camera_recovered;
     const bool nfc_ok=legacy_camera||legacy_nfc ? nfc_tags==0 : kernel5 ? nfc_tags==0&&nfc_kernel_notice : nfc_tags==1;
-    return nfc_ok&&camera_ok&&raw_menu_button&&joined&&button&&opened&&confirm&&settings&&brightness&&microphone&&left?0:1;
+    const bool write_ok=legacy_camera||legacy_nfc||kernel5||read_only_nfc?!nfc_write_done:nfc_write_done;
+    return write_ok&&nfc_ok&&camera_ok&&raw_menu_button&&joined&&button&&opened&&confirm&&settings&&brightness&&microphone&&left?0:1;
 }

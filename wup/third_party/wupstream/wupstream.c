@@ -1,5 +1,6 @@
 #include "../../host/camera_stream.h"
 #include "../../nfc_wire.h"
+#include "../../nfc_write.h"
 /* libwupstream: the PC side of wupstream's stream (protocol: pad/stream/stream.c). Video is x264 with the GamePad patch
  * (x264-drh-mode.patch: no slice headers, no planar prediction), set up as Sunshine for the GamePad did it, which
  * played on the real pad; each frame's slice data, without start code, NAL header and emulation prevention bytes,
@@ -39,6 +40,7 @@ struct wupstream {
     int nfc_on,nfc_state,nfc_pending,nfc_have_delivered;
     uint32_t nfc_sequence,nfc_delivered;
     uint8_t nfc_bytes[DSWN_BYTES];
+    uint8_t nfc_write_packet[DSWN_WRITE_PACKET]; uint32_t nfc_write_id,nfc_cancel_id; int nfc_write_state; double nfc_write_sent,nfc_cancel_sent;
 #ifdef _WIN32
     SOCKET sock;
 #else
@@ -117,7 +119,12 @@ static void pump(wupstream *w) {                               /* what the pad s
                 for (int q = k == 0xffff ? 0 : k; q < (k == 0xffff ? npk : k + 1) && q < npk; q++) send_packet(w, j, q), w->resent++;
             }
         }
-        if(w->nfc_on && b[0]=='F' && (n==8 || n==8+DSWN_BYTES) && b[1]==1 && b[2]<=DSWN_OPEN_ERROR && !b[3]) {
+        if(b[0]=='Z' && n==12 && b[1]==1 && b[2]<=DSWN_WRITE_CANCELLED && !b[3]) {
+            const uint32_t id=get32(b+4);
+            if(w->nfc_on && id==w->nfc_write_id) w->nfc_write_state=b[2];
+            if(id==w->nfc_cancel_id && dswn_write_terminal(b[2])) w->nfc_cancel_id=0;
+        }
+        if(w->nfc_on && b[0]=='F'  && (n==8 || n==8+DSWN_BYTES) && b[1]==1 && b[2]<=DSWN_OPEN_ERROR && !b[3]) {
             w->nfc_state=b[2];
             if(n==8+DSWN_BYTES && b[2]==DSWN_TAG) {
                 uint32_t sequence=get32(b+4);
@@ -156,6 +163,12 @@ static void pump(wupstream *w) {                               /* what the pad s
         }
     }
     double t = now();
+    if(w->nfc_cancel_id && t-w->nfc_cancel_sent>.2) {
+        uint8_t cancel[8]={'X',1,0,0}; memcpy(cancel+4,&w->nfc_cancel_id,4); put(w,cancel,sizeof cancel); w->nfc_cancel_sent=t;
+    }
+    if(w->nfc_on && w->nfc_write_id && !dswn_write_terminal(w->nfc_write_state) && t-w->nfc_write_sent>.2) {
+        put(w,w->nfc_write_packet,sizeof w->nfc_write_packet); w->nfc_write_sent=t;
+    }
     if(w->camera_on && w->camera.restart && t-w->camera_restart_at>0.3) {
         put(w,"K\0\0",4); w->camera_restart_at=t;
     }
@@ -486,6 +499,31 @@ int wupstream_nfc(wupstream *w,uint8_t *tag,int max) {
             w->nfc_delivered=w->nfc_sequence; w->nfc_have_delivered=1; w->nfc_pending=0;
             uint8_t ack[8]={'J',1,0,0}; memcpy(ack+4,&w->nfc_delivered,4); put(w,ack,sizeof ack);
         } else if(w->nfc_state>=DSWN_KERNEL) result=-w->nfc_state;
+    }
+    pthread_mutex_unlock(&w->mu); return result;
+}
+
+int wupstream_nfc_write(wupstream *w,uint32_t id,const uint8_t *before,const uint8_t *after) {
+    pthread_mutex_lock(&w->mu); int result=DSWN_WRITE_IDLE;
+    if(!id) {
+        if(w->nfc_write_id && !dswn_write_terminal(w->nfc_write_state)) {
+            w->nfc_cancel_id=w->nfc_write_id; w->nfc_cancel_sent=0;
+            uint8_t cancel[8]={'X',1,0,0}; memcpy(cancel+4,&w->nfc_write_id,4); put(w,cancel,sizeof cancel);
+        }
+        w->nfc_write_id=0; w->nfc_write_state=DSWN_WRITE_IDLE;
+    } else if(w->receiver_version<DSWN_WRITE_RECEIVER) result=-DSWN_APP;
+    else {
+        if(id!=w->nfc_write_id && before && after) {
+            if(!dswn_write_allowed(before,after)) result=DSWN_WRITE_CHANGED;
+            else {
+                w->nfc_write_id=id; w->nfc_write_state=DSWN_WRITE_WAIT_TAG; w->nfc_write_sent=0;
+                memset(w->nfc_write_packet,0,8); w->nfc_write_packet[0]='W'; w->nfc_write_packet[1]=1;
+                memcpy(w->nfc_write_packet+4,&id,4);
+                memcpy(w->nfc_write_packet+8,before,DSWN_BYTES); memcpy(w->nfc_write_packet+8+DSWN_BYTES,after,DSWN_BYTES);
+                if(w->nfc_pending) { w->nfc_delivered=w->nfc_sequence; w->nfc_have_delivered=1; w->nfc_pending=0; }
+            }
+        }
+        pump(w); if(id==w->nfc_write_id) result=w->nfc_write_state;
     }
     pthread_mutex_unlock(&w->mu); return result;
 }

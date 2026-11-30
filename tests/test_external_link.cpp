@@ -1343,8 +1343,59 @@ void test_options_and_amiibo_cross() {
 
     // A producer that did not offer it says nothing of what the game is
     // looking for: an amiibo is scanned as before.
+    CHECK(!link.amiibo_write_supported());
+    link.scan_amiibo("/physical-on-old-peer.bin", true);
+    bool physical = true;
+    CHECK(wait_for([&]() { return producer.take_amiibo_scan(path, &physical); }));
+    CHECK(path == "/physical-on-old-peer.bin" && !physical);
     CHECK(!link.amiibo_reading_supported());
     CHECK(!link.amiibo_reading().has_value());
+}
+
+// Physical saves carry both snapshots, and only a verified result is success.
+void test_physical_amiibo_writes_cross() {
+    ExternalFrameLink link;
+    ExternalFrameProducer producer;
+    auto info = wii_u_info();
+    info.features = kExternalFeatureAmiibo | kExternalFeatureAmiiboWrite;
+    if (!bring_up(link, producer, info)) return;
+    CHECK(link.amiibo_write_supported());
+    auto wait_for = [&](auto&& arrived) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (std::chrono::steady_clock::now() < deadline) {
+            bool reset = false;
+            CHECK(producer.poll(reset, nullptr));
+            CHECK(link.poll(nullptr));
+            if (arrived()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    };
+    const std::string path = "/physical/figure.bin";
+    link.scan_amiibo(path, true);
+    std::string scanned;
+    bool physical = false;
+    CHECK(wait_for([&]() { return producer.take_amiibo_scan(scanned, &physical); }));
+    CHECK(scanned == path && physical);
+    link.scan_amiibo(path);
+    CHECK(wait_for([&]() { return producer.take_amiibo_scan(scanned, &physical); }));
+    CHECK(!physical); // File-browser scans remain virtual, even on a new peer.
+    ExternalAmiiboWrite sent{19, path, std::vector<uint8_t>(532, 0x37), std::vector<uint8_t>(532, 0xa5)};
+    auto malformed = sent;
+    malformed.after.pop_back();
+    CHECK(!producer.send_amiibo_write(malformed));
+    ExternalAmiiboWrite got;
+    CHECK(producer.send_amiibo_write(sent));
+    CHECK(wait_for([&]() { return link.take_amiibo_write(got); }));
+    CHECK(got.serial == sent.serial && got.path == path && got.before == sent.before && got.after == sent.after);
+    CHECK(!link.take_amiibo_write(got));
+    for (bool success : {false, true}) {
+        link.send_amiibo_write_result(sent.serial, success);
+        bool verified = !success;
+        CHECK(wait_for([&]() { return producer.take_amiibo_write_result(sent.serial, verified); }));
+        CHECK(verified == success);
+        CHECK(!producer.take_amiibo_write_result(sent.serial, verified));
+    }
 }
 
 // What the game is looking for: nothing known until it is said, then each
@@ -1566,6 +1617,7 @@ int main() {
     test_the_game_pauses_only_when_it_says_so();
     test_graphics_packs_are_listed_and_changed();
     test_options_and_amiibo_cross();
+    test_physical_amiibo_writes_cross();
     test_what_the_game_is_looking_for_crosses();
     test_a_games_dialogs_cross_and_are_answered();
     return test::finish("external-link");

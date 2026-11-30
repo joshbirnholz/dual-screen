@@ -127,7 +127,10 @@ public:
     bool take_options(std::vector<ExternalOption>& out) { return link_.take_options(out); }
     void change_option(const std::string& id, int choice) { link_.change_option(id, choice); }
     bool amiibo_supported() const { return link_.amiibo_supported(); }
-    void scan_amiibo(const std::string& path) { link_.scan_amiibo(path); }
+    void scan_amiibo(const std::string& path,bool physical=false) { link_.scan_amiibo(path,physical); }
+    bool amiibo_write_supported() const { return link_.amiibo_write_supported(); }
+    bool take_amiibo_write(ExternalAmiiboWrite& write) { return link_.take_amiibo_write(write); }
+    void send_amiibo_write_result(uint32_t serial,bool success) { link_.send_amiibo_write_result(serial,success); }
     bool take_amiibo_result(ExternalAmiiboResult& out) { return link_.take_amiibo_result(out); }
     bool amiibo_reading_supported() const { return link_.amiibo_reading_supported(); }
     std::optional<ExternalAmiiboReading> amiibo_reading() const { return link_.amiibo_reading(); }

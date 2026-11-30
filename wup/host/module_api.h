@@ -4,7 +4,8 @@
 #include <stdint.h>
 #include "../third_party/wupstream/wupstream.h"
 #include "../nfc_wire.h"
-#define DSWP_MODULE_ABI 5u
+#include "../nfc_write.h"
+#define DSWP_MODULE_ABI 6u
 typedef struct {
     uint32_t abi, size;
     wupstream *(*open)(const char *, int, int);
@@ -17,6 +18,7 @@ typedef struct {
     void (*brightness)(wupstream *, int);
     int (*camera)(wupstream *, uint8_t *, int);
     int (*nfc)(wupstream *, uint8_t *, int);
+    int (*nfc_write)(wupstream *, uint32_t, const uint8_t *, const uint8_t *);
 } dswp_api;
 #ifdef __cplusplus
 extern "C" {

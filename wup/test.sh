@@ -77,3 +77,7 @@ done
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/nfc_test.c -lpthread -o build/tests/nfc-test
 build/tests/nfc-test
+
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+    tests/nfc_write_test.c -lpthread -o build/tests/nfc-write-test
+build/tests/nfc-write-test
