@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include "layout/screen_id.hpp"
 #include <string>
 #include <vector>
 
@@ -96,6 +98,12 @@ struct ControllerNotice {
         return slot == other.slot && type == other.type && sideways == other.sideways && text == other.text;
     }
 };
+
+// Controller profiles belong to the screen carrying their controller.
+inline bool controller_notice_visible(PadSlot slot,std::optional<ScreenId> screen) {
+    if(!screen) return true;
+    return *screen==ScreenId::Bottom ? slot.kind==PadSlot::Kind::GamePad : slot.kind==PadSlot::Kind::Player;
+}
 
 // What a Wii U game is handed for a player, from Cemu's name for it, as the
 // menus say it: Cemu's "Pro Controller" is a "Wii U Pro Controller", its

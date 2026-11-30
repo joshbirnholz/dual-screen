@@ -1471,7 +1471,7 @@ struct App::Impl {
     // Those still up, oldest first.
     std::vector<ControllerNotice> shown_controller_notices() const;
     // Every corner alert up, here or -- on a companion -- the host's.
-    void render_corner_alerts(float width, float height);
+    void render_corner_alerts(float width, float height,std::optional<ScreenId> screen = {});
     // What the corner says now, if anything: a notice for its moment, or
     // while an amiibo is on its way to the game with the menu closed,
     // "Scanning...".
@@ -4576,7 +4576,7 @@ std::vector<ControllerNotice> App::Impl::shown_controller_notices() const {
     return shown;
 }
 
-void App::Impl::render_corner_alerts(float width, float height) {
+void App::Impl::render_corner_alerts(float width, float height,std::optional<ScreenId> screen) {
     std::string notice = shown_corner_notice();
     std::vector<ControllerNotice> notices = shown_controller_notices();
     if (notice.empty() && notices.empty() && state == State::Companion && companion_session) {
@@ -4584,6 +4584,12 @@ void App::Impl::render_corner_alerts(float width, float height) {
         notice = companion_session->host_corner_notice();
         if (notice.empty() && companion_session->host_menu_unavailable_notice()) notice = kMenuUnavailableNotice;
         notices = companion_session->host_controller_notices();
+    }
+    if(system==SystemId::WiiU) {
+        if(!screen) screen=wii_u_screen_here();
+        notices.erase(std::remove_if(notices.begin(),notices.end(),[&](const ControllerNotice& n) {
+            return !controller_notice_visible(n.slot,screen);
+        }),notices.end());
     }
     if (notice.empty() && notices.empty()) return;
     render_corner_notices(quads, text, notice_icons, notice_icons_tried, width, height, notice, notices);
@@ -8017,7 +8023,7 @@ void App::Impl::swap() {
                 quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
                 quads.clear(Color{0,0,0,0});
                 gl::BlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
-                render_corner_alerts(static_cast<float>(output_width),static_cast<float>(output_height));
+                render_corner_alerts(static_cast<float>(output_width),static_cast<float>(output_height),host_session->companion_screen());
                 if(gamepad_notice_overlay.finish())
                     host_session->publish_gamepad_overlay(gamepad_notice_overlay.pixels().data(),width,height);
                 quads.begin_frame(output_width,output_height);
@@ -9181,6 +9187,12 @@ int App::run(const AppOptions& options) {
             // Whatever is in this device's corner is in the other's too.
             shared.corner_notice = impl.shown_corner_notice();
             shared.controller_notices = impl.shown_controller_notices();
+            if(impl.system==SystemId::WiiU) {
+                auto& notices=shared.controller_notices;
+                notices.erase(std::remove_if(notices.begin(),notices.end(),[&](const ControllerNotice& n) {
+                    return !controller_notice_visible(n.slot,impl.host_session->companion_screen());
+                }),notices.end());
+            }
             if (impl.picker && impl.system == SystemId::WiiU) {
                 shared.producer_options = impl.picker->state().producer_options;
                 shared.producer_choices = impl.picker->state().producer_choices;

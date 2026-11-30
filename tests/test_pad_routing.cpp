@@ -925,6 +925,11 @@ void test_a_wii_u_controller_is_mapped_as_itself() {
 }
 
 int main() {
+    CHECK(ds::controller_notice_visible(PadSlot::gamepad(),ds::ScreenId::Bottom));
+    CHECK(!ds::controller_notice_visible(PadSlot::gamepad(),ds::ScreenId::Top));
+    CHECK(!ds::controller_notice_visible(PadSlot::player_number(0),ds::ScreenId::Bottom));
+    CHECK(ds::controller_notice_visible(PadSlot::player_number(0),ds::ScreenId::Top));
+    CHECK(ds::controller_notice_visible(PadSlot::gamepad(),{}));
     test_slots_and_pads_are_named_as_people_read_them();
     test_defaults_come_straight_from_the_order();
     test_the_device_holding_the_gamepad_gives_it_its_first_controller();
