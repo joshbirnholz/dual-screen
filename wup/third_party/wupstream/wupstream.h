@@ -55,6 +55,7 @@ int wupstream_audio(wupstream *w, const int16_t *lr, int frames);               
 int wupstream_mic(wupstream *w, int16_t *samples, int max);       /* the microphone: 16-bit mono, 48 kHz; -> how many
                                                                       (it is switched on by the first call) */
 int wupstream_camera(wupstream *w,uint8_t *frame,int max); /* Annex B; -1 off, -2 request a fresh camera run */
+int wupstream_nfc(wupstream *w,uint8_t *tag,int max); /* 532-byte NTAG215; -1 off; errors: -DSWN_* */
 void wupstream_rumble(wupstream *w, int on);                       /* the motor on or off (it stops by itself if the program does) */
 void wupstream_brightness(wupstream *w, int percent); /* 5..100, current session */
 void wupstream_backlight(wupstream *w, int level, int keep);       /* the screen's brightness, 1..6, or 0: the backlight off,

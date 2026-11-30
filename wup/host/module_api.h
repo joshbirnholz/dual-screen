@@ -3,7 +3,8 @@
 #pragma once
 #include <stdint.h>
 #include "../third_party/wupstream/wupstream.h"
-#define DSWP_MODULE_ABI 4u
+#include "../nfc_wire.h"
+#define DSWP_MODULE_ABI 5u
 typedef struct {
     uint32_t abi, size;
     wupstream *(*open)(const char *, int, int);
@@ -15,6 +16,7 @@ typedef struct {
     void (*close)(wupstream *);
     void (*brightness)(wupstream *, int);
     int (*camera)(wupstream *, uint8_t *, int);
+    int (*nfc)(wupstream *, uint8_t *, int);
 } dswp_api;
 #ifdef __cplusplus
 extern "C" {

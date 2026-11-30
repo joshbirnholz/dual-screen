@@ -604,7 +604,7 @@ Home; explicit launch failures still use the launch dialog.
 
 ### Real GamePad camera input
 
-A Cemu game’s CAMOpen/CAMClose controls capture on the real GamePad. The native companion uses libwup’s concurrent hardware camera encoder and sends at most four 1 KiB fragments per main-loop pass, with nonblocking UDP, after game-video/audio/input service. The private host module reassembles only complete ordered camera frames, rebuilds Annex B H.264 headers, and requests a new encoder run after loss. Receiver capability 10 gates this feature; the updated private module ABI is 4. Older receivers continue their normal streaming behavior.
+A Cemu game’s CAMOpen/CAMClose controls capture on the real GamePad. The native companion uses libwup’s concurrent hardware camera encoder and sends at most four 1 KiB fragments per main-loop pass, with nonblocking UDP, after game-video/audio/input service. The private host module reassembles only complete ordered camera frames, rebuilds Annex B H.264 headers, and requests a new encoder run after loss. Receiver capability 10 gates this feature; the camera-era private module ABI is 4 (NFC builds use ABI 5). Older receivers continue their normal streaming behavior.
 
 The external Cemu link carries camera images through feature-negotiated shared-memory slots and tiny serial announcements. A separate Cemu worker decodes to NV12 with ih264d; the game’s camera callback copies the last complete image with checked size/pitch. Queues are bounded throughout. Camera recovery is independent of the GamePad’s receiving-video decoder.
 
@@ -618,3 +618,9 @@ The native updater starts libwup’s network-time client if no clock was handed
 over. It checks metadata in the background with bounded retries, retaining
 normal TLS verification, and saves HTTP/TLS/clock diagnostics only when idle
 Home consumes the result. Native v0.8.16 bootstraps this recovery behavior.
+
+### Real GamePad NFC
+
+Receiver capability 11 and private module ABI 5 add NFC. H feedback-request bit 2 enables a kernel-6 reader worker; it reads only Type 2 NTAG215 tags with seven-byte UIDs and 135 pages. It reads pages 0–132 in bounded batches to form the 532-byte dump Cemu expects, verifies the read UID, and publishes only a complete snapshot. NFC open/poll/read/release/close calls belong to the worker, not the AV/input loop. A held figure is latched until removal is observed; stop/generation changes cancel partial scans. No physical write commands are used.
+
+`F` feedback carries reader state and sequence, optionally followed by exactly 532 tag bytes. The PC sends a `J` acknowledgment after consuming a snapshot. Retransmissions are deduplicated, payload queues are bounded, and older receivers never get the NFC request bit. The app validates amiibo layout/check bytes before saving a unique PC file and using the existing feature-negotiated Cemu `ScanAmiibo` message. No external frame-link protocol or Cemu changes are needed. Each scan has a separate PC copy so future scans cannot overwrite a game’s emulated writes to an earlier copy.

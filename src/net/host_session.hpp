@@ -417,6 +417,9 @@ public:
     void set_gamepad_camera(bool wanted,uint32_t restart) { if(gamepad_) gamepad_->set_camera(wanted,restart); }
     void recover_gamepad_camera() { if(gamepad_) gamepad_->recover_camera(); }
     void take_gamepad_camera(std::vector<ExternalCameraFrame>& frames) { if(gamepad_) gamepad_->take_camera(frames); }
+    void set_gamepad_nfc(bool wanted) { if(gamepad_) gamepad_->set_nfc(wanted); }
+    bool take_gamepad_nfc(std::vector<uint8_t>& tag) { return gamepad_ && gamepad_->take_nfc(tag); }
+    int gamepad_nfc_status() const { return gamepad_?gamepad_->nfc_status():0; }
     BatteryReading gamepad_battery() const;
     std::optional<int> gamepad_brightness() const;
     void set_gamepad_brightness(int percent);

@@ -1307,7 +1307,7 @@ Home is idle. Use **A** or
 touch **Update**, or **B** to leave it for later. Reopen Dualscreen from the
 Homebrew Menu after installation. Failed checks do not prevent connecting to
 hosts; an unverified or incomplete download does not replace the installed app.
-Set the Homebrew Menu's clock so HTTPS certificate checks can work.
+From v0.8.16, the background updater requests network time if the menu supplied no clock and retries transient failures, while retaining HTTPS certificate checks. If an older app never offers updates, install the current GamePad app manually once.
 
 Install the GamePad homebrew app and use an updated desktop host with its GamePad encoder module. The GamePad joins games; it does not run emulators or host games. Its picker lists hosts with game icons, and its control guide uses the GamePad's Nintendo button symbols. HOME opens the streamed quick menu, including the GamePad's screen identity and battery reading. Use the D-pad and A/B to navigate; + opens Settings.
 
@@ -1318,3 +1318,11 @@ When a compatible real GamePad is connected, **Settings → General → GamePad 
 For Remote Start, enable it on the PC and join a running game once to pair the GamePad. Its games then appear automatically as icons along the bottom of the GamePad home page, like the other companion clients. Use Down from the host list to reach the icons, Left/Right to select, and A to confirm, or tap an icon. Confirmation, waking and launch status appear as popups on Home; there is no separate Remote Start menu. Replacing a running game asks first, and the GamePad joins the game when ready.
 
 Compatible libretro cores can use the GamePad microphone. With updated Dualscreen and Cemu builds, a connected GamePad's microphone also feeds Wii U games automatically, including when launched from Steam; no capture-device setup is needed. Disconnecting restores Cemu's configured microphone input. With GamePad v0.8.15 and updated desktop and Cemu builds, its camera also feeds games that use the Wii U camera. Capture starts when the game opens the camera and stops when it closes it or the GamePad disconnects; no virtual camera or extra setup is needed. Camera images are not saved by Dualscreen. Microphone input is confirmed working on hardware. Camera capture still needs physical-device verification after the camera-event callback fix. Setup, limits and the update procedure are in the [GamePad instructions](../wup/README.md).
+
+### Physical amiibo on the GamePad
+
+GamePad v0.8.17 and an updated desktop host can read physical amiibo for Wii U games in Cemu. This requires **kernel 6 / Homebrew Menu 2.x with NFC support**. App self-updates update Dualscreen itself; update the GamePad Homebrew Menu separately if NFC support is missing. Older kernels continue streaming and show a notice when an amiibo scan needs the newer reader.
+
+Open the game’s amiibo scanning screen, then hold the figure over the GamePad’s NFC mark. The reader starts automatically when the game asks for an amiibo, and stops when the game stops asking, a menu opens, or the GamePad disconnects. Hold the figure still until the game reacts. Lift it before scanning it again. Other NFC cards/figures are not treated as amiibo.
+
+Scanning is read-only on the physical figure. Each complete scan is validated and saved as a separate file under `amiibo/gamepad` in Dualscreen’s app-data directory on the PC, then passed to Cemu’s existing amiibo loader. Games can write to that PC copy; those changes are not written to the figure. Later physical scans create new copies, preserving earlier scans’ game data. Physical reader behavior and AV responsiveness still need testing on a real kernel-6 GamePad.
