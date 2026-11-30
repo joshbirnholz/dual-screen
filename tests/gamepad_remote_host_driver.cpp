@@ -17,10 +17,12 @@ int main() {
     LaunchService::Config config;
     config.name="Remote Test PC"; config.kind="pc"; config.record_path=record_path;
     config.games=[] {
-        LaunchableGame game; game.id="game-one"; game.title="Test \"Game\""; game.system="ds";
-        return std::vector<LaunchableGame>{game};
+        LaunchableGame game; game.id="file:/"+std::string(300,'a'); game.last_played=1000; game.title="Test \"Game\""; game.system="ds";
+        std::vector<LaunchableGame> games;
+        for(int i=0;i<500;++i) { LaunchableGame other; other.id="steam:"+std::to_string(i); other.title="Older game "+std::to_string(i); other.system="ds"; games.push_back(other); }
+        games.push_back(game); return games;
     };
-    config.launch=[&](const LaunchableGame& game,std::string*) { launched=game.id=="game-one"; return launched.load(); };
+    config.launch=[&](const LaunchableGame& game,std::string*) { launched=game.id=="file:/"+std::string(300,'a'); return launched.load(); };
     config.icon=[](const LaunchableGame&,int& width,int& height,std::vector<uint8_t>& pixels) {
         width=height=2; pixels={255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255}; return true;
     };

@@ -303,7 +303,15 @@ bool LaunchService::start(std::string* error) {
                 } else if (op == "list") {
                     json games = json::array();
                     if (config_.games) {
-                        for (const LaunchableGame& game : config_.games()) games.push_back(describe_game(game));
+                        auto listed=config_.games();
+                        const int limit=get_or<int>(request,"limit",0);
+                        if(limit>0 && limit<=128) {
+                            std::stable_sort(listed.begin(),listed.end(),[](const LaunchableGame& a,const LaunchableGame& b) {
+                                return a.last_played>b.last_played;
+                            });
+                            if(listed.size()>static_cast<std::size_t>(limit)) listed.resize(static_cast<std::size_t>(limit));
+                        }
+                        for (const LaunchableGame& game : listed) games.push_back(describe_game(game));
                     }
                     reply = {{"ok", true}, {"games", games}};
                 } else if (op == "launch") {

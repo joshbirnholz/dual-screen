@@ -192,7 +192,7 @@ static int dswc_control(uint32_t now, int video_active) {
             if (!dswc_string(&p,&size,reason,sizeof reason)) snprintf(reason,sizeof reason,"This host could not accept the GamePad.");
             dswc_reset_control(reason); return video_active?-1:0;
         } else if (type==31 && welcomed) {
-            dswr_grant(prefix,prefix_bytes,selected_address.s_addr);
+            dswr_grant(prefix,prefix_bytes,selected_address.s_addr,now);
         } else if (type==3) { dswc_reset_control("The host ended this session."); return video_active?-1:0; }
     }
     return 0;
