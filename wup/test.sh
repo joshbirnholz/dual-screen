@@ -59,3 +59,11 @@ ${CXX:-c++} -std=c++17 -g -Wall -Wextra -Werror \
     tests/mic_pipe_test.cpp -lpthread -o build/tests/mic-pipe-test
 build/tests/mic-pipe-test
 python3 tests/mic_helper_test.py
+
+# Native update installer tests use the host's SHA-256 implementation.
+task_update_crypto=
+if [ "$(uname -s)" != Darwin ]; then task_update_crypto=-lcrypto; fi
+${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -Wno-deprecated-declarations \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -I tests/update_sdk_stubs \
+    tests/update_test.c $task_update_crypto -o build/tests/update-test
+build/tests/update-test

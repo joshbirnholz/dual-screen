@@ -20,6 +20,7 @@
 #include "../companion/motion_factory.h"
 #include "../companion/motion_record.h"
 #include "../companion/brightness.h"
+#include "../companion/update.h"
 static int stream_brightness;
 static dswc_motion_calibration motion_calibration;
 static int microphone_open;
@@ -163,6 +164,9 @@ int main(void) {
     if((wup_buttons()&(WUP_L|WUP_R))==(WUP_L|WUP_R)) return dswc_motion_record(&motion_calibration);
 #endif
     if (wup_net_init()<0) { printf("Join Wi-Fi in the Homebrew Menu first\n"); return 1; }
+#ifdef DSWP_NORMAL_CLIENT
+    if(dswu_check()) return 0;
+#endif
     fd=socket(AF_INET,SOCK_DGRAM,0);
     struct sockaddr_in me={0}; me.sin_family=AF_INET; me.sin_port=htons(50000);
     int one=1;

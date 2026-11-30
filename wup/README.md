@@ -2,7 +2,7 @@
 
 The receiver-only companion runs on the GamePad itself using [libwup](https://github.com/ravensclawx/wup-homebrew). It receives games from updated desktop Dualscreen hosts and does not host or emulate games. Support for the other hosting platforms remains in progress.
 
-**Current status: v0.8.3 passed real-game testing on a wired SteamOS host.** The user confirmed good video, touch, controls and audio, with HOME opening the host quick menu. Version **0.8** addresses the reported UI/scaling omissions and adds motion, Remote Start and microphone input. Its GamePad build and focused software checks pass; the new hardware paths still need real-device confirmation.
+**Current status: GamePad v0.8.12 and host build 269 passed real-game testing on wired SteamOS.** Video, audio, touch, controls, HOME, responsive motion and controller ownership/rebinding are confirmed working. Updated PC and Cemu builds add direct microphone forwarding. GamePad v0.8.13 fixes bounded Quick Start library loading and adds native self-updates; these new paths pass software checks and await hardware confirmation.
 
 Version 0.8 uses the normal companion picker layout, discovers and assembles game icons, includes the app's Homebrew Menu icon, and draws Nintendo button artwork in tappable control guides. Games and streamed menus are filtered to the GamePad's resolution before encoding. The host renders a separate menu view with the GamePad screen icon, the GamePad's reported battery, and Nintendo button prompts. The decoder timing and two-frame cushion are unchanged.
 
@@ -14,7 +14,15 @@ Update the SteamOS or Windows host through **Settings → System → Check for U
 
 Download [the GamePad companion](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad.wup) and copy it to `/apps/dualscreen.wup` with the Homebrew Menu's FTP server. Motion initializes automatically from the GamePad's factory values at each launch. No separate setup app or calibration file is required. [Motion Setup](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad-motion-setup.wup) is an optional troubleshooting utility. No firmware is bundled or replaced.
 
-The GamePad app currently updates by replacing its `.wup` file; it does not yet check and install updates itself. CI publishes fresh homebrew files alongside the desktop and other client releases.
+Install v0.8.13 manually once to enable self-updates. On later launches the
+GamePad checks the nightly release over HTTPS and offers **Update** or **Back**
+when a newer GamePad version is available. Updates run before connecting to a
+host; offline checks can fail without preventing play. The Homebrew Menu's
+clock must be set for HTTPS certificate verification. The download is staged
+beside the installed app, checked against the release SHA-256 and its package
+header, then atomically replaces that app. Cancellation or a failed check keeps
+the installed app. After an update, reopen Dualscreen from the Homebrew Menu.
+CI publishes the native package and its update manifest together.
 
 ## Normal-host integration test (v0.8)
 
@@ -40,7 +48,7 @@ With v0.8.5 on both ends, **Settings → General → GamePad Brightness** appear
 
 ### Remote Start
 
-Enable **Remote Start** on the PC, then join a running game from the updated GamePad app once. The normal host grants the same pairing token it gives other companions; the GamePad saves it in its own filesystem. Reopen Dualscreen: games from paired computers appear automatically as icons along the bottom of Home. There is no separate Remote Start menu. Press Down from the last host to reach the icons, Left/Right to move among them, and Up to return to the host list; touch works too. Choosing an icon opens a confirmation popup on Home. A paired sleeping computer can be woken with its advertised hardware addresses. Starting a different game while one is running requires confirmation before closing it. After launch, the GamePad joins the matching game beacon automatically.
+Enable **Remote Start** on the PC, then join a running game from the updated GamePad app once. The normal host grants the same pairing token it gives other companions; the GamePad saves it in its own filesystem. Reopen Dualscreen: games from paired computers appear automatically as icons along the bottom of Home. There is no separate Remote Start menu. The GamePad requests the 32 most recently played games per PC and shows up to 16 Quick Start tiles across paired computers. It can retry a paired PC at its saved address when UDP discovery is unavailable. Library and pairing errors appear on Home rather than leaving an unexplained empty row. Press Down from the last host to reach the icons, Left/Right to move among them, and Up to return to the host list; touch works too. Choosing an icon opens a confirmation popup on Home. A paired sleeping computer can be woken with its advertised hardware addresses. Starting a different game while one is running requires confirmation before closing it. After launch, the GamePad joins the matching game beacon automatically.
 
 ### Microphone
 

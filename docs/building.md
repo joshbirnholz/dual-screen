@@ -305,3 +305,14 @@ fork's nightly for you. SteamOS has no compiler on the host, so build it
 inside a container or distrobox, the same way `tools/build-steamos.sh` does
 for this app. After pulling new commits, run `git submodule update --init
 --recursive` as well, since Cemu's dependencies are submodules.
+
+## GamePad native update metadata
+
+The GamePad job builds the companion with libwup HTTPS support and produces
+`dualscreen-gamepad.json` from the built `.wup` using `wup/update_manifest.py`.
+The manifest includes the native version, package size and SHA-256. Publish
+uploads the package before its manifest so startup update checks do not offer a
+package that has not finished uploading. Increment `wup/companion/app.cfg`'s
+version whenever the native app changes; desktop-only build numbers do not
+force GamePad reinstalls. Native update tests use the host's SHA-256 API
+(CommonCrypto on macOS, OpenSSL/libcrypto on Linux).

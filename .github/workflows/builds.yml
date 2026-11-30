@@ -277,7 +277,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang-19 lld-19 llvm-19 build-essential zlib1g-dev
+          sudo apt-get install -y -qq clang-19 lld-19 llvm-19 build-essential zlib1g-dev libssl-dev
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -288,7 +288,7 @@ jobs:
           path: |
             .wup-sdk/libwup/build/sdk
             .wup-sdk/libwup/third_party
-          key: wup-sdk-linux-llvm19-7482e98-py312-v1
+          key: wup-sdk-linux-llvm19-7482e98-py312-v2-https
       - name: Receiver checks
         run: sh wup/test.sh
       - name: Build homebrew apps
@@ -301,10 +301,11 @@ jobs:
           mkdir -p dist
           cp wup/build/apps/dualscreen.wup dist/dualscreen-gamepad.wup
           cp wup/build/apps/dualscreen_motion_setup.wup dist/dualscreen-gamepad-motion-setup.wup
+          python3 wup/update_manifest.py dist/dualscreen-gamepad.wup --output dist/dualscreen-gamepad.json
       - uses: actions/upload-artifact@v4
         with:
           name: gamepad
-          path: dist/*.wup
+          path: dist/*
           if-no-files-found: error
 
   publish:
@@ -368,12 +369,16 @@ jobs:
           if gh release view nightly -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             for file in dist/*; do
-              [ "$(basename "$file")" = version.json ] || gh release upload nightly "$file" --clobber -R "$GITHUB_REPOSITORY"
+              case "$(basename "$file")" in version.json|dualscreen-gamepad.json) continue ;; esac
+              gh release upload nightly "$file" --clobber -R "$GITHUB_REPOSITORY"
             done
             # A build that failed this time has no file here, not last time's.
             for name in $(gh release view nightly -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'); do
               [ -f "dist/$name" ] || gh release delete-asset nightly "$name" --yes -R "$GITHUB_REPOSITORY"
             done
+            if [ -f dist/dualscreen-gamepad.json ]; then
+              gh release upload nightly dist/dualscreen-gamepad.json --clobber -R "$GITHUB_REPOSITORY"
+            fi
             gh release upload nightly dist/version.json --clobber -R "$GITHUB_REPOSITORY"
             gh release edit nightly -R "$GITHUB_REPOSITORY" --prerelease --title "$title" --notes-file notes.md
           else
