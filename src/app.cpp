@@ -486,6 +486,7 @@ struct App::Impl {
     TextRenderer text;
     Compositor compositor;
     MenuBackdrop menu_backdrop;
+    MenuBackdrop gamepad_menu_backdrop;
     // The quick menu as Cemu draws it over a Wii U game -- see
     // wants_menu_overlay() -- and whether Cemu is showing one now.
     MenuOverlay menu_overlay;
@@ -8000,9 +8001,39 @@ void App::Impl::swap() {
             set_confirm_button(ConfirmButton::East);
             if (picker) picker->set_battery_override(host_session->gamepad_battery());
             quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
-            quads.clear(ui_theme().background);
-            menu_backdrop.draw(quads,static_cast<float>(output_width),static_cast<float>(output_height));
-            const ScreenTextures* frames=source?&source->screens():nullptr;
+            quads.clear(Color{0,0,0,0});
+            ScreenSource* const drawing=local_game();
+            const ScreenTextures* frames=drawing?&drawing->screens():nullptr;
+            bool blurred=false;
+            if(system==SystemId::WiiU && wii_u_paused && external_source) {
+                const auto screen=host_session->companion_screen();
+                const int index=screen==ScreenId::Top?0:1;
+                const std::size_t key=static_cast<std::size_t>(external_source->screen_serial(screen))*2+index+1;
+                if(wii_u_still_ready[index] && !gamepad_menu_backdrop.matches(key)) {
+                    ScreenReadback still;
+                    if(external_source->read_screen(screen,still))
+                        gamepad_menu_backdrop.capture_image(still.pixels,still.width,still.height,still.stride_pixels,
+                            still.channel_order==ChannelOrder::Rgba,output_width,output_height,key);
+                }
+                blurred=gamepad_menu_backdrop.matches(key);
+            } else if(system!=SystemId::WiiU && frames) {
+                // A separate compositor keeps the host's composition key intact.
+                Compositor pad_compositor=compositor; LocalOutputRouter local_router;
+                pad_compositor.set_game_height(0); pad_compositor.set_display_size(854,480);
+                pad_compositor.render(quads,companion_layout(),*frames,screens_geometry(),width,height,local_router);
+                const auto key=pad_compositor.composition_key();
+                if(!gamepad_menu_backdrop.matches(key)) gamepad_menu_backdrop.capture(width,height,key);
+                blurred=gamepad_menu_backdrop.matches(key);
+            }
+            quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
+            if(blurred) {
+                gamepad_menu_backdrop.draw(quads,static_cast<float>(output_width),static_cast<float>(output_height));
+                if(state!=State::Menu) quads.draw_solid(PixelRect{0,0,static_cast<float>(output_width),static_cast<float>(output_height)},Color{0,0,0,0.6f});
+            } else {
+                // The receiving stream remains live; only the UI/darkening is an overlay.
+                quads.clear(Color{0,0,0,0});
+                quads.draw_solid(PixelRect{0,0,static_cast<float>(output_width),static_cast<float>(output_height)},Color{0,0,0,kLiveGameDim});
+            }
             render_pages(static_cast<float>(output_width),static_cast<float>(output_height),true,frames);
             gamepad_menu_overlay.finish();
             drawing_gamepad_menu=false;
@@ -8013,7 +8044,8 @@ void App::Impl::swap() {
             quads.begin_frame(output_width,output_height);
         }
     }
-    if(host_session && host_session->is_gamepad_companion() && output_width>0 && output_height>0) {
+    if(!host_session || !host_session->streams_gamepad_menu()) gamepad_menu_backdrop.forget();
+    if(host_session && host_session->is_gamepad_companion() && !host_session->streams_gamepad_menu() && output_width>0 && output_height>0) {
         const auto notice=shown_corner_notice(); const auto controllers=shown_controller_notices();
         // Notices are static while displayed. Capture only arrivals/changes
         // and expiry, so ordinary gameplay incurs no extra GPU readback.
