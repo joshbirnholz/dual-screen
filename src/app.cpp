@@ -43,6 +43,7 @@
 #include "config/settings.hpp"
 #include "config/sha1.hpp"
 #include "core/amiibo_dump.hpp"
+#include "net/gamepad_amiibo.hpp"
 #include "core/external_screen_source.hpp"
 #include "core/gl_call_trace.hpp"
 #include "core/libretro_core.hpp"
@@ -667,6 +668,7 @@ struct App::Impl {
     // shown_corner_notice(). Given up on a while after it is sent, should
     // Cemu never answer.
     bool amiibo_scanning = false;
+    int gamepad_nfc_notice_state=0;
     std::chrono::steady_clock::time_point amiibo_sent_at;
     // The host's, drawn here while this device is its companion -- see
     // render_mirrored_controllers().
@@ -9340,6 +9342,31 @@ int App::run(const AppOptions& options) {
                     }
                 } else impl.external_source->send_camera(false,{});
             } else impl.host_session->set_gamepad_camera(false,0);
+            const bool wants_figure=impl.external_source && impl.external_source->amiibo_supported() &&
+                impl.external_source->amiibo_reading()==ExternalAmiiboReading::Amiibo &&
+                impl.state==Impl::State::Playing && !impl.wii_u_paused && !impl.menu_waiting_for_pause;
+            impl.host_session->set_gamepad_nfc(wants_figure);
+            const int nfc_state=wants_figure?impl.host_session->gamepad_nfc_status():0;
+            if(nfc_state && nfc_state!=impl.gamepad_nfc_notice_state) {
+                const char* message=nfc_state==DSWN_KERNEL?"Update the GamePad Homebrew Menu for NFC scanning.":
+                    nfc_state==DSWN_APP?"Update the GamePad app for NFC scanning.":
+                    nfc_state==DSWN_OTHER_TAG?"That figure isn't an amiibo.":
+                    nfc_state==DSWN_OPEN_ERROR?"The GamePad NFC reader couldn't be opened.":
+                    "The figure couldn't be read. Lift it and try again.";
+                impl.show_corner_notice(message); log_warn(message);
+            }
+            impl.gamepad_nfc_notice_state=nfc_state;
+            if(wants_figure && !impl.amiibo_scanning) {
+                std::vector<uint8_t> tag;
+                if(impl.host_session->take_gamepad_nfc(tag)) {
+                    std::string path,error;
+                    if(net::save_gamepad_amiibo(impl.paths.data_dir,tag,path,&error)) {
+                        impl.external_source->scan_amiibo(path); impl.amiibo_scanning=true;
+                        impl.amiibo_sent_at=std::chrono::steady_clock::now(); impl.pending_amiibo_name="GamePad scan";
+                        log_info("amiibo: holding the GamePad's physical NFC scan to the game");
+                    } else { log_warn(error); impl.show_corner_notice(error); }
+                }
+            }
             impl.pass_times.network_us += steady_micros() - poll_began_us;
 
             const bool host_now_has_companion = impl.host_session->has_companion();

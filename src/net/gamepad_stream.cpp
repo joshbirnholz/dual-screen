@@ -60,6 +60,7 @@ void GamePadStream::stop() {
     module_ = nullptr; api_ = nullptr;
     std::lock_guard<std::mutex> lock(mutex_);
     microphone_.clear(); microphone_phase_=0; microphone_until_=0;
+    nfc_tag_.clear(); nfc_wanted_=false; nfc_status_=0;
     camera_.clear(); camera_wanted_=false; camera_recover_=false; camera_restart_=0;
     audio_.clear(); picture_.clear(); overlay_.clear(); overlay_fresh_=false; have_input_ = fresh_ = false;
     audio_rate_ = 0; audio_phase_ = 0; sounds_.stop_all();
@@ -132,6 +133,11 @@ int GamePadStream::microphone(int16_t* samples,std::size_t frames,uint32_t rate)
 void GamePadStream::take_camera(std::vector<ExternalCameraFrame>& frames) {
     std::lock_guard<std::mutex> lock(mutex_); frames.swap(camera_); camera_.clear();
 }
+bool GamePadStream::take_nfc(std::vector<uint8_t>& tag) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(nfc_tag_.empty()) return false;
+    tag.swap(nfc_tag_); nfc_tag_.clear(); return true;
+}
 static bool camera_idr(const uint8_t* data,std::size_t n) {
     for(std::size_t i=0;i+4<n;++i) if(data[i]==0 && data[i+1]==0 && data[i+2]==1 && (data[i+3]&31)==5) return true;
     return false;
@@ -197,7 +203,7 @@ void GamePadStream::run(std::string address) {
     ready_ = true;
     std::thread sound(&GamePadStream::play_audio, this, pad);
     std::vector<uint8_t> pixels(854 * 480 * 4, 0),overlay,composed;
-    bool recording=false, microphone_received=false, microphone_signal=false;
+    bool recording=false, microphone_received=false, microphone_signal=false,nfc_recording=false;
     bool camera_recording=false,camera_pending_recovery=false,camera_received=false,camera_slow=false;
     uint64_t camera_requested_at=0; uint32_t camera_sequence=0,camera_restart=0;
     uint64_t camera_reset_at=0;
@@ -271,6 +277,22 @@ void GamePadStream::run(std::string address) {
         }
         camera_recording=camera_wanted;
         if(!camera_wanted) camera_pending_recovery=false;
+        const bool nfc_wanted=nfc_wanted_.load();
+        if(nfc_wanted) {
+            bool pending; { std::lock_guard<std::mutex> lock(mutex_); pending=!nfc_tag_.empty(); }
+            if(!pending) {
+                uint8_t bytes[DSWN_BYTES]; const int count=api_->nfc(pad,bytes,sizeof bytes);
+                nfc_status_=count<0?-count:0;
+                if(count==(int)DSWN_BYTES) {
+                    std::lock_guard<std::mutex> lock(mutex_); nfc_tag_.assign(bytes,bytes+count);
+                    log_info("a figure was read by the GamePad NFC reader");
+                }
+            }
+        } else if(nfc_recording) {
+            api_->nfc(pad,nullptr,-1); nfc_status_=0;
+            std::lock_guard<std::mutex> lock(mutex_); nfc_tag_.clear();
+        }
+        nfc_recording=nfc_wanted;
         const int level=brightness_.load();
         if(level>=5) api_->brightness(pad,level);
         api_->rumble(pad, rumble_);

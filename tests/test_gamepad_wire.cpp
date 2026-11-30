@@ -1,10 +1,29 @@
 #include "test_support.hpp"
+#include "net/gamepad_amiibo.hpp"
+#include <filesystem>
 #include "net/protocol.hpp"
 #include "net/gamepad_stream.hpp"
 #include "net/gamepad_motion.hpp"
 #include "../wup/companion/wire.h"
 using namespace ds::net;
 int main() {
+    const auto cache=std::filesystem::temp_directory_path()/("dualscreen-nfc-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::vector<uint8_t> tag(532,0); tag[0]=4; tag[1]=1; tag[2]=2; tag[3]=4^1^2^0x88;
+    tag[4]=3; tag[5]=4; tag[6]=5; tag[7]=6; tag[8]=3^4^5^6;
+    tag[10]=0x0f; tag[11]=0xe0; tag[12]=0xf1; tag[13]=0x10; tag[14]=0xff; tag[15]=0xee;
+    tag[0x20f]=4; tag[0x210]=0x5f;
+    std::string first,second,error; std::vector<uint8_t> copy;
+    CHECK(save_gamepad_amiibo(cache.string(),tag,first,&error));
+    CHECK(ds::read_file(first,copy,&error)); CHECK(copy==tag);
+    // Cemu can update this PC copy; a later scan must keep it intact.
+    const uint8_t written=77; CHECK(ds::write_file_atomically(first,&written,1,&error));
+    CHECK(save_gamepad_amiibo(cache.string(),tag,second,&error)); CHECK(first!=second);
+    CHECK(ds::read_file(first,copy,&error) && copy==std::vector<uint8_t>{77});
+    CHECK(ds::read_file(second,copy,&error) && copy==tag);
+    tag[3]^=1; std::string rejected; CHECK(!save_gamepad_amiibo(cache.string(),tag,rejected,&error)); CHECK(rejected.empty());
+    tag.resize(531); CHECK(!save_gamepad_amiibo(cache.string(),tag,rejected,&error));
+    std::filesystem::remove_all(cache);
+
     static_assert(kProtocolVersion == DSWC_PROTOCOL, "Update the GamePad control protocol version");
     uint8_t hello[64]; unsigned size=dswc_hello(hello);
     CHECK_EQ(dswc_u32(hello)+6,size);

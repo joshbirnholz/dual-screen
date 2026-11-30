@@ -74,6 +74,7 @@ jobs:
           ./build/tests/test_external_link
           python3 wup/tests/session_smoke.py
           DSWP_TEST_LEGACY_CAMERA=1 python3 wup/tests/session_smoke.py
+          DSWP_TEST_NFC_KERNEL5=1 python3 wup/tests/session_smoke.py
           python3 wup/tests/remote_start_smoke.py
       - name: Package
         run: |
@@ -273,7 +274,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ravensclawx/wup-homebrew
-          ref: 7482e98fb1a34eaca8fdadf64b7c0b304970a1e4
+          ref: a2c1047342f11fa1ba4c516b7511e217f1e18ce9
           path: .wup-sdk
           persist-credentials: false
       - name: Tools
@@ -290,7 +291,7 @@ jobs:
           path: |
             .wup-sdk/libwup/build/sdk
             .wup-sdk/libwup/third_party
-          key: wup-sdk-linux-llvm19-7482e98-py312-v2-https
+          key: wup-sdk-linux-llvm19-a2c1047-py312-v3-nfc
       - name: Receiver checks
         run: sh wup/test.sh
       - name: Build homebrew apps

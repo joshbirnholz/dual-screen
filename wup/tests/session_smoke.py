@@ -13,10 +13,15 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
     receiver = subprocess.Popen([str(root/'wup/build/tests/control-driver')],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     control = None
     legacy_camera=bool(os.getenv('DSWP_TEST_LEGACY_CAMERA'))
+    legacy_nfc=bool(os.getenv('DSWP_TEST_LEGACY_NFC'))
+    kernel5=bool(os.getenv('DSWP_TEST_NFC_KERNEL5'))
     try:
         begin=time.monotonic(); stream_begin=None; peer=None; feedback_at=0; sequence=0; frames=set(); keys=set(); healthy_keys=set(); audio=0
         menu_frames=0; sent_quit=False; sent_telemetry=False; audio_data=[]; mic_requested=False; mic_phase=0; mic_sequence=0; brightness=70; brightness_commands=0
         camera_requested=False; camera_started=False; camera_stopped=False; camera_next=0; camera_run=1; camera_frame=0; camera_dropped=False; camera_restarts=0
+        nfc_requested=False; nfc_started=False; nfc_stopped=False; nfc_acks=0; nfc_next=0
+        tag=bytearray(532); tag[:8]=bytes([4,1,2,4^1^2^0x88,3,4,5,6]); tag[8]=3^4^5^6
+        tag[10:16]=b'\x0f\xe0\xf1\x10\xff\xee'; tag[0x20f]=4; tag[0x210]=0x5f
         while time.monotonic()-begin<6:
             now=time.monotonic(); elapsed=now-stream_begin if stream_begin is not None else 0
             if peer and now-feedback_at>=.005:
@@ -27,13 +32,17 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
                 buttons=0x8000 if .65<elapsed<.9 or 1.6<elapsed<1.85 else 2 if 1.15<elapsed<1.4 else 8 if 1.45<elapsed<1.55 else 0
                 struct.pack_into('>H',report,2,buttons)
                 feedback=bytearray(struct.pack('<BBH4x',ord('I'),((not keys) or 2.2<elapsed<2.25)|(2<<1),int((now%.0166833)*997300))+report)
-                feedback[5]=9 if legacy_camera else 10; feedback[4]=brightness
+                feedback[5]=9 if legacy_camera else 10 if legacy_nfc else 11; feedback[4]=brightness
                 feedback.extend(struct.pack("<I",int(now*1000000)&0xffffffff))
                 media.sendto(feedback,peer); feedback_at=now; sequence+=1
                 if mic_requested:
                     samples=[int(math.sin((mic_phase+i)*2*math.pi*330/48000)*9000) for i in range(240)]
                     media.sendto(b'M\x01\0\0'+struct.pack('<I',mic_sequence)+struct.pack('<240h',*samples),peer)
                     mic_phase+=240; mic_sequence+=1
+            if peer and nfc_requested and now>=nfc_next:
+                if kernel5: media.sendto(b'F\x01\x04\0'+struct.pack('<I',42),peer)
+                elif nfc_acks<2: media.sendto(b'F\x01\x03\0'+struct.pack('<I',42)+tag,peer)
+                nfc_next=now+.1
             if peer and camera_requested and now>=camera_next:
                 # A missing dependent frame must request a new independent run.
                 if camera_frame==3 and not camera_dropped:
@@ -49,14 +58,21 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
             try: data,address=media.recvfrom(2048)
             except socket.timeout: continue
             if data[:1]==b'H':
-                assert data[:3]==b'H\x01\x01' and data[3]<=3 and data[4:]==b'DSWP',data
+                assert data[:3]==b'H\x01\x01' and data[3]<=7 and data[4:]==b'DSWP',data
                 mic_requested=bool(data[3]&1)
                 camera_requested=bool(data[3]&2)
+                nfc_requested=bool(data[3]&4)
+                if legacy_camera or legacy_nfc: assert not nfc_requested,'old receivers must not receive NFC commands'
+                if nfc_requested: nfc_started=True
+                elif nfc_started: nfc_stopped=True
                 if legacy_camera: assert not camera_requested,'old receivers must not be asked for a camera'
                 if camera_requested: camera_started=True
                 elif camera_started: camera_stopped=True
                 if stream_begin is None: stream_begin=now
                 peer=address
+            elif data[:1]==b'J':
+                assert data==b'J\x01\0\0'+struct.pack('<I',42) and not kernel5,data
+                nfc_acks+=1 # Lose the first ACK: retransmission must not deliver the tag twice.
             elif data[:1]==b'K':
                 assert data==b'K\0\0\0' and camera_requested,data
                 camera_run+=1; camera_frame=0; camera_restarts+=1
@@ -87,6 +103,8 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
         assert len(keys)>=2,'an explicitly requested recovery keyframe was missing'
         assert max(audio_data)>1000,'game audio was silent'
         if not legacy_camera: assert camera_started and camera_stopped and camera_restarts>0,(camera_started,camera_stopped,camera_restarts)
+        if not legacy_camera and not legacy_nfc:
+            assert nfc_started and nfc_stopped and (kernel5 or nfc_acks>=2),(nfc_started,nfc_stopped,nfc_acks)
         print(out.decode().strip())
         print(f'normal session: {len(frames)} video frames, {audio} audio packets, continuous video while host menu open')
     finally:

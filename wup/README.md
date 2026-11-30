@@ -153,7 +153,7 @@ Counters are cumulative within the running test app. After Disconnect, the Mac a
 
 ## Build
 
-Use a current wup-homebrew checkout, tested against revision `7482e98fb1a34eaca8fdadf64b7c0b304970a1e4`. Needs LLVM/Clang, LLD, Python with Pillow and Meson, Ninja, Git, make and a host C compiler. The script builds a native test sender on macOS/Linux; Windows and console encoder integration are future work. The first build downloads the SDK's pinned dependencies and patched x264 source.
+Use a current wup-homebrew checkout, tested against revision `a2c1047342f11fa1ba4c516b7511e217f1e18ce9`. Needs LLVM/Clang, LLD, Python with Pillow and Meson, Ninja, Git, make and a host C compiler. The script builds a native test sender on macOS/Linux; Windows and console encoder integration are future work. The first build downloads the SDK's pinned dependencies and patched x264 source.
 
 ```sh
 export WUP_SDK=/absolute/path/to/wup-homebrew
@@ -211,3 +211,13 @@ The hardware encoder supplies 640×480 video while the GamePad continues receivi
 Remote Start joins the paired computer by its address and available screen, just like the normal companion. The game’s emulator-reported title may differ from its library name. Failed initial connection attempts remain eligible for retry for up to two minutes. Start/Replace alerts use a centered button row and the usual bottom-right A/B symbol guide.
 
 The GamePad menu is a separate overlay over its own receiving stream. When a Wii U game pauses, its GamePad image supplies the blurred still; when the game continues, its GamePad picture stays live beneath the darkening. Profile-switch notices are filtered per screen on native and ordinary companions.
+
+## Physical amiibo scanning
+
+Version 0.8.17 adds read-only physical amiibo scanning for Cemu. Update the desktop host (including its packaged private encoder module), the GamePad app, and use a GamePad Homebrew Menu with **kernel 6 NFC support**. Dualscreen app updates do not replace the Homebrew Menu or kernel. Older kernels remain usable for streaming.
+
+Enter the game’s amiibo scanning screen and hold a figure against the NFC mark. The reader opens only while Cemu reports an active amiibo-detection window and gameplay is active, and closes for menus, stopped detection, disconnect, and app exit. Lift the figure before another scan. Unsupported NFC tags and incomplete reads are rejected. A complete read is retried over UDP until the PC acknowledges it, without delivering duplicate scans while the figure is held.
+
+The reader and its startup/RF timeouts run on a separate low-priority worker. The existing main loop only publishes small status/tag packets and accepts acknowledgments; it never performs NFC hardware operations or writes tags. No tag data is saved to GamePad flash. The PC validates the 532-byte NTAG215 dump and keeps each scan separately under its Dualscreen app-data `amiibo/gamepad` directory. Cemu uses the existing scan-file protocol; its writes affect that PC copy, never the physical figure. This does not add physical-tag save/write-back support.
+
+Native sanitizer tests cover kernel guards, partial reads, removal/re-tapping, held-tag suppression, failure/cancellation and ACK retries. Real host/module loopback checks cover lost ACKs, older native clients and old-kernel status while video, audio, microphone, camera and menu input remain active. Hardware verification is still required.

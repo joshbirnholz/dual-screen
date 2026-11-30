@@ -1,4 +1,5 @@
 #include "../../host/camera_stream.h"
+#include "../../nfc_wire.h"
 /* libwupstream: the PC side of wupstream's stream (protocol: pad/stream/stream.c). Video is x264 with the GamePad patch
  * (x264-drh-mode.patch: no slice headers, no planar prediction), set up as Sunshine for the GamePad did it, which
  * played on the real pad; each frame's slice data, without start code, NAL header and emulation prevention bytes,
@@ -35,6 +36,9 @@ static void nap(void) { struct timespec t = { 0, 1000000 }; nanosleep(&t, 0); }
 struct wupstream {
     dswp_camera_rx camera;
     int camera_on; double camera_restart_at;
+    int nfc_on,nfc_state,nfc_pending,nfc_have_delivered;
+    uint32_t nfc_sequence,nfc_delivered;
+    uint8_t nfc_bytes[DSWN_BYTES];
 #ifdef _WIN32
     SOCKET sock;
 #else
@@ -113,6 +117,17 @@ static void pump(wupstream *w) {                               /* what the pad s
                 for (int q = k == 0xffff ? 0 : k; q < (k == 0xffff ? npk : k + 1) && q < npk; q++) send_packet(w, j, q), w->resent++;
             }
         }
+        if(w->nfc_on && b[0]=='F' && (n==8 || n==8+DSWN_BYTES) && b[1]==1 && b[2]<=DSWN_OPEN_ERROR && !b[3]) {
+            w->nfc_state=b[2];
+            if(n==8+DSWN_BYTES && b[2]==DSWN_TAG) {
+                uint32_t sequence=get32(b+4);
+                if(w->nfc_have_delivered && sequence==w->nfc_delivered) {
+                    uint8_t ack[8]={'J',1,0,0}; memcpy(ack+4,b+4,4); put(w,ack,sizeof ack);
+                } else if(!w->nfc_pending) {
+                    memcpy(w->nfc_bytes,b+8,DSWN_BYTES); w->nfc_sequence=sequence; w->nfc_pending=1;
+                }
+            }
+        }
         if (w->camera_on && b[0]=='C') dswp_camera_packet(&w->camera,b,(unsigned)n);
         if (b[0] == 'M' && n > 8 && n <= 968 && !(n & 1) && w->mic) for (int i = 8; i + 1 < n; i += 2) {   /* the microphone: 16-bit mono, 48 kHz */
             w->micbuf[w->mic_w] = (int16_t)(b[i] | b[i + 1] << 8); w->mic_w = (w->mic_w + 1) % 48000;
@@ -144,7 +159,7 @@ static void pump(wupstream *w) {                               /* what the pad s
     if(w->camera_on && w->camera.restart && t-w->camera_restart_at>0.3) {
         put(w,"K\0\0",4); w->camera_restart_at=t;
     }
-    if (t - w->last_hello > 0.25) { char h[8] = { 'H', 1, (char)w->host_menu, (char)(w->mic | w->camera_on<<1), 'D', 'S', 'W', 'P' }; put(w, h, sizeof h);
+    if (t - w->last_hello > 0.25) { char h[8] = { 'H', 1, (char)w->host_menu, (char)(w->mic | w->camera_on<<1 | w->nfc_on<<2), 'D', 'S', 'W', 'P' }; put(w, h, sizeof h);
         if(w->brightness>=5 && w->receiver_version>=9 && w->light_pad!=w->brightness) {
             uint8_t level[4]={'L',1,(uint8_t)w->brightness,0}; put(w,level,sizeof level);
         }
@@ -454,6 +469,25 @@ int wupstream_camera(wupstream *w,uint8_t *frame,int max) {
         if(max>0) n=dswp_camera_read(&w->camera,frame,(unsigned)max);
     }
     pthread_mutex_unlock(&w->mu); return n;
+}
+
+int wupstream_nfc(wupstream *w,uint8_t *tag,int max) {
+    pthread_mutex_lock(&w->mu); int result=0;
+    if(max==-1) {
+        if(w->nfc_pending) { w->nfc_delivered=w->nfc_sequence; w->nfc_have_delivered=1; }
+        w->nfc_on=w->nfc_pending=0; w->nfc_state=DSWN_OFF; w->last_hello=0;
+    } else if(!w->have) result=0;
+    else if(w->receiver_version<DSWN_RECEIVER) result=-DSWN_APP;
+    else {
+        if(!w->nfc_on) { w->nfc_on=1; w->last_hello=0; w->nfc_state=DSWN_STARTING; }
+        pump(w);
+        if(w->nfc_pending && tag && max>=(int)DSWN_BYTES) {
+            memcpy(tag,w->nfc_bytes,DSWN_BYTES); result=DSWN_BYTES;
+            w->nfc_delivered=w->nfc_sequence; w->nfc_have_delivered=1; w->nfc_pending=0;
+            uint8_t ack[8]={'J',1,0,0}; memcpy(ack+4,&w->nfc_delivered,4); put(w,ack,sizeof ack);
+        } else if(w->nfc_state>=DSWN_KERNEL) result=-w->nfc_state;
+    }
+    pthread_mutex_unlock(&w->mu); return result;
 }
 
 void wupstream_rumble(wupstream *w, int on) {

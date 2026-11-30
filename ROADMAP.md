@@ -86,6 +86,13 @@ numbers can change freely.
   Passive Quick Start failures quietly hide unavailable games without status
   text; explicit launch dialogs retain their feedback. Large-library/icon/
   launch and updater failure-path checks pass; validate both flows on hardware.
+  v0.8.17 adds on-demand physical amiibo reads with the NFC-capable SDK pinned
+  at a2c1047. Kernel 6 is required for scanning; older kernels keep streaming.
+  A worker reads complete NTAG215 dumps, latches held tags, and retries delivery
+  until acknowledged. The host validates and saves distinct PC copies for Cemu’s
+  existing loader. Physical tags remain read-only; emulated writes stay in the
+  PC copies. Software lifecycle/transport/cache checks pass; verify physical
+  scans, removal and AV responsiveness on kernel-6 hardware.
   Expand native text glyph coverage and duplicate-game grouping. Preserve the validated streaming timing;
   Mac-over-Wi-Fi delivery instability remains unresolved.
 

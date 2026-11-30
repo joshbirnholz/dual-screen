@@ -29,6 +29,9 @@ public:
     void set_camera(bool wanted,uint32_t restart) { camera_wanted_=wanted; camera_restart_=restart; }
     void recover_camera() { camera_recover_=true; }
     void take_camera(std::vector<ExternalCameraFrame>& frames);
+    void set_nfc(bool wanted) { nfc_wanted_=wanted; }
+    bool take_nfc(std::vector<uint8_t>& tag);
+    int nfc_status() const { return nfc_status_.load(); }
     void sound(UiSound sound);
     void overlay(const void* rgba,int width,int height);
     static void blend_overlay(uint8_t* rgba,const uint8_t* overlay,std::size_t pixels);
@@ -58,6 +61,9 @@ private:
     std::atomic<bool> camera_wanted_{false},camera_recover_{false};
     std::atomic<uint32_t> camera_restart_{0};
     std::vector<ExternalCameraFrame> camera_;
+    std::atomic<bool> nfc_wanted_{false};
+    std::atomic<int> nfc_status_{0};
+    std::vector<uint8_t> nfc_tag_;
     std::atomic<int> brightness_{-1};
     UiSoundPack sound_pack_;
     UiSoundMixer sounds_;

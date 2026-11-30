@@ -60,6 +60,7 @@ static void send_peer(const void *p, unsigned n, void *ctx) {
 }
 #ifdef DSWP_NORMAL_CLIENT
 #include "../companion/camera.h"
+#include "../companion/nfc.h"
 static void send_camera_peer(const void *p,unsigned n,void *ctx) {
     (void)ctx; if(connected) sendto(fd,p,n,MSG_DONTWAIT,(struct sockaddr *)&peer,sizeof peer);
 }
@@ -94,6 +95,7 @@ static void decoder_telemetry(unsigned aborting) {
 }
 static void disconnect_peer(void) {
 #ifdef DSWP_NORMAL_CLIENT
+    dswn_set(0);
     dswc_camera_set(0);
 #endif
     send_peer("Q",1,0); connected=0; menu=0; app_quit=1;
@@ -112,7 +114,7 @@ static void packet(const uint8_t *p, unsigned n, const struct sockaddr_in *from,
     const uint8_t hello[8]={'H',1,0,0,'D','S','W','P'};
     int is_hello=n==sizeof hello && !memcmp(p,hello,sizeof hello);
 #ifdef DSWP_NORMAL_CLIENT
-    is_hello=n==sizeof hello && p[0]=='H' && p[1]==1 && p[2]==1 && p[3]<=3 && !memcmp(p+4,hello+4,4);
+    is_hello=n==sizeof hello && p[0]=='H' && p[1]==1 && p[2]==1 && p[3]<=7 && !memcmp(p+4,hello+4,4);
     if (!dswc_allowed(from)) return;
 #endif
     if (!connected) {
@@ -128,6 +130,7 @@ static void packet(const uint8_t *p, unsigned n, const struct sockaddr_in *from,
     if (peer.sin_addr.s_addr!=from->sin_addr.s_addr || peer.sin_port!=from->sin_port) return;
 #ifdef DSWP_NORMAL_CLIENT
     if (is_hello) {
+        dswn_set((p[3]&4)!=0);
         dswc_camera_set((p[3]&2)!=0);
         if ((p[3]&1) && !microphone_open) microphone_open=wup_mic_open()==0;
         else if (!(p[3]&1) && microphone_open) { wup_mic_close(); microphone_open=0; }
@@ -135,6 +138,7 @@ static void packet(const uint8_t *p, unsigned n, const struct sockaddr_in *from,
 #endif
     if (is_hello) seen_at=now;
 #ifdef DSWP_NORMAL_CLIENT
+    else if(n==8 && p[0]=='J' && p[1]==1 && !p[2] && !p[3]) { dswn_ack(dswp_u32(p+4)); return; }
     else if (n==4 && p[0]=='K') { if(camera_open) wup_camera_encode_restart(); return; }
 #endif
     else if (n==1 && p[0]=='Q') { disconnect_peer(); return; }
@@ -277,7 +281,7 @@ int main(void) {
 #endif
                 if (now-last_input>=5) {
 #ifdef DSWP_NORMAL_CLIENT
-                    uint8_t in[140]={'I',0}; in[5]=DSWP_CAMERA_RECEIVER; in[4]=(uint8_t)stream_brightness;
+                    uint8_t in[140]={'I',0}; in[5]=DSWN_RECEIVER; in[4]=(uint8_t)stream_brightness;
                     dswp_put32(in+136,wup_us());
 #else
                     uint8_t in[136]={'I',0}; in[5]=6;
@@ -306,7 +310,7 @@ int main(void) {
         }
 #endif
 #ifdef DSWP_NORMAL_CLIENT
-        if(connected) dswc_camera_tick(send_camera_peer,0);
+        if(connected) { dswc_camera_tick(send_camera_peer,0); dswn_tick(send_camera_peer,0,now); }
 #endif
         if (connected && now-last_log>=1000) {
             // Send to the actual sender, so diagnostics appear live in its
@@ -330,6 +334,7 @@ int main(void) {
     }
     if (connected) disconnect_peer();
 #ifdef DSWP_NORMAL_CLIENT
+    dswn_stop();
     dswu_stop();
     dswc_close();
 #endif
