@@ -28,7 +28,8 @@ controller or touch, and looks and feels like a console's own menus.
   menu. Motion initializes automatically, and its microphone feeds supported games,
   including Wii U games with the updated Cemu build. Its camera also feeds Wii U games
   that use it. With an NFC-capable Homebrew Menu, tap physical amiibo for supported
-  Wii U games. The GamePad app offers
+  Wii U games, including verified save write-back to the same figure with updated
+  GamePad, host and Cemu builds. The GamePad app offers
   its own updates after a background check after a one-time installation of v0.8.13. Download its homebrew app from the [nightly release](https://github.com/joshbirnholz/dual-screen/releases/tag/nightly); SteamOS and Windows hosts include support. See [GamePad setup](wup/README.md).
 - **Start games from the other device.** With Remote Start on, a PC or a
   Steam Deck can be woken up and told to start a game from your handheld,

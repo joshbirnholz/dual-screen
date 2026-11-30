@@ -75,6 +75,7 @@ jobs:
           python3 wup/tests/session_smoke.py
           DSWP_TEST_LEGACY_CAMERA=1 python3 wup/tests/session_smoke.py
           DSWP_TEST_NFC_KERNEL5=1 python3 wup/tests/session_smoke.py
+          DSWP_TEST_READ_ONLY_NFC=1 python3 wup/tests/session_smoke.py
           python3 wup/tests/remote_start_smoke.py
       - name: Package
         run: |

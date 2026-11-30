@@ -138,6 +138,8 @@ static void packet(const uint8_t *p, unsigned n, const struct sockaddr_in *from,
 #endif
     if (is_hello) seen_at=now;
 #ifdef DSWP_NORMAL_CLIENT
+    else if(n==DSWN_WRITE_PACKET && p[0]=='W' && p[1]==1 && !p[2] && !p[3]) { dswn_write_command(dswp_u32(p+4),p+8,p+8+DSWN_BYTES); return; }
+    else if(n==8 && p[0]=='X' && p[1]==1 && !p[2] && !p[3]) { dswn_write_cancel(dswp_u32(p+4)); return; }
     else if(n==8 && p[0]=='J' && p[1]==1 && !p[2] && !p[3]) { dswn_ack(dswp_u32(p+4)); return; }
     else if (n==4 && p[0]=='K') { if(camera_open) wup_camera_encode_restart(); return; }
 #endif
@@ -281,7 +283,7 @@ int main(void) {
 #endif
                 if (now-last_input>=5) {
 #ifdef DSWP_NORMAL_CLIENT
-                    uint8_t in[140]={'I',0}; in[5]=DSWN_RECEIVER; in[4]=(uint8_t)stream_brightness;
+                    uint8_t in[140]={'I',0}; in[5]=DSWN_WRITE_RECEIVER; in[4]=(uint8_t)stream_brightness;
                     dswp_put32(in+136,wup_us());
 #else
                     uint8_t in[136]={'I',0}; in[5]=6;

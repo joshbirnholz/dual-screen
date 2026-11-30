@@ -15,13 +15,14 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
     legacy_camera=bool(os.getenv('DSWP_TEST_LEGACY_CAMERA'))
     legacy_nfc=bool(os.getenv('DSWP_TEST_LEGACY_NFC'))
     kernel5=bool(os.getenv('DSWP_TEST_NFC_KERNEL5'))
+    read_only_nfc=bool(os.getenv('DSWP_TEST_READ_ONLY_NFC'))
     try:
         begin=time.monotonic(); stream_begin=None; peer=None; feedback_at=0; sequence=0; frames=set(); keys=set(); healthy_keys=set(); audio=0
         menu_frames=0; sent_quit=False; sent_telemetry=False; audio_data=[]; mic_requested=False; mic_phase=0; mic_sequence=0; brightness=70; brightness_commands=0
         camera_requested=False; camera_started=False; camera_stopped=False; camera_next=0; camera_run=1; camera_frame=0; camera_dropped=False; camera_restarts=0
-        nfc_requested=False; nfc_started=False; nfc_stopped=False; nfc_acks=0; nfc_next=0
+        nfc_requested=False; nfc_started=False; nfc_stopped=False; nfc_acks=0; nfc_next=0; nfc_write_packets=0; nfc_write_request=None
         tag=bytearray(532); tag[:8]=bytes([4,1,2,4^1^2^0x88,3,4,5,6]); tag[8]=3^4^5^6
-        tag[10:16]=b'\x0f\xe0\xf1\x10\xff\xee'; tag[0x20f]=4; tag[0x210]=0x5f
+        tag[10:16]=b'\x0f\xe0\xf1\x10\xff\xee'; tag[16]=0xa5; tag[0x208:0x214]=bytes([1,0,15,0xbd,0,0,0,4,0x5f,0,0,0])
         while time.monotonic()-begin<6:
             now=time.monotonic(); elapsed=now-stream_begin if stream_begin is not None else 0
             if peer and now-feedback_at>=.005:
@@ -32,7 +33,7 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
                 buttons=0x8000 if .65<elapsed<.9 or 1.6<elapsed<1.85 else 2 if 1.15<elapsed<1.4 else 8 if 1.45<elapsed<1.55 else 0
                 struct.pack_into('>H',report,2,buttons)
                 feedback=bytearray(struct.pack('<BBH4x',ord('I'),((not keys) or 2.2<elapsed<2.25)|(2<<1),int((now%.0166833)*997300))+report)
-                feedback[5]=9 if legacy_camera else 10 if legacy_nfc else 11; feedback[4]=brightness
+                feedback[5]=9 if legacy_camera else 10 if legacy_nfc else 11 if read_only_nfc else 12; feedback[4]=brightness
                 feedback.extend(struct.pack("<I",int(now*1000000)&0xffffffff))
                 media.sendto(feedback,peer); feedback_at=now; sequence+=1
                 if mic_requested:
@@ -70,6 +71,20 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
                 elif camera_started: camera_stopped=True
                 if stream_begin is None: stream_begin=now
                 peer=address
+            elif data[:1]==b'W':
+                assert not (kernel5 or legacy_camera or legacy_nfc or read_only_nfc) and len(data)==1072,data[:8]
+                assert data[:4]==b'W\x01\0\0' and struct.unpack('<I',data[4:8])[0]==777
+                assert data[8:540]==tag
+                expected=bytearray(tag); expected[160]^=0x5a
+                assert data[540:]==expected
+                if nfc_write_request is not None: assert nfc_write_request==data
+                nfc_write_request=data; nfc_write_packets+=1
+                # Lose the first request; duplicate requests produce one verified result.
+                if nfc_write_packets>=2:
+                    state=2 if nfc_write_packets==2 else 3
+                    media.sendto(bytes([ord('Z'),1,state,0])+struct.pack('<II',777,107),peer)
+            elif data[:1]==b'X':
+                assert data==b'X\x01\0\0'+struct.pack('<I',777)
             elif data[:1]==b'J':
                 assert data==b'J\x01\0\0'+struct.pack('<I',42) and not kernel5,data
                 nfc_acks+=1 # Lose the first ACK: retransmission must not deliver the tag twice.
@@ -105,6 +120,7 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
         if not legacy_camera: assert camera_started and camera_stopped and camera_restarts>0,(camera_started,camera_stopped,camera_restarts)
         if not legacy_camera and not legacy_nfc:
             assert nfc_started and nfc_stopped and (kernel5 or nfc_acks>=2),(nfc_started,nfc_stopped,nfc_acks)
+        if not (kernel5 or legacy_camera or legacy_nfc or read_only_nfc): assert nfc_write_packets>=3
         print(out.decode().strip())
         print(f'normal session: {len(frames)} video frames, {audio} audio packets, continuous video while host menu open')
     finally:

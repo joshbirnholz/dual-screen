@@ -5,17 +5,20 @@
 #include <pthread.h>
 #define WUP_NFC_T2T 2
 #include "../nfc_wire.h"
+#include "../nfc_write.h"
 typedef struct { uint8_t protocol,tech,uid_len,sak,atqa[2],uid[10]; } wup_nfc_tag_t;
 static struct { unsigned version; } kernel={6};
 #define WUPK (&kernel)
 static int opens,closes,reads,releases,threads,tag_present=1,pages=135,protocol=2,open_error,read_error_page=-1;
 static unsigned sent,last_size; static uint8_t tag_data[DSWN_BYTES],last_packet[8+DSWN_BYTES];
 static void (*during_read)(void);
+static int authenticated,auth_calls,write_calls,auth_reply=2,cut_after_write,wrong_uid;
+static unsigned written_pages[1024];
 static int wup_nfc_open(void) { ++opens; assert(kernel.version>=6); return open_error; }
 static void wup_nfc_close(void) { ++closes; }
 static int wup_nfc_poll(wup_nfc_tag_t *tag) {
     memset(tag,0,sizeof *tag); tag->protocol=(uint8_t)protocol; tag->uid_len=7;
-    uint8_t uid[]={4,1,2,3,4,5,6}; memcpy(tag->uid,uid,7); return tag_present;
+    uint8_t uid[]={4,1,2,3,4,5,6}; memcpy(tag->uid,uid,7); if(wrong_uid) tag->uid[0]^=1; return tag_present;
 }
 static int wup_nfc_t2_pages(void) { return pages; }
 static int wup_nfc_t2_read(int page,int count,void *out) {
@@ -23,6 +26,19 @@ static int wup_nfc_t2_read(int page,int count,void *out) {
     if(during_read) { void(*fn)(void)=during_read; during_read=0; fn(); }
     if(!tag_present || page==read_error_page) return -2;
     memcpy(out,tag_data+page*4,(unsigned)count*4); return 0;
+}
+static int wup_nfc_transceive(const void *command,int n,void *reply,int max,int timeout) {
+    (void)timeout; const uint8_t expected[]={0x1b,0xaa^1^3,0x55^2^4,0xaa^3^5,0x55^4^6};
+    assert(n==5 && max>=2 && !memcmp(command,expected,5)); ++auth_calls;
+    if(!tag_present) return -2;
+    authenticated=auth_reply==2; memset(reply,0x80,2); return auth_reply;
+}
+static int wup_nfc_t2_write(int page,const void *data) {
+    assert(authenticated && tag_present && dswn_writable((unsigned)page) && !wrong_uid);
+    assert(write_calls<(int)(sizeof written_pages/sizeof *written_pages)); written_pages[write_calls++]=(unsigned)page;
+    memcpy(tag_data+page*4,data,4);
+    if(cut_after_write) { cut_after_write=0; tag_present=0; }
+    return 0;
 }
 static void wup_nfc_release(void) { ++releases; }
 static uint32_t wup_us(void) { return 0; }
@@ -39,6 +55,7 @@ static void send_packet(const void *bytes,unsigned n,void *context) {
 static void cancel_read(void) { dswn_set(0); }
 static void read_tag(uint32_t now) { for(unsigned i=0;i<12 && !nfc_ready;++i) dswn_step(now+i*10000); }
 int main(void) {
+    dswn_write_command(0,tag_data,tag_data); dswn_write_cancel(0);
     uint8_t uid[]={4,1,2,0,3,4,5,6}; memcpy(tag_data,uid,8); tag_data[3]=4^1^2^0x88; tag_data[8]=3^4^5^6;
     for(unsigned i=16;i<DSWN_BYTES;++i) tag_data[i]=(uint8_t)i;
     kernel.version=5; dswn_set(1); dswn_step(0); assert(nfc_state==DSWN_KERNEL && !opens && !threads);
@@ -68,4 +85,5 @@ int main(void) {
     dswn_step(9000000); assert((unsigned)opens==before);
     dswn_stop(); assert(nfc_stop && !nfc_wanted);
     puts("GamePad NFC: guarded kernel support, bounded reads, complete tags, RF errors, cancellation, acknowledged retry and held-tag suppression passed");
+    return 0;
 }

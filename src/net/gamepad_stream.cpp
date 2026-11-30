@@ -60,7 +60,7 @@ void GamePadStream::stop() {
     module_ = nullptr; api_ = nullptr;
     std::lock_guard<std::mutex> lock(mutex_);
     microphone_.clear(); microphone_phase_=0; microphone_until_=0;
-    nfc_tag_.clear(); nfc_wanted_=false; nfc_status_=0;
+    nfc_tag_.clear(); nfc_write_before_.clear(); nfc_write_after_.clear(); nfc_write_id_=0; nfc_write_status_=0; nfc_wanted_=false; nfc_status_=0;
     camera_.clear(); camera_wanted_=false; camera_recover_=false; camera_restart_=0;
     audio_.clear(); picture_.clear(); overlay_.clear(); overlay_fresh_=false; have_input_ = fresh_ = false;
     audio_rate_ = 0; audio_phase_ = 0; sounds_.stop_all();
@@ -138,6 +138,11 @@ bool GamePadStream::take_nfc(std::vector<uint8_t>& tag) {
     if(nfc_tag_.empty()) return false;
     tag.swap(nfc_tag_); nfc_tag_.clear(); return true;
 }
+void GamePadStream::set_nfc_write(uint32_t id,const std::vector<uint8_t>& before,const std::vector<uint8_t>& after) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(id && (before.size()!=DSWN_BYTES || after.size()!=DSWN_BYTES)) return;
+    nfc_write_id_=id; nfc_write_before_=before; nfc_write_after_=after; nfc_tag_.clear(); nfc_write_status_=DSWN_WRITE_IDLE;
+}
 static bool camera_idr(const uint8_t* data,std::size_t n) {
     for(std::size_t i=0;i+4<n;++i) if(data[i]==0 && data[i+1]==0 && data[i+2]==1 && (data[i+3]&31)==5) return true;
     return false;
@@ -208,6 +213,7 @@ void GamePadStream::run(std::string address) {
     uint64_t camera_requested_at=0; uint32_t camera_sequence=0,camera_restart=0;
     uint64_t camera_reset_at=0;
     std::vector<uint8_t> camera_buffer(100000);
+    uint32_t writing_id=0;
     GamePadMicPipe microphone_pipe;
     const bool pipe_enabled=microphone_pipe.open();
     while (!quit_ && !failed_) {
@@ -277,10 +283,20 @@ void GamePadStream::run(std::string address) {
         }
         camera_recording=camera_wanted;
         if(!camera_wanted) camera_pending_recovery=false;
-        const bool nfc_wanted=nfc_wanted_.load();
+        uint32_t write_id; std::vector<uint8_t> write_before,write_after;
+        { std::lock_guard<std::mutex> lock(mutex_); write_id=nfc_write_id_;
+          if(write_id!=writing_id) { write_before=nfc_write_before_; write_after=nfc_write_after_; } }
+        const bool nfc_wanted=nfc_wanted_.load() || write_id!=0;
+        if(write_id) {
+            api_->nfc(pad,nullptr,0);
+            int status=api_->nfc_write(pad,write_id,write_before.empty()?nullptr:write_before.data(),write_after.empty()?nullptr:write_after.data());
+            { std::lock_guard<std::mutex> lock(mutex_);
+              if(nfc_write_id_==write_id) nfc_write_status_=status<0?DSWN_WRITE_FAILED:status; }
+        } else if(writing_id) api_->nfc_write(pad,0,nullptr,nullptr);
+        writing_id=write_id;
         if(nfc_wanted) {
             bool pending; { std::lock_guard<std::mutex> lock(mutex_); pending=!nfc_tag_.empty(); }
-            if(!pending) {
+            if(!pending && !write_id) {
                 uint8_t bytes[DSWN_BYTES]; const int count=api_->nfc(pad,bytes,sizeof bytes);
                 nfc_status_=count<0?-count:0;
                 if(count==(int)DSWN_BYTES) {

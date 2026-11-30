@@ -420,6 +420,9 @@ public:
     void set_gamepad_nfc(bool wanted) { if(gamepad_) gamepad_->set_nfc(wanted); }
     bool take_gamepad_nfc(std::vector<uint8_t>& tag) { return gamepad_ && gamepad_->take_nfc(tag); }
     int gamepad_nfc_status() const { return gamepad_?gamepad_->nfc_status():0; }
+    bool gamepad_nfc_write_supported() const { wupstream_input_t input{}; return is_gamepad_companion() && gamepad_->input(input) && input.receiver_version>=DSWN_WRITE_RECEIVER; }
+    void set_gamepad_nfc_write(uint32_t id,const std::vector<uint8_t>& before={},const std::vector<uint8_t>& after={}) { if(gamepad_) gamepad_->set_nfc_write(id,before,after); }
+    int gamepad_nfc_write_status() const { return gamepad_?gamepad_->nfc_write_status():DSWN_WRITE_FAILED; }
     BatteryReading gamepad_battery() const;
     std::optional<int> gamepad_brightness() const;
     void set_gamepad_brightness(int percent);

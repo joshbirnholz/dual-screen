@@ -32,6 +32,8 @@ public:
     void set_nfc(bool wanted) { nfc_wanted_=wanted; }
     bool take_nfc(std::vector<uint8_t>& tag);
     int nfc_status() const { return nfc_status_.load(); }
+    void set_nfc_write(uint32_t id,const std::vector<uint8_t>& before={},const std::vector<uint8_t>& after={});
+    int nfc_write_status() const { return nfc_write_status_.load(); }
     void sound(UiSound sound);
     void overlay(const void* rgba,int width,int height);
     static void blend_overlay(uint8_t* rgba,const uint8_t* overlay,std::size_t pixels);
@@ -63,7 +65,9 @@ private:
     std::vector<ExternalCameraFrame> camera_;
     std::atomic<bool> nfc_wanted_{false};
     std::atomic<int> nfc_status_{0};
-    std::vector<uint8_t> nfc_tag_;
+    std::vector<uint8_t> nfc_tag_,nfc_write_before_,nfc_write_after_;
+    uint32_t nfc_write_id_=0;
+    std::atomic<int> nfc_write_status_{DSWN_WRITE_IDLE};
     std::atomic<int> brightness_{-1};
     UiSoundPack sound_pack_;
     UiSoundMixer sounds_;
