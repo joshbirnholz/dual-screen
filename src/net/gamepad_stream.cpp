@@ -60,6 +60,7 @@ void GamePadStream::stop() {
     module_ = nullptr; api_ = nullptr;
     std::lock_guard<std::mutex> lock(mutex_);
     microphone_.clear(); microphone_phase_=0; microphone_until_=0;
+    camera_.clear(); camera_wanted_=false; camera_recover_=false; camera_restart_=0;
     audio_.clear(); picture_.clear(); overlay_.clear(); overlay_fresh_=false; have_input_ = fresh_ = false;
     audio_rate_ = 0; audio_phase_ = 0; sounds_.stop_all();
 }
@@ -128,6 +129,13 @@ int GamePadStream::microphone(int16_t* samples,std::size_t frames,uint32_t rate)
     microphone_phase_-=used;
     return static_cast<int>(count);
 }
+void GamePadStream::take_camera(std::vector<ExternalCameraFrame>& frames) {
+    std::lock_guard<std::mutex> lock(mutex_); frames.swap(camera_); camera_.clear();
+}
+static bool camera_idr(const uint8_t* data,std::size_t n) {
+    for(std::size_t i=0;i+4<n;++i) if(data[i]==0 && data[i+1]==0 && data[i+2]==1 && (data[i+3]&31)==5) return true;
+    return false;
+}
 void GamePadStream::overlay(const void* rgba,int width,int height) {
     if(!rgba || width<=0 || height<=0 || width>854 || height>480) return;
     const auto* source=static_cast<const uint8_t*>(rgba);
@@ -190,6 +198,9 @@ void GamePadStream::run(std::string address) {
     std::thread sound(&GamePadStream::play_audio, this, pad);
     std::vector<uint8_t> pixels(854 * 480 * 4, 0),overlay,composed;
     bool recording=false, microphone_received=false, microphone_signal=false;
+    bool camera_recording=false,camera_pending_recovery=false; uint32_t camera_sequence=0,camera_restart=0;
+    uint64_t camera_reset_at=0;
+    std::vector<uint8_t> camera_buffer(100000);
     GamePadMicPipe microphone_pipe;
     const bool pipe_enabled=microphone_pipe.open();
     while (!quit_ && !failed_) {
@@ -221,6 +232,35 @@ void GamePadStream::run(std::string address) {
             std::lock_guard<std::mutex> lock(mutex_); microphone_.clear(); microphone_phase_=0;
         }
         recording=wanted;
+        const bool camera_wanted=camera_wanted_.load();
+        const uint32_t restart=camera_restart_.load();
+        const bool recover=camera_recover_.exchange(false) || restart!=camera_restart;
+        camera_restart=restart;
+        camera_pending_recovery|=recover;
+        const uint64_t camera_now=static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+        if(camera_wanted) {
+            if(camera_pending_recovery && camera_now-camera_reset_at>=300) {
+                api_->camera(pad,nullptr,-2); camera_reset_at=camera_now; camera_pending_recovery=false;
+                std::lock_guard<std::mutex> lock(mutex_); camera_.clear();
+            }
+            for(int budget=0;budget<4;++budget) {
+                const int count=api_->camera(pad,camera_buffer.data(),static_cast<int>(camera_buffer.size()));
+                if(count<=0) break;
+                ExternalCameraFrame frame{camera_sequence++,camera_idr(camera_buffer.data(),static_cast<std::size_t>(count)),
+                    std::vector<uint8_t>(camera_buffer.begin(),camera_buffer.begin()+count)};
+                bool overflow;
+                {
+                    std::lock_guard<std::mutex> lock(mutex_); overflow=camera_.size()>=8;
+                    if(overflow) camera_.clear(); else camera_.push_back(std::move(frame));
+                }
+                if(overflow) { api_->camera(pad,nullptr,-2); camera_reset_at=camera_now; break; }
+            }
+        } else if(camera_recording) {
+            api_->camera(pad,nullptr,-1);
+            std::lock_guard<std::mutex> lock(mutex_); camera_.clear();
+        }
+        camera_recording=camera_wanted;
+        if(!camera_wanted) camera_pending_recovery=false;
         const int level=brightness_.load();
         if(level>=5) api_->brightness(pad,level);
         api_->rumble(pad, rumble_);

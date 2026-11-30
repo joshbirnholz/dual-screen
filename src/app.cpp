@@ -9286,6 +9286,16 @@ int App::run(const AppOptions& options) {
                 const int count=connected ? impl.host_session->read_gamepad_microphone(samples,1600,32000) : 0;
                 impl.external_source->send_microphone(connected,samples,static_cast<std::size_t>(count));
             }
+            if(impl.external_source && impl.external_source->camera_supported()) {
+                const bool wanted=impl.external_source->camera_wanted() && impl.host_session->gamepad_camera_supported();
+                impl.host_session->set_gamepad_camera(wanted,impl.external_source->camera_restart());
+                if(wanted) {
+                    std::vector<ExternalCameraFrame> frames; impl.host_session->take_gamepad_camera(frames);
+                    for(const auto& frame:frames) if(!impl.external_source->send_camera(true,frame)) {
+                        impl.host_session->recover_gamepad_camera(); break;
+                    }
+                } else impl.external_source->send_camera(false,{});
+            } else impl.host_session->set_gamepad_camera(false,0);
             impl.pass_times.network_us += steady_micros() - poll_began_us;
 
             const bool host_now_has_companion = impl.host_session->has_companion();

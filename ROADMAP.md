@@ -70,7 +70,10 @@ numbers can change freely.
   paired addresses. v0.8.14 opens Home immediately, checks updates on a
   background worker and offers only available updates while Home is idle.
   GamePad brightness applies live while dragging its shared settings slider,
-  without a numeric percentage. Camera forwarding to Cemu is now requested.
+  without a numeric percentage. v0.8.15 adds game-requested camera capture through the hardware encoder,
+  complete-frame recovery, shared-memory forwarding and a dedicated Cemu decoder
+  worker. Capture/transport/real H.264 decoding pass software checks; validate
+  camera input and concurrent long-session video/audio on hardware.
   Passive Quick Start failures quietly hide unavailable games without status
   text; explicit launch dialogs retain their feedback. Large-library/icon/
   launch and updater failure-path checks pass; validate both flows on hardware.

@@ -43,6 +43,7 @@ typedef struct {
     uint32_t motion_sampled_us;
     unsigned motion_calibration_valid;
     int32_t motion_calibration[13];
+    unsigned receiver_version;
     uint8_t report[128];                         /* the whole input report, as the GamePad has it */
 } wupstream_input_t;
 
@@ -53,6 +54,7 @@ int wupstream_frame(wupstream *w, const void *pixels, int stride, int format);  
 int wupstream_audio(wupstream *w, const int16_t *lr, int frames);                /* 16-bit L,R pairs at 48 kHz */
 int wupstream_mic(wupstream *w, int16_t *samples, int max);       /* the microphone: 16-bit mono, 48 kHz; -> how many
                                                                       (it is switched on by the first call) */
+int wupstream_camera(wupstream *w,uint8_t *frame,int max); /* Annex B; -1 off, -2 request a fresh camera run */
 void wupstream_rumble(wupstream *w, int on);                       /* the motor on or off (it stops by itself if the program does) */
 void wupstream_brightness(wupstream *w, int percent); /* 5..100, current session */
 void wupstream_backlight(wupstream *w, int level, int keep);       /* the screen's brightness, 1..6, or 0: the backlight off,

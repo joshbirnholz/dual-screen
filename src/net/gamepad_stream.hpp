@@ -8,6 +8,7 @@
 #include <vector>
 #include "../../wup/host/module_api.h"
 #include "audio/ui_sounds.hpp"
+#include "core/external_frame_link.hpp"
 
 namespace ds::net {
 // Owns the private encoder module and the paced stream. Publishing copies into
@@ -25,6 +26,9 @@ public:
     void picture(const void* rgba, int width, int height, int stride, bool bgra, bool flip = false);
     void audio(const int16_t* samples, std::size_t frames, uint32_t rate);
     int microphone(int16_t* samples, std::size_t frames, uint32_t rate);
+    void set_camera(bool wanted,uint32_t restart) { camera_wanted_=wanted; camera_restart_=restart; }
+    void recover_camera() { camera_recover_=true; }
+    void take_camera(std::vector<ExternalCameraFrame>& frames);
     void sound(UiSound sound);
     void overlay(const void* rgba,int width,int height);
     static void blend_overlay(uint8_t* rgba,const uint8_t* overlay,std::size_t pixels);
@@ -51,6 +55,9 @@ private:
     std::deque<int16_t> microphone_;
     double microphone_phase_ = 0;
     std::atomic<uint64_t> microphone_until_{0};
+    std::atomic<bool> camera_wanted_{false},camera_recover_{false};
+    std::atomic<uint32_t> camera_restart_{0};
+    std::vector<ExternalCameraFrame> camera_;
     std::atomic<int> brightness_{-1};
     UiSoundPack sound_pack_;
     UiSoundMixer sounds_;

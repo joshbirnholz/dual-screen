@@ -12,9 +12,11 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
         env={**os.environ,'DUALSCREEN_GAMEPAD_MODULE':str(module),'SDL_VIDEODRIVER':'dummy','SDL_AUDIODRIVER':'dummy','WUPSTREAM_DEBUG':'1'})
     receiver = subprocess.Popen([str(root/'wup/build/tests/control-driver')],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     control = None
+    legacy_camera=bool(os.getenv('DSWP_TEST_LEGACY_CAMERA'))
     try:
         begin=time.monotonic(); stream_begin=None; peer=None; feedback_at=0; sequence=0; frames=set(); keys=set(); healthy_keys=set(); audio=0
         menu_frames=0; sent_quit=False; sent_telemetry=False; audio_data=[]; mic_requested=False; mic_phase=0; mic_sequence=0; brightness=70; brightness_commands=0
+        camera_requested=False; camera_started=False; camera_stopped=False; camera_next=0; camera_run=1; camera_frame=0; camera_dropped=False; camera_restarts=0
         while time.monotonic()-begin<6:
             now=time.monotonic(); elapsed=now-stream_begin if stream_begin is not None else 0
             if peer and now-feedback_at>=.005:
@@ -25,13 +27,19 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
                 buttons=0x8000 if .65<elapsed<.9 or 1.6<elapsed<1.85 else 2 if 1.15<elapsed<1.4 else 8 if 1.45<elapsed<1.55 else 0
                 struct.pack_into('>H',report,2,buttons)
                 feedback=bytearray(struct.pack('<BBH4x',ord('I'),((not keys) or 2.2<elapsed<2.25)|(2<<1),int((now%.0166833)*997300))+report)
-                feedback[5]=9; feedback[4]=brightness
+                feedback[5]=9 if legacy_camera else 10; feedback[4]=brightness
                 feedback.extend(struct.pack("<I",int(now*1000000)&0xffffffff))
                 media.sendto(feedback,peer); feedback_at=now; sequence+=1
                 if mic_requested:
                     samples=[int(math.sin((mic_phase+i)*2*math.pi*330/48000)*9000) for i in range(240)]
                     media.sendto(b'M\x01\0\0'+struct.pack('<I',mic_sequence)+struct.pack('<240h',*samples),peer)
                     mic_phase+=240; mic_sequence+=1
+            if peer and camera_requested and now>=camera_next:
+                # A missing dependent frame must request a new independent run.
+                if camera_frame==3 and not camera_dropped:
+                    camera_frame+=1; camera_dropped=True
+                media.sendto(struct.pack('<BBBBI',ord('C'),camera_run,0,1,camera_frame)+b'\x5a'*17,peer)
+                camera_frame+=1; camera_next=now+.02
             if peer and elapsed>.5 and not sent_telemetry:
                 media.sendto(b'T\x01\0\0'+struct.pack('<12I',1,0,17,0,0,1,30,0x3d68a0,0x3fe310,0x3d6900,1440,0x1234),peer)
                 sent_telemetry=True
@@ -41,10 +49,17 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
             try: data,address=media.recvfrom(2048)
             except socket.timeout: continue
             if data[:1]==b'H':
-                assert data[:3]==b'H\x01\x01' and data[3] in (0,1) and data[4:]==b'DSWP',data
-                mic_requested=bool(data[3])
+                assert data[:3]==b'H\x01\x01' and data[3]<=3 and data[4:]==b'DSWP',data
+                mic_requested=bool(data[3]&1)
+                camera_requested=bool(data[3]&2)
+                if legacy_camera: assert not camera_requested,'old receivers must not be asked for a camera'
+                if camera_requested: camera_started=True
+                elif camera_started: camera_stopped=True
                 if stream_begin is None: stream_begin=now
                 peer=address
+            elif data[:1]==b'K':
+                assert data==b'K\0\0\0' and camera_requested,data
+                camera_run+=1; camera_frame=0; camera_restarts+=1
             elif data[:1]==b'L':
                 assert len(data)==4 and data[1]==1 and data[2]==35 and data[3]==0,data
                 # Lose the first command to exercise retry before acknowledging.
@@ -71,6 +86,7 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as media:
         assert len(healthy_keys)==1,'healthy stream was restarted without a receiver request'
         assert len(keys)>=2,'an explicitly requested recovery keyframe was missing'
         assert max(audio_data)>1000,'game audio was silent'
+        if not legacy_camera: assert camera_started and camera_stopped and camera_restarts>0,(camera_started,camera_stopped,camera_restarts)
         print(out.decode().strip())
         print(f'normal session: {len(frames)} video frames, {audio} audio packets, continuous video while host menu open')
     finally:
