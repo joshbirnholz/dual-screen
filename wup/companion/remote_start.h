@@ -466,7 +466,10 @@ static int dswr_poll(uint32_t now,unsigned pressed) {
     return changed;
 }
 static void dswr_draw(void) {
+    int pointer=picker_pointer,held=picker_held,home_hold=home_held;
+    picker_pointer=1; picker_held=home_held=-1;
     dswc_home_paint();
+    picker_pointer=pointer; picker_held=held; home_held=home_hold;
     const px_t fg=RGB(235,240,247),dim=RGB(153,166,189);
     gfx_rrect(0,0,854,480,0,RGB(0,0,0),144);
     gfx_rrect(DSWR_POP_X,DSWR_POP_Y,DSWR_POP_W,DSWR_POP_BOTTOM-DSWR_POP_Y,6,RGB(37,38,40),256);
