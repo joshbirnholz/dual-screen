@@ -47,6 +47,22 @@ static unsigned remote_header_have,remote_size,remote_have,remote_sent,remote_se
 static char remote_json[DSWR_JSON+1],remote_request[2048],remote_note[192];
 static dsj_token remote_tokens[4096];
 static int remote_store_dirty;
+static int remote_popup_focus=1,remote_popup_held=-1;
+enum { DSWR_POP_X=162,DSWR_POP_W=530 };
+static int dswr_popup_height(void) {
+    char words[192],line[192]={0},*context=0; snprintf(words,sizeof words,"%s",remote_note); int rows=1;
+    for(char *word=strtok_r(words," ",&context);word;word=strtok_r(0," ",&context)) {
+        char next[192]; snprintf(next,sizeof next,"%s%s%s",line,line[0]?" ":"",word);
+        if(line[0] && gfx_text_w(&font_picker_row,next)>442) {
+            if(++rows>=5) break;
+            snprintf(line,sizeof line,"%s",word);
+        } else snprintf(line,sizeof line,"%s",next);
+    }
+    return 152+rows*24;
+}
+#define DSWR_POP_Y ((480-dswr_popup_height())/2)
+#define DSWR_POP_BOTTOM (DSWR_POP_Y+dswr_popup_height())
+#define DSWR_POP_BUTTON_Y (DSWR_POP_BOTTOM-52)
 // Flash writes can erase sectors for seconds. Keep them out of the media
 // handshake/main loop; persist new grants once the app leaves the session.
 static void dswr_save(void) {
@@ -353,7 +369,7 @@ static void dswr_home_choose(void) {
     remote_host=home_games[home_focus].host; remote_games[0]=home_games[home_focus].game;
     remote_count=1; remote_focus=remote_first=0;
     if(!remote_hosts[remote_host].token[0]) { dswr_error("Join a game on this computer once with Remote Start enabled."); return; }
-    remote_page=DSWR_START;
+    remote_popup_focus=1; remote_popup_held=-1; remote_page=DSWR_START;
     snprintf(remote_note,sizeof remote_note,"Start %.95s on %.60s?",remote_games[0].title,remote_hosts[remote_host].name);
 }
 static int dswr_home_input(unsigned pressed) {
@@ -407,14 +423,17 @@ static int dswr_poll(uint32_t now,unsigned pressed) {
         return changed;
     }
     {
-        static int popup_touch; static unsigned popup_held;
-        int x=0,y=0,down=wup_touch(&x,&y); unsigned hit=0;
-        if(down && y>=326 && y<376) {
-            if(x>=123 && x<340 && remote_page!=DSWR_WAIT) hit=WUP_A;
-            if(x>=600 && x<731) hit=WUP_B;
-        }
-        if(down) { if(!popup_touch) popup_held=hit; else if(popup_held!=hit) popup_held=0; }
-        else if(popup_touch) { pressed|=popup_held; popup_held=0; }
+        static int popup_touch;
+        int x=0,y=0,down=wup_touch(&x,&y),hit=-1;
+        const int choices=remote_page==DSWR_START || remote_page==DSWR_REPLACE;
+        if(pressed&(WUP_LEFT|WUP_RIGHT)) { remote_popup_focus=(pressed&WUP_RIGHT)?1:0; picker_pointer=0; changed=1; }
+        if(down && y>=DSWR_POP_BUTTON_Y && y<DSWR_POP_BOTTOM && x>=DSWR_POP_X && x<DSWR_POP_X+DSWR_POP_W)
+            hit=choices?(x>=DSWR_POP_X+DSWR_POP_W/2):0;
+        if(down) { picker_pointer=1; if(!popup_touch) remote_popup_held=hit; else if(remote_popup_held!=hit) remote_popup_held=-1; changed=1; }
+        else if(popup_touch) {
+            if(remote_popup_held>=0) pressed|=choices?(remote_popup_held?WUP_A:WUP_B):remote_page==DSWR_ERROR?WUP_A:WUP_B;
+            remote_popup_held=-1; changed=1;
+        } else if((pressed&WUP_A) && choices && !remote_popup_focus) { pressed=(pressed&~WUP_A)|WUP_B; }
         popup_touch=down;
     }
     if(pressed&WUP_B) {
@@ -448,29 +467,39 @@ static int dswr_poll(uint32_t now,unsigned pressed) {
 }
 static void dswr_draw(void) {
     dswc_home_paint();
-    const px_t bg=RGB(13,15,23),fg=RGB(235,240,247),dim=RGB(153,166,189);
+    const px_t fg=RGB(235,240,247),dim=RGB(153,166,189);
     gfx_rrect(0,0,854,480,0,RGB(0,0,0),144);
-    gfx_rrect(91,120,672,260,10,bg,256);
-    gfx_rrect_outline(91,120,672,260,10,1,RGB(51,56,65));
+    gfx_rrect(DSWR_POP_X,DSWR_POP_Y,DSWR_POP_W,DSWR_POP_BOTTOM-DSWR_POP_Y,6,RGB(37,38,40),256);
+    gfx_rrect_outline(DSWR_POP_X,DSWR_POP_Y,DSWR_POP_W,DSWR_POP_BOTTOM-DSWR_POP_Y,6,1,RGB(77,79,82));
     const char *title=remote_page==DSWR_START?"Start Game?":remote_page==DSWR_REPLACE?"Replace the Running Game?":remote_page==DSWR_ERROR?"Cannot Start Game":"Starting Game";
-    gfx_text(&font_picker_title,123,161,title,fg);
+    gfx_text(&font_picker_row,206,DSWR_POP_Y+43,title,fg);
     char words[192]; snprintf(words,sizeof words,"%s",remote_note);
-    char line[192]={0}; unsigned used=0; int y=204;
+    char line[192]={0}; unsigned used=0; int y=DSWR_POP_Y+77;
     for(char *word=strtok(words," ");word;word=strtok(0," ")) {
         unsigned n=(unsigned)strlen(word);
         char candidate[192]; snprintf(candidate,sizeof candidate,"%s%s%s",line,used?" ":"",word);
-        if(used && gfx_text_w(&font_picker_row,candidate)>608) {
-            gfx_text(&font_picker_row,123,y,line,dim); y+=25; used=0; line[0]=0;
+        if(used && gfx_text_w(&font_picker_row,candidate)>442) {
+            dswc_text_fit(&font_picker_row,206,y,line,442,dim); y+=24; used=0; line[0]=0;
+            if(y>DSWR_POP_BUTTON_Y-23) break;
         }
         if(used && used+1<sizeof line) line[used++]=' ';
         unsigned room=(unsigned)sizeof line-used-1; if(n>room) n=room;
         memcpy(line+used,word,n); used+=n; line[used]=0;
     }
-    if(used && y<307) dswc_text_fit(&font_picker_row,123,y,line,608,dim);
-    gfx_fill(123,322,608,1,RGB(51,56,65));
-    if(remote_page==DSWR_START || remote_page==DSWR_REPLACE) dswc_prompt(123,357,"A","Start");
-    else if(remote_page==DSWR_ERROR) dswc_prompt(123,357,"A","OK");
-    dswc_prompt(620,357,"B",remote_page==DSWR_ERROR?"Back":"Cancel");
+    if(used && y<=DSWR_POP_BUTTON_Y-23) dswc_text_fit(&font_picker_row,206,y,line,442,dim);
+    gfx_fill(DSWR_POP_X,DSWR_POP_BUTTON_Y,DSWR_POP_W,1,RGB(77,79,82));
+    int choices=remote_page==DSWR_START || remote_page==DSWR_REPLACE;
+    if(choices) gfx_fill(DSWR_POP_X+DSWR_POP_W/2,DSWR_POP_BUTTON_Y,1,DSWR_POP_BOTTOM-DSWR_POP_BUTTON_Y,RGB(77,79,82));
+    for(int i=0;i<(choices?2:1);++i) {
+        int x=DSWR_POP_X+(choices?i*DSWR_POP_W/2:0),w=choices?DSWR_POP_W/2:DSWR_POP_W;
+        int held=remote_popup_held==i;
+        if(held) gfx_rrect(x,DSWR_POP_BUTTON_Y+1,w,DSWR_POP_BOTTOM-DSWR_POP_BUTTON_Y-1,3,RGB(38,72,102),256);
+        else if(!picker_pointer && (choices?remote_popup_focus==i:1)) gfx_rrect_outline(x-2,DSWR_POP_BUTTON_Y-2,w+4,DSWR_POP_BOTTOM-DSWR_POP_BUTTON_Y+4,4,2,RGB(92,184,255));
+        const char *label=choices?(i?"Start":"Cancel"):remote_page==DSWR_ERROR?"OK":"Cancel";
+        gfx_text(&font_picker_row,x+(w-gfx_text_w(&font_picker_row,label))/2,DSWR_POP_BUTTON_Y+32,label,held?RGB(92,184,255):fg);
+    }
+    // Button artwork belongs in the same bottom-right guide as every page.
+    dswc_guide(remote_page==DSWR_WAIT?0:"OK");
     gfx_present_all();
 }
 static int dswr_matches(const dswc_beacon *beacon,uint32_t address) {
