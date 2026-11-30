@@ -3076,9 +3076,14 @@ BatteryReading HostSession::gamepad_battery() const {
 void HostSession::publish_gamepad_menu(const void* rgba, int width, int height, bool bottom_up) {
     if (!streams_gamepad_menu()) return;
     gamepad_menu_width_ = width; gamepad_menu_height_ = height;
+    if(!rgba || width<=0 || width>854 || height<=0 || height>480) return;
     if(bottom_up) {
-        const auto flipped=GamePadStream::scale(rgba,width,height,width*4,false,true,854,480);
-        gamepad_->overlay(flipped.data(),854,480);
+        // UI coverage must survive a row flip; the game-image scaler makes
+        // pixels opaque because game sources use XRGB's unused alpha byte.
+        std::vector<uint8_t> flipped(static_cast<std::size_t>(width)*height*4);
+        const auto* bytes=static_cast<const uint8_t*>(rgba);
+        for(int y=0;y<height;++y) std::memcpy(flipped.data()+y*width*4,bytes+(height-1-y)*width*4,width*4);
+        gamepad_->overlay(flipped.data(),width,height);
     } else gamepad_->overlay(rgba,width,height);
 }
 uint32_t HostSession::gamepad_pressing() const {
