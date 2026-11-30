@@ -31,7 +31,8 @@ int main(void) {
     assert(dswn_write_resumable(before,after,tag_data)); tag_present=1; drive(200);
     assert(nfc_write_state==DSWN_WRITE_VERIFIED && write_calls==4 && !memcmp(tag_data,after,sizeof after));
     fixture(); dswn_write_command(++next_id,before,after);
-    while(!write_calls) dswn_step(1000); dswn_write_cancel(next_id); drive(10);
+    while(!write_calls) dswn_step(1000);
+    dswn_write_cancel(next_id); drive(10);
     assert(nfc_write_state==DSWN_WRITE_CANCELLED && write_calls==1);
     dswn_write_command(++next_id,before,after); drive(200); assert(nfc_write_state==DSWN_WRITE_VERIFIED && write_calls==4);
     fixture(); tag_data[200]=99; int authentications=auth_calls;
