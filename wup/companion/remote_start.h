@@ -254,7 +254,7 @@ static void dswr_reply(uint32_t now,int op) {
         dswr_home_merge();
         home_rpc=0; return;
     } else if(op==DSWR_LAUNCH) {
-        remote_launch_wait=1; remote_deadline=now+45000; remote_page=DSWR_WAIT;
+        remote_launch_wait=1; remote_deadline=now+120000; remote_page=DSWR_WAIT;
         snprintf(remote_note,sizeof remote_note,"Waiting for %s...",remote_games[remote_focus].title);
     } else {
         dswr_icon_reply(&r);
@@ -475,6 +475,6 @@ static void dswr_draw(void) {
 }
 static int dswr_matches(const dswc_beacon *beacon,uint32_t address) {
     return remote_launch_wait && remote_page==DSWR_WAIT && address==remote_hosts[remote_host].address &&
-        beacon->version==DSWC_PROTOCOL && beacon->available && !strcmp(beacon->game,remote_games[remote_focus].title);
+        beacon->version==DSWC_PROTOCOL && beacon->available;
 }
 static void dswr_close(void) { dswr_cancel(); if(remote_query>=0) close(remote_query); remote_query=-1; dswr_save(); }

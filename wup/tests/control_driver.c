@@ -67,16 +67,14 @@ static int remote_test(const char *id,const char *token) {
         if(remote_page==DSWR_START) press=WUP_A;
         if(dswc_poll(ms(),press,0)<0) break;
         if(remote_page==DSWR_ERROR) { fprintf(stderr,"Remote Start: %s\n",remote_note); break; }
-        if(remote_launch_wait) {
-            dswc_beacon b={0}; b.version=DSWC_PROTOCOL; b.available=1; snprintf(b.game,sizeof b.game,"Test \"Game\"");
-            started=dswr_matches(&b,inet_addr("127.0.0.1")); break;
-        }
+        if(welcomed) { started=1; break; }
         struct timespec nap={0,1000000}; nanosleep(&nap,0);
     }
+    if(!started) fprintf(stderr,"handoff: page=%d wait=%d control=%d welcomed=%d notice=%s host=%08x seen=%u live=%u\n",remote_page,remote_launch_wait,control,welcomed,session_notice,remote_hosts[remote_host].address,hosts[0].seen,hosts[0].beacon.available);
     dswc_close(); memset(remote_hosts,0,sizeof remote_hosts); dswr_init();
     assert(home_count==DSWR_HOME_MAX && home_icons[0].ready && !strcmp(remote_hosts[home_games[0].host].token,token));
     dswc_close(); remove(DSWC_REMOTE_STORE);
-    printf("native home Quick Start: library=%d icon=%d launched=%d\n",library,icon,started);
+    printf("native home Quick Start: library=%d icon=%d joined-after-launch=%d\n",library,icon,started);
     return library&&icon&&started?0:1;
 }
 static int startup_test(void) {

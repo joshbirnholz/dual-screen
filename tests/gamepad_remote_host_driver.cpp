@@ -1,4 +1,5 @@
 #include "net/launch_service.hpp"
+#include "net/host_session.hpp"
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -31,7 +32,20 @@ int main() {
     std::cout<<"PAIRED "<<record.host_id()<<' '<<token<<std::endl;
     const auto begin=std::chrono::steady_clock::now();
     while(!launched && std::chrono::steady_clock::now()-begin<std::chrono::seconds(8)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    if(launched) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    bool joined=false;
+    if(launched) {
+        HostSession host; HostSession::Config session;
+        session.device_name="Remote Test PC"; session.game_title="Different Live Emulator Title";
+        if(!host.start(session,&error)) { std::cerr<<error<<'\n'; return 2; }
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(!joined && std::chrono::steady_clock::now()<deadline) {
+            host.poll(monotonic_millis()); joined=host.has_companion();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        const auto flush=std::chrono::steady_clock::now()+std::chrono::milliseconds(300);
+        while(std::chrono::steady_clock::now()<flush) { host.poll(monotonic_millis()); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+        host.stop();
+    }
     service.stop(); std::filesystem::remove_all(dir);
-    return launched?0:1;
+    return launched&&joined?0:1;
 }
