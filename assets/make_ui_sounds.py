@@ -37,7 +37,8 @@ import sys
 import wave
 
 RATE = 48000
-SOUNDS = ["move_cursor", "confirm", "cancel", "error", "open_quick_menu", "save_state", "toggle_on", "toggle_off", "bump"]
+SOUNDS = ["move_cursor", "confirm", "cancel", "error", "open_quick_menu", "save_state", "toggle_on", "toggle_off", "bump",
+          "key_cursor", "key_type", "key_delete"]
 STYLES = ["click"]
 THRESHOLD = 10 ** (-50 / 20)
 THRESHOLD_QUIET = 10 ** (-60 / 20)

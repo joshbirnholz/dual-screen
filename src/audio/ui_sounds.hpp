@@ -19,8 +19,12 @@ namespace ds {
 // switch turned on or off, and the cursor bumping against the end of where it
 // can go. Made by assets/synth_ui_sounds.py, made ready by
 // assets/make_ui_sounds.py and carried inside the binary.
-enum class UiSound { MoveCursor, Confirm, Cancel, Error, OpenQuickMenu, SaveState, ToggleOn, ToggleOff, Bump };
-inline constexpr int kUiSoundCount = 9;
+// The GamePad keyboard has three of its own, softer and quicker than a menu's
+// for a press made many times a second: the cursor going from key to key, a
+// character typed, and one deleted.
+enum class UiSound { MoveCursor, Confirm, Cancel, Error, OpenQuickMenu, SaveState, ToggleOn, ToggleOff, Bump,
+                     KeyCursor, KeyType, KeyDelete };
+inline constexpr int kUiSoundCount = 12;
 const char* ui_sound_name(UiSound sound);
 // As net::MenuSound numbers them on the wire: one more than here.
 inline uint8_t ui_sound_to_wire(UiSound sound) { return static_cast<uint8_t>(static_cast<int>(sound) + 1); }

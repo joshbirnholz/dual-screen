@@ -266,10 +266,10 @@ void TouchKeyboard::press_shift() {
 #ifdef DS_HOSTED_KEYBOARD
     impl_->apply_mode();
 #endif
-    earn(UiSound::Confirm);
+    earn(UiSound::KeyType);
 }
 void TouchKeyboard::inserted() {
-    earn(UiSound::Confirm);
+    earn(UiSound::KeyType);
     if(impl_->shift!=TouchKeyboardShift::Once) return;
     impl_->shift=TouchKeyboardShift::Off;
 #ifdef DS_HOSTED_KEYBOARD
@@ -289,14 +289,14 @@ void TouchKeyboard::erase() {
 #ifdef DS_HOSTED_KEYBOARD
     if(!available(1000)) return;
     lv_textarea_delete_char(impl_->field);
-    earn(UiSound::Confirm);
+    earn(UiSound::KeyDelete);
 #endif
 }
 void TouchKeyboard::move_caret(bool right) {
 #ifdef DS_HOSTED_KEYBOARD
     const auto before=cursor();
     if(right) lv_textarea_cursor_right(impl_->field); else lv_textarea_cursor_left(impl_->field);
-    if(cursor()!=before) earn(UiSound::MoveCursor);
+    if(cursor()!=before) earn(UiSound::KeyCursor);
 #else
     (void)right;
 #endif
@@ -324,7 +324,7 @@ TouchKeyboardResult TouchKeyboard::activate(int entry) {
         const auto to=entry==kAccentsKey?TouchKeyboardPage::Accents:TouchKeyboardPage::Symbols;
         impl_->page=impl_->page==to?TouchKeyboardPage::Letters:to;
         impl_->apply_mode();
-        earn(UiSound::Confirm);
+        earn(UiSound::KeyType);
     } else if(entry>=2 && entry-2<kKeys) insert(lv_buttonmatrix_get_button_text(impl_->keyboard,static_cast<unsigned>(entry-2)));
 #endif
     return {impl_->done,impl_->cancelled};
@@ -366,7 +366,7 @@ TouchKeyboardResult TouchKeyboard::update(const std::vector<UiAction>& actions,c
         const auto now=std::chrono::steady_clock::now();
         if(next!=impl_->focus) {
             impl_->focus=next; impl_->blocked.reset();
-            earn(UiSound::MoveCursor);
+            earn(UiSound::KeyCursor);
         } else {
             // Against the edge, as a menu's ring bumps -- once for a held
             // direction, which repeats every 75 ms.

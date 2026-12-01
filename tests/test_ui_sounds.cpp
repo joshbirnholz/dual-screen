@@ -38,7 +38,7 @@ std::vector<uint8_t> make_pack(const std::vector<std::string>& names, uint32_t f
 
 const std::vector<std::string> kAll = {"move_cursor",     "confirm",    "cancel",    "error",
                                        "open_quick_menu", "save_state", "toggle_on", "toggle_off",
-                                       "bump"};
+                                       "bump",            "key_cursor", "key_type",  "key_delete"};
 
 void test_the_carried_pack_has_every_sound_at_48k() {
     UiSoundPack pack;
@@ -80,7 +80,7 @@ void test_a_pack_cut_short_or_missing_a_sound_is_refused() {
     std::vector<std::string> all_but_one(kAll.begin(), kAll.end() - 1);
     std::vector<uint8_t> missing = make_pack(all_but_one, 10, 100);
     CHECK(!decode_ui_sound_pack(missing.data(), missing.size(), pack, &error));
-    CHECK_MSG(error.find("bump") != std::string::npos, error);
+    CHECK_MSG(error.find("key_delete") != std::string::npos, error);
 
     std::vector<uint8_t> other = whole;
     other[4] = 3;
@@ -437,13 +437,16 @@ void test_a_sound_crosses_the_wire_as_itself() {
         {UiSound::ToggleOn, net::MenuSound::ToggleOn},
         {UiSound::ToggleOff, net::MenuSound::ToggleOff},
         {UiSound::Bump, net::MenuSound::Bump},
+        {UiSound::KeyCursor, net::MenuSound::KeyCursor},
+        {UiSound::KeyType, net::MenuSound::KeyType},
+        {UiSound::KeyDelete, net::MenuSound::KeyDelete},
     };
     for (const auto& [sound, wire] : pairs) {
         CHECK(ui_sound_to_wire(sound) == static_cast<uint8_t>(wire));
         CHECK(ui_sound_from_wire(static_cast<uint8_t>(wire)) == sound);
     }
-    CHECK(!ui_sound_from_wire(0) && !ui_sound_from_wire(10));
-    const uint8_t unknown = 10;
+    CHECK(!ui_sound_from_wire(0) && !ui_sound_from_wire(13));
+    const uint8_t unknown = 13;
     net::MenuSoundMessage back;
     CHECK(!net::decode_menu_sound(&unknown, 1, back));
 }

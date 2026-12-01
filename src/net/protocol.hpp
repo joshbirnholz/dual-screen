@@ -808,6 +808,10 @@ enum class MenuSound : uint8_t {
     ToggleOn = 7,
     ToggleOff = 8,
     Bump = 9,
+    // The GamePad keyboard's: see UiSound.
+    KeyCursor = 10,
+    KeyType = 11,
+    KeyDelete = 12,
 };
 
 // The stylus cursor, as the host has it -- see StylusCursor. `u` and `v` are

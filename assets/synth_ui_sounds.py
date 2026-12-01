@@ -2,7 +2,8 @@
 """Synthesises the menus' sounds: assets/ui_sounds/click/*.wav.
 
 The sounds the shell plays -- move_cursor, confirm, cancel, error,
-open_quick_menu, save_state, toggle_on, toggle_off, bump -- made here from sine waves and noise, so they are this
+open_quick_menu, save_state, toggle_on, toggle_off, bump, and the GamePad
+keyboard's key_cursor, key_type and key_delete -- made here from sine waves and noise, so they are this
 project's own and carry nobody else's licence. They aim at the feel of a
 console's system menus -- dry plastic ticks and pops, short, quiet, tactile,
 pitched a little up for yes and down for no -- without copying any.
@@ -183,6 +184,23 @@ def click_style():
     bump = soften(tone(420, 300, 0.05, 0.011, glide=0.012, partials=((1, 1), (2.7, 0.22))), 1800)
     mix_into(bump, soften(noise(0.008, 0.0012, 250, 2500, 9), 2500), 0, 0.35)
     s["bump"] = (bump, -15)
+
+    # The GamePad keyboard's, after a console's on-screen keyboard: made to
+    # be heard many times a second without tiring. The cursor going from
+    # key to key is a tiny dry tick, lighter and higher than a menu's move.
+    key_cursor = mix_into(noise(0.006, 0.0007, 2500, 10000, 10), tone(3100, 3100, 0.012, 0.0018), 0, 0.45)
+    s["key_cursor"] = (key_cursor, -18)
+
+    # A key typed: a soft, round "pop", a bubble's quick rise in pitch with
+    # a breath of tick in front -- the feel of a soft plastic key landing.
+    key_type = soften(tone(620, 1180, 0.05, 0.011, glide=0.007, partials=((1, 1), (2, 0.08))), 5000)
+    mix_into(key_type, noise(0.005, 0.0008, 2000, 9000, 11), 0, 0.3)
+    s["key_type"] = (key_type, -11)
+
+    # One deleted: the same pop falling instead, a little lower and drier.
+    key_delete = soften(tone(1000, 520, 0.05, 0.010, glide=0.008, partials=((1, 1), (2, 0.08))), 4500)
+    mix_into(key_delete, noise(0.005, 0.0008, 1500, 7000, 12), 0, 0.3)
+    s["key_delete"] = (key_delete, -12)
     return s
 
 

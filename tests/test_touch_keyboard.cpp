@@ -120,14 +120,17 @@ void test_sounds() {
     (void)take_hosted_keyboard_sound();
     TouchKeyboard k("",10); set_menu_cursor_shown(true);
     auto heard=[] { auto s=take_hosted_keyboard_sound(); return s?static_cast<int>(s->sound):-1; };
-    k.update({UiAction::Right},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::MoveCursor));
+    k.update({UiAction::Right},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::KeyCursor));
     k.update({UiAction::Up},{},"",0,854,480);
     auto bump=take_hosted_keyboard_sound(); CHECK(bump && bump->sound==UiSound::Bump && bump->direction==UiAction::Up);
     k.update({UiAction::Up},{},"",0,854,480); CHECK(heard()==-1); // Held: once.
-    k.update({UiAction::Confirm},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::Confirm));
-    k.update({UiAction::Cancel},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::Confirm)); // Backspace.
+    k.update({UiAction::Confirm},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::KeyType));
+    k.update({UiAction::Cancel},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::KeyDelete)); // Backspace.
     k.update({UiAction::Cancel},{},"",0,854,480); CHECK(heard()==-1); // Nothing left to delete.
     k.update({UiAction::PageUp},{},"",0,854,480); CHECK(heard()==-1); // Already at the start.
+    k.update({UiAction::MenuMinus},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::KeyType)); // Shift.
+    k.update({UiAction::MenuReset},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::KeyType)); // Y: a space.
+    k.update({UiAction::PageUp},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::KeyCursor)); // L.
     CHECK(k.update({UiAction::MenuQuit},{},"",0,854,480).cancelled); CHECK(heard()==static_cast<int>(UiSound::Cancel));
     CHECK(k.update({UiAction::MenuSettings},{},"",0,854,480).done); CHECK(heard()==static_cast<int>(UiSound::Confirm));
     set_hosted_keyboard_enabled(false);

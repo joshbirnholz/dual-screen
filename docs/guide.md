@@ -1345,8 +1345,10 @@ DS favorite color only for Caps Lock. **ÀÁ** opens the accented letters
 A key that can't do anything right now is dimmed and skipped: Backspace with
 the cursor at the very start, Shift on the symbols page, and Return, since
 every field is a single line (**OK** finishes it, even with nothing typed).
-Keys make the menus' usual sounds, on the PC and on the GamePad, and none
-when **Sound Effects** is off in Settings.
+The keyboard has its own soft sounds for moving between keys, typing and
+deleting, alongside the menus' usual ones for OK, Cancel and the cursor
+bumping an edge. They play on the PC and on the GamePad, and not at all when
+**Sound Effects** is off in Settings.
 
 ![The GamePad keyboard](images/gamepad-keyboard-preview.png)
 
