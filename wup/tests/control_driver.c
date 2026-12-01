@@ -108,14 +108,14 @@ static int startup_test(void) {
     int pair[2]; assert(socketpair(AF_UNIX,SOCK_STREAM,0,pair)==0);
     control=pair[0]; welcomed=1; connect_at=100;
     dswc_control(10101,0);
-    assert(control==-1 && !welcomed && strstr(session_notice,"did not start video"));
+    assert(control==-1 && !welcomed && strstr(session_notice,"did not start the game"));
     close(pair[1]);
     assert(socketpair(AF_UNIX,SOCK_STREAM,0,pair)==0);
     control=pair[0]; connecting=1; remote_launch_wait=1; remote_page=DSWR_WAIT;
     assert(dswc_poll(101,WUP_B,0)==1 && control==-1 && !connecting);
     assert(!remote_launch_wait && remote_page==DSWR_OFF);
     close(pair[1]);
-    home_count=2; home_focused=0; home_focus=0; home_first=0;
+    home_count=2; home_tiles=2; home_focused=0; home_focus=0; home_first=0;
     memset(hosts,0,sizeof hosts); selected=0;
     assert(dswc_picker_row(100,330)==-1);
     assert(dswr_home_input(WUP_DOWN) && home_focused);
@@ -132,6 +132,18 @@ static int startup_test(void) {
     remote_host=0; remote_count=1; strcpy(remote_games[0].id,"b"); remote_games[0].played=4;
     dswr_home_merge(); assert(home_count==2 && !strcmp(home_games[1].game.id,"c"));
     home_icons[0].game=0; home_icons[0].ready=1; dswr_home_merge(); assert(home_icons[0].ready);
+    // One tile per game, as the main app's launcher: the same title on two
+    // computers is one tile, asked about which; one never played is not shown.
+    {
+        int count=home_count; dswr_home_entry saved[DSWR_HOME_MAX]; memcpy(saved,home_games,sizeof saved);
+        memset(home_games,0,sizeof home_games); home_count=4;
+        const char *titles[4]={"Mario Kart 8"," mario kart 8 ","Zelda","Unplayed"}; int hosts_of[4]={0,1,1,0},played[4]={9,7,5,0};
+        for(int i=0;i<4;++i) { strcpy(home_games[i].game.title,titles[i]); strcpy(home_games[i].game.system,"wiiu");
+            home_games[i].host=hosts_of[i]; home_games[i].game.played=played[i]; }
+        dswr_home_group(); assert(home_tiles==2 && home_tile_entry[0]==0 && home_tile_entry[1]==2);
+        int places[DSWR_HOSTS]; assert(dswr_home_places(0,places)==2 && places[1]==1 && dswr_home_places(1,places)==1);
+        memcpy(home_games,saved,sizeof saved); home_count=count; dswr_home_group();
+    }
     strcpy(session_notice,"unchanged"); home_rpc=1; remote_host=0;
     dswr_error("The computer took too long to answer.");
     assert(home_count==1 && home_games[0].host==1 && !strcmp(session_notice,"unchanged") && remote_page==DSWR_OFF && home_changed);

@@ -99,9 +99,10 @@ int main(int argc,char **argv) {
     for(int i=0;i<3;++i) {
         snprintf(home_games[i].game.title,sizeof home_games[i].game.title,"%s",hosts[i].beacon.game);
         snprintf(home_games[i].game.system,sizeof home_games[i].game.system,"Wii U");
-        home_games[i].host=0; home_icons[i].game=i; home_icons[i].ready=1;
+        home_games[i].host=0; home_icons[i].game=i; home_icons[i].ready=1; home_games[i].game.played=10-i;
         memcpy(home_icons[i].pixels,host_icons[i].pixels,sizeof home_icons[i].pixels);
     }
+    dswr_home_group();
     if(argc>2 && !strcmp(argv[2],"remote")) {
         remote_page=DSWR_START;
         snprintf(remote_note,sizeof remote_note,"Start %s on SteamOS PC?",home_games[0].game.title);

@@ -39,18 +39,23 @@ static void dswc_prompt(int x,int baseline,const char *symbol,const char *label)
     gfx_text(&font_guide_symbols,x,baseline,symbol,fg);
     gfx_text(&font_picker_row,x+32,baseline-1,label,fg);
 }
+// Right-aligned along the bottom in the main app's order: B, then A at the
+// right-hand end. Returns where Back starts, so the status line can stop short.
+static int dswc_guide_ok_x(const char *action) { return action?803-dswc_prompt_width(action):803; }
+static int dswc_guide_back_x(const char *action) {
+    return dswc_guide_ok_x(action)-(action?24:0)-dswc_prompt_width("Back");
+}
 static void dswc_guide(const char *action) {
-    int back=803-dswc_prompt_width("Back");
-    if(action) dswc_prompt(back-24-dswc_prompt_width(action),466,"A",action);
-    dswc_prompt(back,466,"B","Back");
+    if(action) dswc_prompt(dswc_guide_ok_x(action),466,"A",action);
+    dswc_prompt(dswc_guide_back_x(action),466,"B","Back");
 }
 static unsigned dswc_touch_guide(const char *action) {
     static int was_touch; static unsigned held;
     int x=0,y=0,down=wup_touch(&x,&y); unsigned button=0,result=0;
-    int back=803-dswc_prompt_width("Back");
+    int back=dswc_guide_back_x(action),ok=dswc_guide_ok_x(action);
     if(down && y>=440 && y<478) {
-        if(x>=back && x<803) button=WUP_B;
-        else if(action && x>=back-24-dswc_prompt_width(action) && x<back-24) button=WUP_A;
+        if(x>=back && x<back+dswc_prompt_width("Back")) button=WUP_B;
+        else if(action && x>=ok && x<803) button=WUP_A;
     }
     if(down) { if(!was_touch) held=button; else if(held!=button) held=0; }
     else if(was_touch) { result=held; held=0; }
@@ -58,7 +63,7 @@ static unsigned dswc_touch_guide(const char *action) {
 }
 static void dswc_home_paint(void);
 #include "remote_start.h"
-static int dswc_home_rows(void) { return home_count?HOME_HOST_ROWS:PICKER_VISIBLE; }
+static int dswc_home_rows(void) { return home_tiles?HOME_HOST_ROWS:PICKER_VISIBLE; }
 static void dswc_home_paint(void) {
     const px_t bg=RGB(13,15,23),fg=RGB(235,240,247),dim=RGB(153,166,189),rule=RGB(51,56,65);
     gfx_fill(0,0,854,480,bg);
@@ -95,7 +100,8 @@ static void dswc_home_paint(void) {
         gfx_text(&font_picker_row,PICKER_X,114,"device, and that both are on the same network.",dim);
     }
     dswr_home_draw();
-    dswc_text_fit(&font_picker_detail,PICKER_X,430,session_notice,PICKER_W,dim);
+    // On the guide's line at the left, as the main app's page status is.
+    dswc_text_fit(&font_picker_row,PICKER_X,465,session_notice,dswc_guide_back_x("OK")-24-PICKER_X,dim);
     dswc_guide("OK");
 }
 static void dswc_draw(void) {

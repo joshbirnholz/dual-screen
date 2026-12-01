@@ -9,7 +9,7 @@
 #define DSWR_GAMES 32
 #define DSWR_ID 512
 #define DSWR_JSON 131072
-enum { DSWR_OFF,DSWR_WAIT,DSWR_ERROR,DSWR_REPLACE,DSWR_START };
+enum { DSWR_OFF,DSWR_WAIT,DSWR_ERROR,DSWR_REPLACE,DSWR_START,DSWR_WHICH };
 enum { DSWR_LIST=1,DSWR_LAUNCH,DSWR_ICON };
 typedef struct {
     char id[96],name[64],token[96];
@@ -22,20 +22,28 @@ static dswr_host remote_hosts[DSWR_HOSTS];
 static dswr_game remote_games[DSWR_GAMES];
 #define DSWR_HOME_MAX 16
 #define DSWR_HOME_VISIBLE 6
-#define DSWR_HOME_X 79
-#define DSWR_HOME_Y 322
+// Along the left of the page under the hosts, centred in the room between
+// them and the rule above the guide -- as the main app's launcher lays it out.
+#define DSWR_HOME_X PICKER_X
+#define DSWR_HOME_Y 307
 #define DSWR_HOME_TILE 96
 #define DSWR_HOME_STEP 120
 typedef struct { dswr_game game; int host; } dswr_home_entry;
 static dswr_home_entry home_games[DSWR_HOME_MAX];
 static struct { int game,ready; uint16_t pixels[64*64]; } home_icons[DSWR_HOME_VISIBLE];
 static int home_count,home_focus,home_first,home_focused,home_held=-1;
+// The tiles: one per game, from where it was played last, as many as fit.
+// home_tile_entry[] is that entry's index in home_games.
+static int home_tiles,home_tile_entry[DSWR_HOME_VISIBLE];
+// The computers a chosen tile's game could start on, its own first.
+static int home_which[DSWR_HOSTS],home_which_count;
 static int home_changed;
 static int home_rpc,home_rpc_index,home_launch,home_pending_launch;
 static uint32_t home_list_at[DSWR_HOSTS],home_icon_at[DSWR_HOME_MAX];
 static void dswr_home_poll(uint32_t now);
 static void dswr_home_merge(void);
 static void dswr_home_hide(void);
+static void dswr_home_group(void);
 static struct { int game,ready; uint16_t pixels[64*64]; } remote_icons[1];
 static int remote_page,remote_focus,remote_first,remote_host,remote_count,remote_launch_wait;
 static int remote_query=-1,remote_fd=-1,remote_connecting,remote_op;
@@ -48,7 +56,15 @@ static char remote_json[DSWR_JSON+1],remote_request[2048],remote_note[192];
 static dsj_token remote_tokens[4096];
 static int remote_store_dirty;
 static int remote_popup_focus=1,remote_popup_held=-1;
-enum { DSWR_POP_X=162,DSWR_POP_W=530 };
+enum { DSWR_POP_X=162,DSWR_POP_W=530,DSWR_POP_BUTTON_H=52 };
+// Asking which computer: one button per computer, one above the other, and
+// Cancel under them. Otherwise side by side, or OK alone.
+static int dswr_popup_buttons(void) {
+    return remote_page==DSWR_WHICH?home_which_count+1:remote_page==DSWR_START || remote_page==DSWR_REPLACE?2:1;
+}
+static int dswr_popup_buttons_height(void) {
+    return remote_page==DSWR_WHICH?DSWR_POP_BUTTON_H*dswr_popup_buttons():DSWR_POP_BUTTON_H;
+}
 static int dswr_popup_height(void) {
     char words[192],line[192]={0},*context=0; snprintf(words,sizeof words,"%s",remote_note); int rows=1;
     for(char *word=strtok_r(words," ",&context);word;word=strtok_r(0," ",&context)) {
@@ -58,11 +74,11 @@ static int dswr_popup_height(void) {
             snprintf(line,sizeof line,"%s",word);
         } else snprintf(line,sizeof line,"%s",next);
     }
-    return 118+rows*24;
+    return 66+rows*24+dswr_popup_buttons_height();
 }
 #define DSWR_POP_Y ((480-dswr_popup_height())/2)
 #define DSWR_POP_BOTTOM (DSWR_POP_Y+dswr_popup_height())
-#define DSWR_POP_BUTTON_Y (DSWR_POP_BOTTOM-52)
+#define DSWR_POP_BUTTON_Y (DSWR_POP_BOTTOM-dswr_popup_buttons_height())
 // Flash writes can erase sectors for seconds. Keep them out of the media
 // handshake/main loop; persist new grants once the app leaves the session.
 static void dswr_save(void) {
@@ -138,6 +154,7 @@ static void dswr_init(void) {
             }
         }
         if(!home_count) for(int i=0;i<DSWR_HOME_VISIBLE;++i) home_icons[i].ready=0;
+        dswr_home_group();
         fclose(f);
     }
     remote_query=socket(AF_INET,SOCK_DGRAM,0);
@@ -332,9 +349,55 @@ static int dswr_network(uint32_t now) {
     }
     return 0;
 }
+// The same game on two computers: the same system and title, ignoring case
+// and spaces around it -- as the main app's same_launchable_game().
+static int dswr_title_key(const char *title,char *key,unsigned size) {
+    while(*title==' ' || *title=='\t') ++title;
+    unsigned n=(unsigned)strlen(title); while(n && (title[n-1]==' ' || title[n-1]=='\t')) --n;
+    if(n>=size) n=size-1;
+    for(unsigned i=0;i<n;++i) key[i]=(char)(title[i]>='A' && title[i]<='Z'?title[i]-'A'+'a':title[i]);
+    key[n]=0; return n!=0;
+}
+static int dswr_same_game(const dswr_game *a,const dswr_game *b) {
+    char ka[128],kb[128];
+    return dswr_title_key(a->title,ka,sizeof ka) && dswr_title_key(b->title,kb,sizeof kb) &&
+        !strcmp(a->system,b->system) && !strcmp(ka,kb);
+}
+// One tile per game played somewhere, newest first; a game never played is
+// not shown, as on the main app's launcher.
+static void dswr_home_group(void) {
+    home_tiles=0;
+    for(int i=0;i<home_count && home_tiles<DSWR_HOME_VISIBLE;++i) {
+        if(home_games[i].game.played<=0) continue;
+        int shown=0;
+        for(int t=0;t<home_tiles && !shown;++t) shown=dswr_same_game(&home_games[home_tile_entry[t]].game,&home_games[i].game);
+        if(!shown) home_tile_entry[home_tiles++]=i;
+    }
+    if(home_focus>=home_tiles) home_focus=home_tiles?home_tiles-1:0;
+    if(!home_tiles) home_focused=0;
+}
+// Every computer the tile's game could start on, once each: the tile's own
+// first, then the others newest first.
+static int dswr_home_places(int tile,int *out) {
+    int first=home_tile_entry[tile],n=0; out[n++]=first;
+    for(int j=0;j<home_count && n<DSWR_HOSTS;++j) {
+        if(j==first || home_games[j].host==home_games[first].host || !dswr_same_game(&home_games[j].game,&home_games[first].game)) continue;
+        int counted=0; for(int k=0;k<n;++k) counted|=home_games[out[k]].host==home_games[j].host;
+        if(!counted) out[n++]=j;
+    }
+    return n;
+}
+static const char *dswr_system_label(const char *system) {
+    return !strcmp(system,"ds")?"DS":!strcmp(system,"3ds")?"3DS":!strcmp(system,"wiiu")?"Wii U":system;
+}
+// Not heard from lately: choosing it wakes it first.
+static uint32_t remote_now;
+static int dswr_asleep(int host) {
+    return !remote_hosts[host].seen || remote_now-remote_hosts[host].seen>4000;
+}
 static void dswr_home_merge(void) {
-    char focused_id[DSWR_ID]={0}; int focused_host=-1;
-    if(home_count && home_focus<home_count) { snprintf(focused_id,sizeof focused_id,"%s",home_games[home_focus].game.id); focused_host=home_games[home_focus].host; }
+    dswr_game focused; int had_focus=home_tiles>0 && home_focus<home_tiles;
+    if(had_focus) focused=home_games[home_tile_entry[home_focus]].game;
     dswr_home_entry next[DSWR_HOME_MAX]; memset(next,0,sizeof next); int count=0;
     for(int i=0;i<home_count;++i) if(home_games[i].host!=remote_host) next[count++]=home_games[i];
     for(int i=0;i<remote_count;++i) {
@@ -347,9 +410,9 @@ static void dswr_home_merge(void) {
     }
     if(count==home_count && !memcmp(next,home_games,sizeof next)) return;
     memcpy(home_games,next,sizeof next); home_count=count;
-    for(int i=0;i<count;++i) if(next[i].host==focused_host && !strcmp(next[i].game.id,focused_id)) { home_focus=i; break; }
-    if(home_focus>=count) home_focus=count?count-1:0;
-    if(!count) { home_focused=0; home_first=0; }
+    dswr_home_group();
+    if(had_focus) for(int t=0;t<home_tiles;++t) if(dswr_same_game(&home_games[home_tile_entry[t]].game,&focused)) { home_focus=t; break; }
+    home_first=0;
     for(int i=0;i<DSWR_HOME_VISIBLE;++i) { home_icons[i].game=-1; home_icons[i].ready=0; }
     memset(home_icon_at,0,sizeof home_icon_at);
     remote_store_dirty=1;
@@ -365,8 +428,8 @@ static void dswr_home_poll(uint32_t now) {
         (!home_list_at[i] || now-home_list_at[i]>=15000)) {
         remote_host=i; home_list_at[i]=now?now:1; home_rpc=1; dswr_begin(DSWR_LIST,now,0); return;
     }
-    for(int j=0;j<DSWR_HOME_VISIBLE && home_first+j<home_count;++j) {
-        int i=home_first+j,slot=i%DSWR_HOME_VISIBLE,host=home_games[i].host;
+    for(int slot=0;slot<home_tiles;++slot) {
+        int i=home_tile_entry[slot],host=home_games[i].host;
         if(home_icons[slot].game!=i) { home_icons[slot].game=i; home_icons[slot].ready=0; home_icon_at[i]=0; }
         if(home_icons[slot].ready || !remote_hosts[host].token[0] || !remote_hosts[host].address) continue;
         if(home_icon_at[i] && now-home_icon_at[i]<15000) continue;
@@ -376,21 +439,33 @@ static void dswr_home_poll(uint32_t now) {
         dswr_begin(DSWR_ICON,now,0); return;
     }
 }
-static void dswr_home_choose(void) {
-    if(home_focus<0 || home_focus>=home_count) return;
-    dswr_cancel(); home_rpc=0; home_launch=1;
-    remote_host=home_games[home_focus].host; remote_games[0]=home_games[home_focus].game;
+// The tile's game, on the computer at home_games[entry], is the one to start.
+static void dswr_home_target(int entry) {
+    remote_host=home_games[entry].host; remote_games[0]=home_games[entry].game;
     remote_count=1; remote_focus=remote_first=0;
+}
+static void dswr_home_choose(void) {
+    if(home_focus<0 || home_focus>=home_tiles) return;
+    dswr_cancel(); home_rpc=0; home_launch=1;
+    home_which_count=dswr_home_places(home_focus,home_which);
+    dswr_home_target(home_which[0]);
+    remote_popup_held=-1;
+    if(home_which_count>1) {
+        // Asked which, the one it was played on last first, as the main app asks.
+        remote_popup_focus=0; remote_page=DSWR_WHICH;
+        snprintf(remote_note,sizeof remote_note,"Which device do you want to start %.120s on?",remote_games[0].title);
+        return;
+    }
     if(!remote_hosts[remote_host].token[0]) { dswr_error_named("Join a game on "," from this GamePad once, with Remote Start enabled there."); return; }
-    remote_popup_focus=1; remote_popup_held=-1; remote_page=DSWR_START;
+    remote_popup_focus=1; remote_page=DSWR_START;
     snprintf(remote_note,sizeof remote_note,"Start %.95s on %.60s?",remote_games[0].title,remote_hosts[remote_host].name);
 }
 static int dswr_home_input(unsigned pressed) {
-    if(remote_page!=DSWR_OFF || !home_count) return 0;
+    if(remote_page!=DSWR_OFF || !home_tiles) return 0;
     int x=0,y=0,down=wup_touch(&x,&y); static int touching,owned;
     int column=(x-DSWR_HOME_X)/DSWR_HOME_STEP;
     int hit=x>=DSWR_HOME_X && y>=DSWR_HOME_Y && y<DSWR_HOME_Y+DSWR_HOME_TILE &&
-        column<DSWR_HOME_VISIBLE && (x-DSWR_HOME_X)%DSWR_HOME_STEP<DSWR_HOME_TILE && home_first+column<home_count?home_first+column:-1;
+        column<home_tiles && (x-DSWR_HOME_X)%DSWR_HOME_STEP<DSWR_HOME_TILE?column:-1;
     if(down) {
         if(!touching) { owned=hit>=0; if(owned) { picker_pointer=1; home_focused=1; home_focus=hit; home_held=hit; } else home_focused=0; }
         else if(hit!=home_held) home_held=-1;
@@ -408,27 +483,35 @@ static int dswr_home_input(unsigned pressed) {
     }
     if(pressed&WUP_UP) home_focused=0;
     if((pressed&WUP_LEFT) && home_focus>0) --home_focus;
-    if((pressed&WUP_RIGHT) && home_focus+1<home_count) ++home_focus;
+    if((pressed&WUP_RIGHT) && home_focus+1<home_tiles) ++home_focus;
     if(pressed&WUP_A) dswr_home_choose();
     return pressed!=0;
 }
+// Icons alone, as on the main app's launcher: each in a dark rounded tile,
+// or the system's name in its middle until the icon comes in.
 static void dswr_home_draw(void) {
-    if(!home_count) return;
-    if(home_focus<home_first) home_first=home_focus;
-    if(home_focus>=home_first+DSWR_HOME_VISIBLE) home_first=home_focus-DSWR_HOME_VISIBLE+1;
-    char label[192]; snprintf(label,sizeof label,"%s", "Quick Start");
-    if(home_focused) snprintf(label,sizeof label,"%.115s - %.60s",home_games[home_focus].game.title,remote_hosts[home_games[home_focus].host].name);
-    dswc_text_fit(&font_picker_detail,PICKER_X,308,label,PICKER_W,RGB(153,166,189));
-    for(int j=0;j<DSWR_HOME_VISIBLE && home_first+j<home_count;++j) {
-        int i=home_first+j,x=DSWR_HOME_X+j*DSWR_HOME_STEP,slot=i%DSWR_HOME_VISIBLE;
-        gfx_rrect(x,DSWR_HOME_Y,DSWR_HOME_TILE,DSWR_HOME_TILE,8,RGB(43,48,61),256);
-        if(home_held==i) gfx_rrect(x,DSWR_HOME_Y,DSWR_HOME_TILE,DSWR_HOME_TILE,8,RGB(38,72,102),256);
-        if(home_icons[slot].game==i && home_icons[slot].ready) gfx_icon(x+10,DSWR_HOME_Y+10,DSWR_HOME_TILE-20,5,home_icons[slot].pixels,64);
-        else gfx_text(&font_picker_detail,x+12,DSWR_HOME_Y+54,home_games[i].game.system,RGB(153,166,189));
-        if(home_focused && !picker_pointer && home_focus==i && home_held<0) gfx_rrect_outline(x-3,DSWR_HOME_Y-3,DSWR_HOME_TILE+6,DSWR_HOME_TILE+6,10,2,RGB(92,184,255));
+    for(int j=0;j<home_tiles;++j) {
+        int i=home_tile_entry[j],x=DSWR_HOME_X+j*DSWR_HOME_STEP;
+        gfx_rrect(x,DSWR_HOME_Y,DSWR_HOME_TILE,DSWR_HOME_TILE,10,RGB(43,48,61),256);
+        if(home_icons[j].game==i && home_icons[j].ready) gfx_icon(x+9,DSWR_HOME_Y+9,DSWR_HOME_TILE-18,6,home_icons[j].pixels,64);
+        else {
+            const char *system=dswr_system_label(home_games[i].game.system);
+            gfx_text(&font_picker_detail,x+(DSWR_HOME_TILE-gfx_text_w(&font_picker_detail,system))/2,DSWR_HOME_Y+54,system,RGB(153,166,189));
+        }
+        if(home_held==j) gfx_rrect(x,DSWR_HOME_Y,DSWR_HOME_TILE,DSWR_HOME_TILE,10,RGB(92,184,255),82);
+        else if(home_focused && !picker_pointer && home_focus==j) gfx_rrect_outline(x-3,DSWR_HOME_Y-3,DSWR_HOME_TILE+6,DSWR_HOME_TILE+6,13,2,RGB(92,184,255));
     }
 }
+// Start the chosen game, waking its computer first if it has gone quiet.
+static void dswr_start_chosen(uint32_t now) {
+    if(dswr_asleep(remote_host)) {
+        dswr_wake(&remote_hosts[remote_host]); remote_page=DSWR_WAIT; home_pending_launch=1;
+        remote_wake_deadline=now+45000;
+        snprintf(remote_note,sizeof remote_note,"Waking %s...",remote_hosts[remote_host].name);
+    } else dswr_begin(DSWR_LAUNCH,now,0);
+}
 static int dswr_poll(uint32_t now,unsigned pressed) {
+    remote_now=now;
     dswr_query(now); int changed=dswr_discovery(now); changed|=dswr_network(now);
     if(remote_page==DSWR_OFF) {
         dswr_home_poll(now);
@@ -439,14 +522,26 @@ static int dswr_poll(uint32_t now,unsigned pressed) {
         static int popup_touch;
         int x=0,y=0,down=wup_touch(&x,&y),hit=-1;
         const int choices=remote_page==DSWR_START || remote_page==DSWR_REPLACE;
-        if(pressed&(WUP_LEFT|WUP_RIGHT)) { remote_popup_focus=(pressed&WUP_RIGHT)?1:0; picker_pointer=0; changed=1; }
+        const int which=remote_page==DSWR_WHICH,buttons=dswr_popup_buttons();
+        if(!which && (pressed&(WUP_LEFT|WUP_RIGHT))) { remote_popup_focus=(pressed&WUP_RIGHT)?1:0; picker_pointer=0; changed=1; }
+        if(which && (pressed&(WUP_UP|WUP_DOWN))) {
+            // One above the other: no wrapping off either end.
+            if((pressed&WUP_UP) && remote_popup_focus>0) --remote_popup_focus;
+            if((pressed&WUP_DOWN) && remote_popup_focus+1<buttons) ++remote_popup_focus;
+            picker_pointer=0; changed=1;
+        }
         if(down && y>=DSWR_POP_BUTTON_Y && y<DSWR_POP_BOTTOM && x>=DSWR_POP_X && x<DSWR_POP_X+DSWR_POP_W)
-            hit=choices?(x>=DSWR_POP_X+DSWR_POP_W/2):0;
+            hit=which?(y-DSWR_POP_BUTTON_Y)/DSWR_POP_BUTTON_H:choices?(x>=DSWR_POP_X+DSWR_POP_W/2):0;
         if(down) { picker_pointer=1; if(!popup_touch) remote_popup_held=hit; else if(remote_popup_held!=hit) remote_popup_held=-1; changed=1; }
         else if(popup_touch) {
-            if(remote_popup_held>=0) pressed|=choices?(remote_popup_held?WUP_A:WUP_B):remote_page==DSWR_ERROR?WUP_A:WUP_B;
+            if(remote_popup_held>=0) {
+                if(which) { remote_popup_focus=remote_popup_held; pressed|=WUP_A; }
+                else pressed|=choices?(remote_popup_held?WUP_A:WUP_B):remote_page==DSWR_ERROR?WUP_A:WUP_B;
+            }
             remote_popup_held=-1; changed=1;
         } else if((pressed&WUP_A) && choices && !remote_popup_focus) { pressed=(pressed&~WUP_A)|WUP_B; }
+        // Cancel, under the computers.
+        if(which && (pressed&WUP_A) && remote_popup_focus>=buttons-1) pressed=(pressed&~WUP_A)|WUP_B;
         popup_touch=down;
     }
     if(pressed&WUP_B) {
@@ -458,15 +553,14 @@ static int dswr_poll(uint32_t now,unsigned pressed) {
     if(remote_launch_wait && (int32_t)(now-remote_deadline)>=0) { remote_launch_wait=0; { char note[192]; snprintf(note,sizeof note,"%.95s did not start on %.60s.",remote_games[remote_focus].title,remote_hosts[remote_host].name); dswr_error(note); } changed=1; }
     if(remote_page==DSWR_ERROR) { if(pressed&WUP_A) { remote_page=DSWR_OFF; home_launch=0; remote_focus=remote_first=0; changed=1; } return changed; }
     if(remote_page==DSWR_START) {
-        if(pressed&WUP_A) {
-            if(!remote_hosts[remote_host].seen || now-remote_hosts[remote_host].seen>4000) {
-                dswr_wake(&remote_hosts[remote_host]); remote_page=DSWR_WAIT; home_pending_launch=1;
-                remote_wake_deadline=now+45000;
-                snprintf(remote_note,sizeof remote_note,"Waking %s...",remote_hosts[remote_host].name);
-            } else dswr_begin(DSWR_LAUNCH,now,0);
-            return 1;
-        }
+        if(pressed&WUP_A) { dswr_start_chosen(now); return 1; }
         return changed;
+    }
+    if(remote_page==DSWR_WHICH) {
+        if(!(pressed&WUP_A)) return changed;
+        dswr_home_target(home_which[remote_popup_focus]);
+        if(!remote_hosts[remote_host].token[0]) { dswr_error_named("Join a game on "," from this GamePad once, with Remote Start enabled there."); return 1; }
+        dswr_start_chosen(now); return 1;
     }
     if(remote_page==DSWR_REPLACE) { if(pressed&WUP_A) { dswr_begin(DSWR_LAUNCH,now,1); changed=1; } return changed; }
     if(remote_page==DSWR_WAIT) {
@@ -501,6 +595,28 @@ static void dswr_draw(void) {
         memcpy(line+used,word,n); used+=n; line[used]=0;
     }
     if(used && y<=DSWR_POP_BUTTON_Y-23) dswc_text_fit(&font_picker_row,206,y,line,442,fg);
+    if(remote_page==DSWR_WHICH) {
+        // Each computer by its name -- one asleep says it will be woken --
+        // and Cancel under them, a rule along the top of each.
+        const int buttons=dswr_popup_buttons();
+        for(int i=0;i<buttons;++i) {
+            int top=DSWR_POP_BUTTON_Y+i*DSWR_POP_BUTTON_H,held=remote_popup_held==i;
+            gfx_fill(DSWR_POP_X,top,DSWR_POP_W,1,RGB(77,79,82));
+            if(held) gfx_rrect(DSWR_POP_X,top+1,DSWR_POP_W,DSWR_POP_BUTTON_H-1,3,RGB(38,72,102),256);
+            else if(!picker_pointer && remote_popup_focus==i) gfx_rrect_outline(DSWR_POP_X-2,top-2,DSWR_POP_W+4,DSWR_POP_BUTTON_H+4,4,2,RGB(92,184,255));
+            const int place=i<home_which_count?home_which[i]:-1,host=place>=0?home_games[place].host:-1;
+            int room=DSWR_POP_W-48;
+            if(host>=0 && dswr_asleep(host)) {
+                const int w=gfx_text_w(&font_picker_detail,"Asleep");
+                gfx_text(&font_picker_detail,DSWR_POP_X+DSWR_POP_W-24-w,top+31,"Asleep",RGB(153,166,189));
+                room-=w+24;
+            }
+            dswc_text_fit(&font_picker_row,DSWR_POP_X+24,top+32,host>=0?remote_hosts[host].name:"Cancel",room,held?RGB(92,184,255):fg);
+        }
+        dswc_guide("OK");
+        gfx_present_all();
+        return;
+    }
     gfx_fill(DSWR_POP_X,DSWR_POP_BUTTON_Y,DSWR_POP_W,1,RGB(77,79,82));
     int choices=remote_page==DSWR_START || remote_page==DSWR_REPLACE;
     if(choices) gfx_fill(DSWR_POP_X+DSWR_POP_W/2,DSWR_POP_BUTTON_Y,1,DSWR_POP_BOTTOM-DSWR_POP_BUTTON_Y,RGB(77,79,82));
