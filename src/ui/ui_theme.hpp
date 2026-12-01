@@ -60,28 +60,37 @@ inline UiTheme& mutable_ui_theme() {
 inline const UiTheme& ui_theme() { return mutable_ui_theme(); }
 
 // The cursor ring's two ends, which follow the accent: see set_ui_accent().
+// A slight gradient across the ring, as the GamePad's keyboard draws its
+// key's: the accent lightened a little on the left, running into the accent
+// itself on the right.
 struct AccentRing {
-    Color left{0.36f, 0.72f, 1.0f, 1.0f};
-    Color right{0.62f, 0.52f, 1.0f, 1.0f};
+    Color left;
+    Color right;
 };
+inline AccentRing accent_ring_for(const Color& accent) {
+    constexpr float kLighten = 0.28f;
+    const Color solid{accent.r, accent.g, accent.b, 1.0f};
+    const Color bright{solid.r + (1.0f - solid.r) * kLighten, solid.g + (1.0f - solid.g) * kLighten,
+                       solid.b + (1.0f - solid.b) * kLighten, 1.0f};
+    return AccentRing{bright, solid};
+}
 inline AccentRing& accent_ring() {
-    static AccentRing ring;
+    static AccentRing ring = accent_ring_for(UiTheme().accent);
     return ring;
 }
 
 // The accent everything is drawn in -- the cursor's ring, a chosen tab's
 // words, a switch turned on -- made the player's favorite color, exactly as
-// the DS shows it, solid throughout.
+// the DS shows it; the cursor's ring runs into it from a lighter shade.
 inline void set_ui_accent(const Color& color) {
     const Color solid{color.r, color.g, color.b, 1.0f};
     mutable_ui_theme().accent = solid;
-    accent_ring().left = solid;
-    accent_ring().right = solid;
+    accent_ring() = accent_ring_for(solid);
 }
-// Back to the app's own blue, and its ring's run into violet.
+// Back to the app's own blue.
 inline void reset_ui_accent() {
     mutable_ui_theme().accent = UiTheme().accent;
-    accent_ring() = AccentRing();
+    accent_ring() = accent_ring_for(UiTheme().accent);
 }
 
 // How thick a menu's outlines are: two pixels at the size the design was drawn
@@ -108,8 +117,8 @@ inline float quick_menu_section_gap(float line) { return std::round(line * 0.7f)
 // ring round the row under the cursor.
 inline float menu_row_pad(float line) { return std::round(line * 1.4f); }
 
-// The cursor's ring, as a Switch draws it: the accent running across the row
-// into another shade -- violet for the app's own blue -- see set_ui_accent().
+// The cursor's ring: a lighter shade of the accent running across the row
+// into the accent itself -- see accent_ring_for().
 inline Color menu_ring_left() { return accent_ring().left; }
 inline Color menu_ring_right() { return accent_ring().right; }
 
