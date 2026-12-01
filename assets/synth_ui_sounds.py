@@ -87,6 +87,22 @@ def noise(seconds, tau, low_cut, high_cut, seed):
     return out
 
 
+def resonate(samples, f, q):
+    """A two-pole band-pass ringing at f, as a struck body does: fed a burst
+    of noise, it rings on at its own pitch for about q cycles."""
+    w = 2 * math.pi * f / RATE
+    r = math.exp(-w / (2 * q))
+    a1, a2 = 2 * r * math.cos(w), -r * r
+    gain = (1 - r * r) / 2
+    out, y1, y2 = [], 0.0, 0.0
+    for x in samples:
+        y = gain * x + a1 * y1 + a2 * y2
+        y2, y1 = y1, y
+        out.append(y)
+    peak = max(1e-9, max(abs(v) for v in out))
+    return [v / peak for v in out]
+
+
 def soften(samples, cutoff):
     """One-pole low-pass: takes the edge off a tone with harmonics."""
     a = 1 - math.exp(-2 * math.pi * cutoff / RATE)
@@ -191,26 +207,22 @@ def click_style():
     key_cursor = mix_into(noise(0.006, 0.0007, 2500, 10000, 10), tone(3100, 3100, 0.012, 0.0018), 0, 0.45)
     s["key_cursor"] = (key_cursor, -18)
 
-    # A key typed: a key being pressed, not a tone. A sharp broadband tap
-    # as the keycap is struck, the plastic ringing for a few milliseconds at
-    # a cluster of unrelated pitches (a keycap's modes, not a note), a short
-    # low thock from the key's body, and a smaller tap as it bottoms out.
-    def key_press(scale, seed, body_hz):
-        out = noise(0.004, 0.0005, 1500, 12000, seed)
-        for ratio, level, tau in ((1.0, 0.55, 0.0035), (1.73, 0.32, 0.0024), (2.91, 0.2, 0.0016),
-                                  (4.37, 0.1, 0.0010)):
-            mix_into(out, tone(1750 * ratio * scale, 1750 * ratio * scale, 0.02, tau, glide=0, attack=0.0002),
-                     0, level)
-        mix_into(out, soften(tone(body_hz, body_hz * 0.92, 0.04, 0.007, glide=0.01, attack=0.0005,
-                                  partials=((1, 1), (2.3, 0.3))), 1500), 0.0005, 0.7)
-        mix_into(out, noise(0.003, 0.0004, 2000, 10000, seed + 100), 0.009, 0.45)
-        return soften(out, 11000)
+    # A key typed: a laptop's key going down -- one short, dry, papery tap,
+    # mid to high, the keycap ringing only for an instant: noise struck
+    # through a few resonances rather than a pitched tone, so it sounds like
+    # a key and not a menu. Picked by ear from three styles of key.
+    def key_press(scale, seed):
+        hit = noise(0.003, 0.0006, 1200, 14000, seed)
+        out = []
+        mix_into(out, hit, 0, 0.8)
+        for f, q, level in ((1300 * scale, 5, 0.6), (2400 * scale, 6, 0.45), (4200 * scale, 5, 0.25)):
+            mix_into(out, resonate(hit + silence(0.03), f, q), 0, level * 0.9)
+        return soften(out, 12000)
 
-    s["key_type"] = (key_press(1.0, 11, 240), -10)
+    s["key_type"] = (key_press(1.0, 21), -7)
 
-    # One deleted: the same key, a larger and duller one -- lower modes,
-    # more body -- as a console's Backspace sounds heavier than a letter.
-    s["key_delete"] = (soften(key_press(0.8, 12, 190), 7000), -11)
+    # One deleted: the same tap on a slightly bigger key.
+    s["key_delete"] = (key_press(0.82, 31), -7)
     return s
 
 
