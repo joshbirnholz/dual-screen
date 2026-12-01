@@ -192,6 +192,49 @@ void test_a_picture_arriving_changes_the_composition() {
               "retaken every frame");
 }
 
+// The GamePad's menu is drawn over a blurred, opaque backdrop and then laid
+// over the game's own live picture on the pad. A page's darkening and a
+// highlighted row drawn on that backdrop must leave it opaque and make it
+// darker -- with alpha blended like a colour they let the sharp game through
+// instead, so the further layers looked less blurred and brighter.
+void test_layers_over_an_opaque_backdrop_keep_it_opaque() {
+    GlFixture fixture;
+    if (!fixture.start()) {
+        test::skip("no OpenGL 3.3 context available");
+        return;
+    }
+    QuadRenderer quads;
+    std::string error;
+    CHECK_MSG(quads.initialize(&error), error);
+    MenuOverlay overlay;
+    constexpr int kWidth = 4;
+    constexpr int kHeight = 4;
+    CHECK(overlay.begin(kWidth, kHeight));
+    quads.begin_frame(kWidth, kHeight);
+    MenuOverlay::blend_as_coverage();
+    quads.clear(Color{0.0f, 0.0f, 0.0f, 0.0f});
+    // The blurred backdrop: opaque mid grey.
+    quads.draw_solid(PixelRect{0.0f, 0.0f, kWidth, kHeight}, Color{0.5f, 0.5f, 0.5f, 1.0f});
+    // A page's darkening over all of it.
+    quads.draw_solid(PixelRect{0.0f, 0.0f, kWidth, kHeight}, Color{0.0f, 0.0f, 0.0f, 0.6f});
+    // A highlighted row over the left half.
+    quads.draw_solid(PixelRect{0.0f, 0.0f, kWidth / 2.0f, kHeight}, Color{1.0f, 1.0f, 1.0f, 0.1f});
+    CHECK(overlay.finish());
+    const std::vector<uint8_t>& pixels = overlay.pixels();
+    auto at = [&](int x, int y, int channel) {
+        return static_cast<int>(pixels[(static_cast<std::size_t>(y) * kWidth + x) * 4 + channel]);
+    };
+    for (int y = 0; y < kHeight; ++y) {
+        for (int x = 0; x < kWidth; ++x) {
+            CHECK_MSG(at(x, y, 3) == 255, "a layer over the opaque backdrop let the game through");
+            CHECK_MSG(at(x, y, 0) < 128, "the darkening made the backdrop brighter, not darker");
+        }
+    }
+    // Darkened to about 40% of the grey, and the highlighted row a little lighter.
+    CHECK(at(kWidth - 1, 0, 0) >= 49 && at(kWidth - 1, 0, 0) <= 53);
+    CHECK(at(0, 0, 0) > at(kWidth - 1, 0, 0));
+}
+
 }  // namespace
 
 int main() {
@@ -199,5 +242,6 @@ int main() {
     test_it_is_drawn_no_bigger_than_the_link_carries();
     test_the_menu_hides_the_game_only_where_it_is_drawn();
     test_a_picture_arriving_changes_the_composition();
+    test_layers_over_an_opaque_backdrop_keep_it_opaque();
     return test::finish("menu-overlay");
 }

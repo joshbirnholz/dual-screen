@@ -4950,7 +4950,7 @@ void App::Impl::render_menu_overlay() {
         quads.clear(Color{0.0f, 0.0f, 0.0f, 0.0f});
         // Alpha accumulates as coverage rather than being blended like a
         // colour, so what is left is how much of the game each pixel hides.
-        gl::BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        MenuOverlay::blend_as_coverage();
         return true;
     };
     const auto cannot_draw = [&] {
@@ -8143,6 +8143,12 @@ void App::Impl::swap() {
                 blurred=gamepad_menu_backdrop.matches(key);
             }
             quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
+            // Alpha as coverage, as for Cemu's window: the pad lays this over
+            // the game's own live picture, so anything translucent drawn on
+            // the blurred backdrop (a page's darkening, a highlighted row, an
+            // alert's dimming) must leave it opaque, not let the sharp game
+            // through.
+            MenuOverlay::blend_as_coverage();
             if(blurred) {
                 gamepad_menu_backdrop.draw(quads,static_cast<float>(output_width),static_cast<float>(output_height));
                 if(state!=State::Menu) quads.draw_solid(PixelRect{0,0,static_cast<float>(output_width),static_cast<float>(output_height)},Color{0,0,0,0.6f});
@@ -8172,7 +8178,7 @@ void App::Impl::swap() {
             if(gamepad_notice_overlay.begin(width,height)) {
                 quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
                 quads.clear(Color{0,0,0,0});
-                gl::BlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+                MenuOverlay::blend_as_coverage();
                 render_corner_alerts(static_cast<float>(output_width),static_cast<float>(output_height),host_session->companion_screen());
                 if(gamepad_notice_overlay.finish())
                     host_session->publish_gamepad_overlay(gamepad_notice_overlay.pixels().data(),width,height);
@@ -10310,14 +10316,24 @@ int App::run(const AppOptions& options) {
             // merging every pad into the GamePad made every player press the
             // GamePad's buttons too. See pad_belongs_to_its_screen and
             // pad_routing.hpp.
+            impl.input.set_streamed_pad(DsInputState());
             if (pads_to_game) {
                 const bool companion_here =
                     impl.host_session && impl.host_session->has_companion();
-                const DsInputState remote =
+                DsInputState remote =
                     companion_here ? impl.host_session->companion_input() : DsInputState();
                 DsInputState combined;
                 const bool wii_u_routed =
                     system_profile(impl.system).pad_belongs_to_its_screen && impl.external_source;
+                // A real GamePad's buttons come as they are pressed, with no
+                // app on it to read them through this game's Button Mapping
+                // the way a companion's own pads are: read here instead. A
+                // Wii U's each go through its own mapping in route_wii_u_pads().
+                const bool streamed_pad = companion_here && impl.host_session->is_gamepad_companion();
+                if (streamed_pad && !wii_u_routed) {
+                    impl.input.set_streamed_pad(remote);
+                    remote = impl.input.streamed_pad_state(remote, system_profile(impl.system).screens.bottom);
+                }
                 if (wii_u_routed) {
                     combined = impl.route_wii_u_pads(impl.input.ds_state(), remote, companion_here);
                 } else {

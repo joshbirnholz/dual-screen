@@ -1601,6 +1601,103 @@ PadConsole InputManager::pad_console() const {
     return console;
 }
 
+void InputManager::raise_shortcuts(uint32_t controls, uint32_t held_before, bool& chord_used) {
+    const bool left = (controls & control_bit(PadControl::LeftStick)) != 0;
+    const bool right = (controls & control_bit(PadControl::RightStick)) != 0;
+    if (left && right && !chord_used) {
+        // Still marked used either way, so that letting go of the pair does not
+        // then fire the two singles below on a console that allows them.
+        chord_used = true;
+        if (!game_owns_controls_) {
+            push_action(UiAction::ToggleMenu);
+        }
+    }
+    // Every button Button Mapping gives one of this app's own shortcuts --
+    // only where the game does not want them; see set_game_owns_controls().
+    // Once a press, when it is pressed; but for the stick presses, which are
+    // only themselves once released without the other having joined them.
+    if (!game_owns_controls_) {
+        const PadConsole console = pad_console();
+        for (std::size_t index = 0; index < kPadControls; ++index) {
+            const PadControl control = static_cast<PadControl>(index);
+            const PadAction action = button_mapping_.resolved(control, console);
+            if (!pad_action_is_shortcut(action)) continue;
+            const bool now = (controls & control_bit(control)) != 0;
+            const bool before = (held_before & control_bit(control)) != 0;
+            const bool stick = control == PadControl::LeftStick || control == PadControl::RightStick;
+            if (stick ? (before && !now && !chord_used) : (now && !before)) {
+                push_action(ui_action_for_shortcut(action));
+            }
+        }
+    }
+    if (!left && !right) {
+        chord_used = false;
+    }
+}
+
+RawPadState raw_pad_from_ds_buttons(const DsInputState& pad) {
+    // By place, as controls_held_in() reads SDL's: SDL's B is the east
+    // button, which a Nintendo pad prints A on.
+    static constexpr std::pair<DsButton, SDL_GameControllerButton> kButtons[] = {
+        {DsButton::A, SDL_CONTROLLER_BUTTON_B},
+        {DsButton::B, SDL_CONTROLLER_BUTTON_A},
+        {DsButton::X, SDL_CONTROLLER_BUTTON_Y},
+        {DsButton::Y, SDL_CONTROLLER_BUTTON_X},
+        {DsButton::L, SDL_CONTROLLER_BUTTON_LEFTSHOULDER},
+        {DsButton::R, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},
+        {DsButton::Start, SDL_CONTROLLER_BUTTON_START},
+        {DsButton::Select, SDL_CONTROLLER_BUTTON_BACK},
+        {DsButton::Up, SDL_CONTROLLER_BUTTON_DPAD_UP},
+        {DsButton::Down, SDL_CONTROLLER_BUTTON_DPAD_DOWN},
+        {DsButton::Left, SDL_CONTROLLER_BUTTON_DPAD_LEFT},
+        {DsButton::Right, SDL_CONTROLLER_BUTTON_DPAD_RIGHT},
+        {DsButton::LeftStick, SDL_CONTROLLER_BUTTON_LEFTSTICK},
+        {DsButton::RightStick, SDL_CONTROLLER_BUTTON_RIGHTSTICK},
+    };
+    RawPadState raw;
+    for (const auto& [button, sdl] : kButtons) raw.buttons[sdl] = pad.pressed(button);
+    // ZL and ZR are buttons on a GamePad: a trigger all the way down.
+    raw.axes[SDL_CONTROLLER_AXIS_TRIGGERLEFT] = pad.pressed(DsButton::Zl) ? 32767 : 0;
+    raw.axes[SDL_CONTROLLER_AXIS_TRIGGERRIGHT] = pad.pressed(DsButton::Zr) ? 32767 : 0;
+    raw.axes[SDL_CONTROLLER_AXIS_LEFTX] = pad.circle_x;
+    raw.axes[SDL_CONTROLLER_AXIS_LEFTY] = pad.circle_y;
+    raw.axes[SDL_CONTROLLER_AXIS_RIGHTX] = pad.c_stick_x;
+    raw.axes[SDL_CONTROLLER_AXIS_RIGHTY] = pad.c_stick_y;
+    return raw;
+}
+
+void InputManager::set_streamed_pad(const DsInputState& as_pressed) {
+    streamed_pad_ = raw_pad_from_ds_buttons(as_pressed);
+}
+
+DsInputState InputManager::streamed_pad_state(const DsInputState& as_pressed, const ScreenSize& touch) const {
+    DsInputState read = held_state_from(raw_pad_from_ds_buttons(as_pressed));
+    read.motion = as_pressed.motion;
+    read.touching = as_pressed.touching;
+    read.touch_x = as_pressed.touch_x;
+    read.touch_y = as_pressed.touch_y;
+    // A button that is a Touch Point, held, touches where it says -- a
+    // finger on the glass first.
+    if (!read.touching && !game_owns_controls_) {
+        const uint32_t controls = controls_held_in(raw_pad_from_ds_buttons(as_pressed));
+        const PadConsole console = pad_console();
+        for (std::size_t index = 0; index < kPadControls; ++index) {
+            const PadControl control = static_cast<PadControl>(index);
+            if ((controls & control_bit(control)) == 0) continue;
+            const PadAction action = button_mapping_.resolved(control, console);
+            const bool turbo_touch =
+                action == PadAction::Turbo && button_mapping_.turbo(control) == PadAction::TouchPoint;
+            if (action != PadAction::TouchPoint && !(turbo_touch && turbo_down_at(SDL_GetTicks()))) continue;
+            const TouchSpot& spot = button_mapping_.spot(control);
+            read.touching = true;
+            read.touch_x = std::clamp(static_cast<int>(spot.u * touch.width), 0, touch.width - 1);
+            read.touch_y = std::clamp(static_cast<int>(spot.v * touch.height), 0, touch.height - 1);
+            break;
+        }
+    }
+    return read;
+}
+
 DsInputState InputManager::held_state_from(const RawPadState& raw) const {
     DsInputState held;
 
@@ -1824,37 +1921,12 @@ void InputManager::end_frame(const Layout& layout,
         }
     }
     if (touch_.shown()) controls |= controls_held_in(touch_.raw());
-    const bool left = (controls & control_bit(PadControl::LeftStick)) != 0;
-    const bool right = (controls & control_bit(PadControl::RightStick)) != 0;
-    if (left && right && !stick_chord_used_) {
-        // Still marked used either way, so that letting go of the pair does not
-        // then fire the two singles below on a console that allows them.
-        stick_chord_used_ = true;
-        if (!game_owns_controls_) {
-            push_action(UiAction::ToggleMenu);
-        }
-    }
-    // Every button Button Mapping gives one of this app's own shortcuts --
-    // only where the game does not want them; see set_game_owns_controls().
-    // Once a press, when it is pressed; but for the stick presses, which are
-    // only themselves once released without the other having joined them.
-    if (!game_owns_controls_) {
-        const PadConsole console = pad_console();
-        for (std::size_t index = 0; index < kPadControls; ++index) {
-            const PadControl control = static_cast<PadControl>(index);
-            const PadAction action = button_mapping_.resolved(control, console);
-            if (!pad_action_is_shortcut(action)) continue;
-            const bool now = (controls & control_bit(control)) != 0;
-            const bool before = (controls_held_ & control_bit(control)) != 0;
-            const bool stick = control == PadControl::LeftStick || control == PadControl::RightStick;
-            if (stick ? (before && !now && !stick_chord_used_) : (now && !before)) {
-                push_action(ui_action_for_shortcut(action));
-            }
-        }
-    }
-    if (!left && !right) {
-        stick_chord_used_ = false;
-    }
+    raise_shortcuts(controls, controls_held_, stick_chord_used_);
+    // The streamed GamePad's, on their own: its stick presses are not half
+    // of a chord made with a pad here.
+    const uint32_t streamed = controls_held_in(streamed_pad_);
+    raise_shortcuts(streamed, streamed_controls_held_, streamed_chord_used_);
+    streamed_controls_held_ = streamed;
     // A press that began in a menu is not a touch on the way out of it, as
     // the gate below holds back such a button: only presses made while the
     // game was listening touch.

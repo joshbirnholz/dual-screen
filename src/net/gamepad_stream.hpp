@@ -21,6 +21,12 @@ public:
     bool failed() const { return failed_; }
     bool ready() const { return ready_; }
     bool input(wupstream_input_t& out);
+    // The same, for the one reader that acts on presses: a button pressed and
+    // let go again since the last time this was asked is held in it, once.
+    // The GamePad reports every few milliseconds and a host's frame can take
+    // far longer -- pausing a game, blurring it behind a menu -- so a quick
+    // tap of + in a menu would otherwise come and go unseen.
+    bool take_input(wupstream_input_t& out);
     static std::vector<uint8_t> scale(const void* pixels, int width, int height, int stride,
                                       bool bgra, bool flip, int out_width, int out_height);
     void picture(const void* rgba, int width, int height, int stride, bool bgra, bool flip = false);
@@ -52,6 +58,7 @@ private:
     std::mutex mutex_;
     wupstream_input_t input_{};
     bool have_input_ = false, fresh_ = false;
+    uint32_t buttons_seen_ = 0;
     std::vector<uint8_t> picture_,overlay_;
     bool overlay_fresh_=false;
     std::deque<int16_t> audio_;

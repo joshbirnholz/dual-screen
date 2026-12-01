@@ -62,13 +62,20 @@ void GamePadStream::stop() {
     microphone_.clear(); microphone_phase_=0; microphone_until_=0;
     nfc_tag_.clear(); nfc_write_before_.clear(); nfc_write_after_.clear(); nfc_write_id_=0; nfc_write_status_=0; nfc_wanted_=false; nfc_status_=0;
     camera_.clear(); camera_wanted_=false; camera_recover_=false; camera_restart_=0;
-    audio_.clear(); picture_.clear(); overlay_.clear(); overlay_fresh_=false; have_input_ = fresh_ = false;
+    audio_.clear(); picture_.clear(); overlay_.clear(); overlay_fresh_=false; have_input_ = fresh_ = false; buttons_seen_ = 0;
     audio_rate_ = 0; audio_phase_ = 0; sounds_.stop_all();
 }
 bool GamePadStream::input(wupstream_input_t& out) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!have_input_) return false;
     out = input_; return true;
+}
+bool GamePadStream::take_input(wupstream_input_t& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!have_input_) return false;
+    out = input_; out.buttons |= buttons_seen_;
+    buttons_seen_ = input_.buttons;
+    return true;
 }
 bool GamePadStream::touch(int x, int y, int width, int height, int& ox, int& oy) {
     if (width <= 0 || height <= 0) return false;
@@ -221,7 +228,7 @@ void GamePadStream::run(std::string address) {
         if (api_->input(pad, &input) < 0) { failed_ = true; break; }
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            input_ = input; have_input_ = true;
+            input_ = input; have_input_ = true; buttons_seen_ |= input.buttons;
             if (fresh_) { pixels = picture_; fresh_ = false; }
             if(overlay_fresh_) { overlay=overlay_; overlay_fresh_=false; }
         }

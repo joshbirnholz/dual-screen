@@ -66,6 +66,10 @@ bool MenuOverlay::begin(int width, int height) {
     return true;
 }
 
+void MenuOverlay::blend_as_coverage() {
+    gl::BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 bool MenuOverlay::finish() {
     if (framebuffer_ == 0) return false;
     read_.resize(static_cast<std::size_t>(width_) * height_ * 4);
