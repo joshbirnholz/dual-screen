@@ -191,16 +191,26 @@ def click_style():
     key_cursor = mix_into(noise(0.006, 0.0007, 2500, 10000, 10), tone(3100, 3100, 0.012, 0.0018), 0, 0.45)
     s["key_cursor"] = (key_cursor, -18)
 
-    # A key typed: a soft, round "pop", a bubble's quick rise in pitch with
-    # a breath of tick in front -- the feel of a soft plastic key landing.
-    key_type = soften(tone(620, 1180, 0.05, 0.011, glide=0.007, partials=((1, 1), (2, 0.08))), 5000)
-    mix_into(key_type, noise(0.005, 0.0008, 2000, 9000, 11), 0, 0.3)
-    s["key_type"] = (key_type, -11)
+    # A key typed: a key being pressed, not a tone. A sharp broadband tap
+    # as the keycap is struck, the plastic ringing for a few milliseconds at
+    # a cluster of unrelated pitches (a keycap's modes, not a note), a short
+    # low thock from the key's body, and a smaller tap as it bottoms out.
+    def key_press(scale, seed, body_hz):
+        out = noise(0.004, 0.0005, 1500, 12000, seed)
+        for ratio, level, tau in ((1.0, 0.55, 0.0035), (1.73, 0.32, 0.0024), (2.91, 0.2, 0.0016),
+                                  (4.37, 0.1, 0.0010)):
+            mix_into(out, tone(1750 * ratio * scale, 1750 * ratio * scale, 0.02, tau, glide=0, attack=0.0002),
+                     0, level)
+        mix_into(out, soften(tone(body_hz, body_hz * 0.92, 0.04, 0.007, glide=0.01, attack=0.0005,
+                                  partials=((1, 1), (2.3, 0.3))), 1500), 0.0005, 0.7)
+        mix_into(out, noise(0.003, 0.0004, 2000, 10000, seed + 100), 0.009, 0.45)
+        return soften(out, 11000)
 
-    # One deleted: the same pop falling instead, a little lower and drier.
-    key_delete = soften(tone(1000, 520, 0.05, 0.010, glide=0.008, partials=((1, 1), (2, 0.08))), 4500)
-    mix_into(key_delete, noise(0.005, 0.0008, 1500, 7000, 12), 0, 0.3)
-    s["key_delete"] = (key_delete, -12)
+    s["key_type"] = (key_press(1.0, 11, 240), -10)
+
+    # One deleted: the same key, a larger and duller one -- lower modes,
+    # more body -- as a console's Backspace sounds heavier than a letter.
+    s["key_delete"] = (soften(key_press(0.8, 12, 190), 7000), -11)
     return s
 
 
