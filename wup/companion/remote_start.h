@@ -58,7 +58,7 @@ static int dswr_popup_height(void) {
             snprintf(line,sizeof line,"%s",word);
         } else snprintf(line,sizeof line,"%s",next);
     }
-    return 152+rows*24;
+    return 118+rows*24;
 }
 #define DSWR_POP_Y ((480-dswr_popup_height())/2)
 #define DSWR_POP_BOTTOM (DSWR_POP_Y+dswr_popup_height())
@@ -103,6 +103,12 @@ static void dswr_grant(const uint8_t *p,unsigned n,uint32_t address,uint32_t now
     remote_hosts[slot]=h; remote_store_dirty=1;
 }
 static void dswr_cancel(void) { if(remote_fd>=0) close(remote_fd); remote_fd=-1; remote_op=0; }
+static void dswr_error(const char *note);
+// Names the computer, as the rest of Dualscreen does: before + name + after.
+static void dswr_error_named(const char *before,const char *after) {
+    char note[192]; snprintf(note,sizeof note,"%s%s%s",before,remote_hosts[remote_host].name,after);
+    dswr_error(note);
+}
 static void dswr_error(const char *note) { if(home_rpc) { if(home_rpc==1) dswr_home_hide(); dswr_cancel(); home_rpc=0; return; } home_pending_launch=0; remote_launch_wait=0; remote_wake_deadline=0; dswr_cancel(); snprintf(remote_note,sizeof remote_note,"%s",note); remote_page=DSWR_ERROR; }
 static void dswr_init(void) {
     home_count=home_rpc=home_launch=home_pending_launch=home_focused=0;
@@ -178,7 +184,7 @@ static int dswr_discovery(uint32_t now) {
 }
 static void dswr_begin(int op,uint32_t now,int replace) {
     dswr_cancel(); if(op!=DSWR_ICON) remote_wake_deadline=0; dswr_host *h=&remote_hosts[remote_host];
-    if(!h->token[0]) { dswr_error("Join a game on this computer once with Remote Start enabled."); return; }
+    if(!h->token[0]) { dswr_error_named("Join a game on "," from this GamePad once, with Remote Start enabled there."); return; }
     char token[200],game[DSWR_ID*2+4];
     if(!dsj_quote(token,sizeof token,h->token) || !dsj_quote(game,sizeof game,remote_games[op==DSWR_ICON?remote_icon_game:remote_focus].id)) {
         dswr_error("The saved Remote Start information could not be read."); return;
@@ -186,17 +192,20 @@ static void dswr_begin(int op,uint32_t now,int replace) {
     int length=snprintf(remote_request+8,sizeof remote_request-8,
         "{\"op\":\"%s\",\"token\":%s,\"game\":%s,\"replace\":%s,\"limit\":32}",
         op==DSWR_LIST?"list":op==DSWR_LAUNCH?"launch":"icon",token,game,replace?"true":"false");
-    if(length<0 || length>=(int)sizeof remote_request-8) { dswr_error("Remote Start request is too large."); return; }
+    if(length<0 || length>=(int)sizeof remote_request-8) { dswr_error("Could not start this game."); return; }
     memcpy(remote_request,"DSLV",4);
     for(int i=0;i<4;++i) remote_request[4+i]=(char)((unsigned)length>>(i*8));
     remote_send_size=(unsigned)length+8; remote_sent=remote_header_have=remote_size=remote_have=0;
     remote_fd=socket(AF_INET,SOCK_STREAM,0); int one=1;
-    if(remote_fd<0 || ioctl(remote_fd,FIONBIO,&one)<0) { dswr_error("Could not open Remote Start."); return; }
+    if(remote_fd<0 || ioctl(remote_fd,FIONBIO,&one)<0) { dswr_error_named("Could not connect to ","."); return; }
     struct sockaddr_in a={0}; a.sin_family=AF_INET; a.sin_port=htons(h->port); a.sin_addr.s_addr=h->address;
-    if(connect(remote_fd,(struct sockaddr *)&a,sizeof a)<0 && errno!=EINPROGRESS) { dswr_error("That computer did not answer."); return; }
+    if(connect(remote_fd,(struct sockaddr *)&a,sizeof a)<0 && errno!=EINPROGRESS) { dswr_error_named(""," did not answer."); return; }
     remote_connecting=1; remote_op=op; remote_deadline=now+10000;
 
-    if(!home_rpc && op!=DSWR_ICON) { remote_page=DSWR_WAIT; snprintf(remote_note,sizeof remote_note,"%s",op==DSWR_LIST?"Loading Games...":"Starting Game..."); }
+    if(!home_rpc && op!=DSWR_ICON) { remote_page=DSWR_WAIT; 
+        if(op==DSWR_LIST) snprintf(remote_note,sizeof remote_note,"Loading games from %.60s...",h->name);
+        else snprintf(remote_note,sizeof remote_note,"Starting %.95s on %.60s...",remote_games[remote_focus].title,h->name);
+    }
 }
 static int dswr_base64(const char *s,unsigned n,uint8_t *out,unsigned cap) {
     unsigned bits=0,have=0,size=0;
@@ -236,7 +245,7 @@ static void dswr_icon_reply(dsj_reader *r) {
 }
 static void dswr_reply(uint32_t now,int op) {
     dsj_reader r;
-    if(!dsj_parse(&r,remote_json,(int)remote_size,remote_tokens,4096)) { if(op!=DSWR_ICON || home_rpc) dswr_error("The computer sent an unreadable reply."); return; }
+    if(!dsj_parse(&r,remote_json,(int)remote_size,remote_tokens,4096)) { if(op!=DSWR_ICON || home_rpc) dswr_error_named("Could not read ","'s reply."); return; }
     if(!dsj_is(&r,dsj_get(&r,0,"ok"),"true")) {
         if(home_rpc) {
             if(dsj_is(&r,dsj_get(&r,0,"unpaired"),"true")) {
@@ -248,8 +257,12 @@ static void dswr_reply(uint32_t now,int op) {
         if(op==DSWR_ICON) return;
         if(dsj_is(&r,dsj_get(&r,0,"unpaired"),"true")) { remote_hosts[remote_host].token[0]=0; remote_store_dirty=1; }
         dsj_string(&r,dsj_get(&r,0,"error"),remote_note,sizeof remote_note);
-        if(!remote_note[0]) snprintf(remote_note,sizeof remote_note,"The computer could not complete this request.");
+        if(!remote_note[0]) snprintf(remote_note,sizeof remote_note,"%.60s could not start the game.",remote_hosts[remote_host].name);
         remote_page=dsj_get(&r,0,"running")>=0 && op==DSWR_LAUNCH?DSWR_REPLACE:DSWR_ERROR;
+        char running[96];
+        if(remote_page==DSWR_REPLACE && dsj_string(&r,dsj_get(&r,0,"running"),running,sizeof running))
+            snprintf(remote_note,sizeof remote_note,"%.48s is running on %.32s. It will be closed, and %.48s started in its place.",
+                running,remote_hosts[remote_host].name,remote_games[remote_focus].title);
         return;
     }
     if(op==DSWR_LIST) {
@@ -257,7 +270,7 @@ static void dswr_reply(uint32_t now,int op) {
         int tx=0,ty=0;
         if(home_focused || wup_touch(&tx,&ty)) { home_list_at[remote_host]=0; home_rpc=0; return; }
         int games=dsj_get(&r,0,"games"); remote_count=0;
-        if(games<0 || r.tokens[games].type!='[') { dswr_error("The computer did not send a game list."); return; }
+        if(games<0 || r.tokens[games].type!='[') { dswr_error_named("Could not read ","'s reply."); return; }
         for(int i=games+1;i<r.tokens[games].next && remote_count<DSWR_GAMES;i=r.tokens[i].next) {
             dswr_game *g=&remote_games[remote_count]; memset(g,0,sizeof *g);
             if(dsj_string(&r,dsj_get(&r,i,"id"),g->id,sizeof g->id) && g->id[0] &&
@@ -271,7 +284,7 @@ static void dswr_reply(uint32_t now,int op) {
         home_rpc=0; return;
     } else if(op==DSWR_LAUNCH) {
         remote_launch_wait=1; remote_deadline=now+120000; remote_page=DSWR_WAIT;
-        snprintf(remote_note,sizeof remote_note,"Waiting for %s...",remote_games[remote_focus].title);
+        snprintf(remote_note,sizeof remote_note,"Waiting for %.95s to start on %.60s...",remote_games[remote_focus].title,remote_hosts[remote_host].name);
     } else {
         dswr_icon_reply(&r);
         if(home_rpc) {
@@ -287,18 +300,18 @@ static void dswr_reply(uint32_t now,int op) {
 }
 static int dswr_network(uint32_t now) {
     if(remote_fd<0) return 0;
-    if((int32_t)(now-remote_deadline)>=0) { int op=remote_op; dswr_cancel(); if(op!=DSWR_ICON || home_rpc) dswr_error("The computer took too long to answer."); return 1; }
+    if((int32_t)(now-remote_deadline)>=0) { int op=remote_op; dswr_cancel(); if(op!=DSWR_ICON || home_rpc) dswr_error_named(""," did not answer."); return 1; }
     if(remote_connecting) {
         fd_set writes; FD_ZERO(&writes); FD_SET(remote_fd,&writes); struct timeval tv={0};
         if(select(remote_fd+1,0,&writes,0,&tv)<=0) return 0;
         int error=0; socklen_t size=sizeof error;
-        if(getsockopt(remote_fd,SOL_SOCKET,SO_ERROR,&error,&size)<0 || error) { dswr_error("Could not connect to that computer."); return 1; }
+        if(getsockopt(remote_fd,SOL_SOCKET,SO_ERROR,&error,&size)<0 || error) { dswr_error_named("Could not connect to ","."); return 1; }
         remote_connecting=0;
     }
     if(remote_sent<remote_send_size) {
         int n=send(remote_fd,remote_request+remote_sent,remote_send_size-remote_sent,MSG_DONTWAIT);
         if(n>0) remote_sent+=(unsigned)n;
-        else if(n==0 || (errno!=EAGAIN && errno!=EWOULDBLOCK)) { dswr_error("Connection closed before the request was sent."); return 1; }
+        else if(n==0 || (errno!=EAGAIN && errno!=EWOULDBLOCK)) { dswr_error_named("Disconnected from ","."); return 1; }
         if(remote_sent<remote_send_size) return 0;
     }
     for(int batch=0;batch<12;++batch) {
@@ -307,11 +320,11 @@ static int dswr_network(uint32_t now) {
         if(want>4096) want=4096;
         int n=recv(remote_fd,out,want,MSG_DONTWAIT);
         if(n<0 && (errno==EAGAIN || errno==EWOULDBLOCK)) return 0;
-        if(n<=0) { int op=remote_op; dswr_cancel(); if(op!=DSWR_ICON || home_rpc) dswr_error("The computer closed the connection."); return 1; }
+        if(n<=0) { int op=remote_op; dswr_cancel(); if(op!=DSWR_ICON || home_rpc) dswr_error_named("Disconnected from ","."); return 1; }
         if(remote_header_have<8) {
             remote_header_have+=(unsigned)n; if(remote_header_have<8) continue;
             remote_size=dswc_u32(remote_header+4);
-            if(memcmp(remote_header,"DSLV",4) || !remote_size || remote_size>DSWR_JSON) { dswr_error("The Remote Start reply is too large."); return 1; }
+            if(memcmp(remote_header,"DSLV",4) || !remote_size || remote_size>DSWR_JSON) { dswr_error_named("Could not read ","'s reply."); return 1; }
         } else remote_have+=(unsigned)n;
         if(remote_header_have==8 && remote_have==remote_size) {
             int op=remote_op; dswr_cancel(); remote_json[remote_size]=0; dswr_reply(now,op); return 1;
@@ -368,7 +381,7 @@ static void dswr_home_choose(void) {
     dswr_cancel(); home_rpc=0; home_launch=1;
     remote_host=home_games[home_focus].host; remote_games[0]=home_games[home_focus].game;
     remote_count=1; remote_focus=remote_first=0;
-    if(!remote_hosts[remote_host].token[0]) { dswr_error("Join a game on this computer once with Remote Start enabled."); return; }
+    if(!remote_hosts[remote_host].token[0]) { dswr_error_named("Join a game on "," from this GamePad once, with Remote Start enabled there."); return; }
     remote_popup_focus=1; remote_popup_held=-1; remote_page=DSWR_START;
     snprintf(remote_note,sizeof remote_note,"Start %.95s on %.60s?",remote_games[0].title,remote_hosts[remote_host].name);
 }
@@ -442,7 +455,7 @@ static int dswr_poll(uint32_t now,unsigned pressed) {
         home_launch=home_pending_launch=0;
         remote_focus=remote_first=0; return 1;
     }
-    if(remote_launch_wait && (int32_t)(now-remote_deadline)>=0) { remote_launch_wait=0; dswr_error("The game did not appear on the network."); changed=1; }
+    if(remote_launch_wait && (int32_t)(now-remote_deadline)>=0) { remote_launch_wait=0; { char note[192]; snprintf(note,sizeof note,"%.95s did not start on %.60s.",remote_games[remote_focus].title,remote_hosts[remote_host].name); dswr_error(note); } changed=1; }
     if(remote_page==DSWR_ERROR) { if(pressed&WUP_A) { remote_page=DSWR_OFF; home_launch=0; remote_focus=remote_first=0; changed=1; } return changed; }
     if(remote_page==DSWR_START) {
         if(pressed&WUP_A) {
@@ -458,7 +471,7 @@ static int dswr_poll(uint32_t now,unsigned pressed) {
     if(remote_page==DSWR_REPLACE) { if(pressed&WUP_A) { dswr_begin(DSWR_LAUNCH,now,1); changed=1; } return changed; }
     if(remote_page==DSWR_WAIT) {
         if(remote_wake_deadline && (int32_t)(now-remote_wake_deadline)>=0) {
-            remote_wake_deadline=0; dswr_error("That computer did not wake up."); return 1;
+            remote_wake_deadline=0; dswr_error_named(""," did not wake up. Wake-on-LAN has to be turned on for it, and it usually needs a wired connection."); return 1;
         }
         if(!remote_launch_wait && remote_fd<0 && remote_hosts[remote_host].seen && now-remote_hosts[remote_host].seen<4000) { remote_wake_deadline=0; int op=home_pending_launch?DSWR_LAUNCH:DSWR_LIST; home_pending_launch=0; dswr_begin(op,now,0); changed=1; }
         return changed;
@@ -470,26 +483,24 @@ static void dswr_draw(void) {
     picker_pointer=1; picker_held=home_held=-1;
     dswc_home_paint();
     picker_pointer=pointer; picker_held=held; home_held=home_hold;
-    const px_t fg=RGB(235,240,247),dim=RGB(153,166,189);
+    const px_t fg=RGB(235,240,247);
     gfx_rrect(0,0,854,480,0,RGB(0,0,0),144);
     gfx_rrect(DSWR_POP_X,DSWR_POP_Y,DSWR_POP_W,DSWR_POP_BOTTOM-DSWR_POP_Y,6,RGB(37,38,40),256);
     gfx_rrect_outline(DSWR_POP_X,DSWR_POP_Y,DSWR_POP_W,DSWR_POP_BOTTOM-DSWR_POP_Y,6,1,RGB(77,79,82));
-    const char *title=remote_page==DSWR_START?"Start Game?":remote_page==DSWR_REPLACE?"Replace the Running Game?":remote_page==DSWR_ERROR?"Cannot Start Game":"Starting Game";
-    gfx_text(&font_picker_row,206,DSWR_POP_Y+43,title,fg);
     char words[192]; snprintf(words,sizeof words,"%s",remote_note);
-    char line[192]={0}; unsigned used=0; int y=DSWR_POP_Y+77;
+    char line[192]={0}; unsigned used=0; int y=DSWR_POP_Y+43;
     for(char *word=strtok(words," ");word;word=strtok(0," ")) {
         unsigned n=(unsigned)strlen(word);
         char candidate[192]; snprintf(candidate,sizeof candidate,"%s%s%s",line,used?" ":"",word);
         if(used && gfx_text_w(&font_picker_row,candidate)>442) {
-            dswc_text_fit(&font_picker_row,206,y,line,442,dim); y+=24; used=0; line[0]=0;
+            dswc_text_fit(&font_picker_row,206,y,line,442,fg); y+=24; used=0; line[0]=0;
             if(y>DSWR_POP_BUTTON_Y-23) break;
         }
         if(used && used+1<sizeof line) line[used++]=' ';
         unsigned room=(unsigned)sizeof line-used-1; if(n>room) n=room;
         memcpy(line+used,word,n); used+=n; line[used]=0;
     }
-    if(used && y<=DSWR_POP_BUTTON_Y-23) dswc_text_fit(&font_picker_row,206,y,line,442,dim);
+    if(used && y<=DSWR_POP_BUTTON_Y-23) dswc_text_fit(&font_picker_row,206,y,line,442,fg);
     gfx_fill(DSWR_POP_X,DSWR_POP_BUTTON_Y,DSWR_POP_W,1,RGB(77,79,82));
     int choices=remote_page==DSWR_START || remote_page==DSWR_REPLACE;
     if(choices) gfx_fill(DSWR_POP_X+DSWR_POP_W/2,DSWR_POP_BUTTON_Y,1,DSWR_POP_BOTTOM-DSWR_POP_BUTTON_Y,RGB(77,79,82));
@@ -498,7 +509,7 @@ static void dswr_draw(void) {
         int held=remote_popup_held==i;
         if(held) gfx_rrect(x,DSWR_POP_BUTTON_Y+1,w,DSWR_POP_BOTTOM-DSWR_POP_BUTTON_Y-1,3,RGB(38,72,102),256);
         else if(!picker_pointer && (choices?remote_popup_focus==i:1)) gfx_rrect_outline(x-2,DSWR_POP_BUTTON_Y-2,w+4,DSWR_POP_BOTTOM-DSWR_POP_BUTTON_Y+4,4,2,RGB(92,184,255));
-        const char *label=choices?(i?"Start":"Cancel"):remote_page==DSWR_ERROR?"OK":"Cancel";
+        const char *label=choices?(i?(remote_page==DSWR_REPLACE?"Close It":"Start"):"Cancel"):remote_page==DSWR_ERROR?"OK":"Cancel";
         gfx_text(&font_picker_row,x+(w-gfx_text_w(&font_picker_row,label))/2,DSWR_POP_BUTTON_Y+32,label,held?RGB(92,184,255):fg);
     }
     // Button artwork belongs in the same bottom-right guide as every page.

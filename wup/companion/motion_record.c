@@ -27,7 +27,7 @@ static void screen(unsigned stage,int recording,unsigned seconds) {
     gfx_text(&font_picker_row,40,190,!recording && stage>=6?"Hold still. Move only when Recording starts.":stages[stage].action,RGB(235,240,247));
     snprintf(title,sizeof title,"%s: %u seconds",recording?"Recording":"Get ready",seconds);
     gfx_text(&font_picker_row,40,265,title,RGB(153,166,189));
-    gfx_text(&font_picker_detail,40,425,"B Cancel - no game connection is needed for this test",RGB(153,166,189));
+    gfx_text(&font_picker_detail,40,425,"B Back",RGB(153,166,189));
     gfx_present_all();
 }
 static void sample(FILE *log,unsigned stage,uint32_t start,uint32_t *last_seq,uint32_t *last_input) {

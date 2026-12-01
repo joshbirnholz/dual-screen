@@ -16,7 +16,7 @@ static unsigned hello_offset, remaining, prefix_bytes;
 static uint8_t header[6], prefix[1024], hello_bytes[64];
 static uint32_t connect_at;
 static struct in_addr selected_address;
-static char session_notice[192];
+static char session_notice[192], connect_name[64];
 enum { PICKER_X=51,PICKER_W=752,PICKER_TOP=67,PICKER_ROW=67,PICKER_STEP=69,PICKER_VISIBLE=5,HOME_HOST_ROWS=3 };
 static int dswc_home_rows(void);
 static int dswc_picker_row(int x,int y) {
@@ -108,6 +108,12 @@ static void dswc_reset_control(const char *notice) {
     remaining=prefix_bytes=hello_offset=0;
     snprintf(session_notice,sizeof session_notice,"%s",notice);
 }
+// Says what happened to the connection, naming the device as every other
+// message does: "Could not connect to " + name + ".".
+static void dswc_drop(const char *before,const char *after) {
+    char notice[192]; snprintf(notice,sizeof notice,"%s%s%s",before,connect_name,after);
+    dswc_reset_control(notice);
+}
 static void dswc_init(void) {
     dswr_init();
     browser=socket(AF_INET,SOCK_DGRAM,0);
@@ -115,7 +121,7 @@ static void dswc_init(void) {
     if (browser<0 || bind(browser,(struct sockaddr *)&a,sizeof a)<0) {
         if (browser>=0) close(browser);
         browser=-1;
-        snprintf(session_notice,sizeof session_notice,"Cannot listen for Dualscreen hosts.");
+        snprintf(session_notice,sizeof session_notice,"Could not look for devices on the network.");
     }
 }
 static int dswc_allowed(const struct sockaddr_in *from) {
@@ -124,40 +130,39 @@ static int dswc_allowed(const struct sockaddr_in *from) {
 static void dswc_connect(uint32_t now) {
     if (!hosts[selected].seen || hosts[selected].beacon.version!=DSWC_PROTOCOL || !hosts[selected].beacon.available) return;
     dswr_cancel(); home_rpc=0;
-    dswc_reset_control("Opening connection...");
-    dswc_draw();
+    dswc_reset_control("");
+    snprintf(connect_name,sizeof connect_name,"%s",hosts[selected].beacon.device);
     control=socket(AF_INET,SOCK_STREAM,0);
     int one=1;
-    if (control<0 || ioctl(control,FIONBIO,&one)<0) { dswc_reset_control("Could not open a connection."); return; }
+    if (control<0 || ioctl(control,FIONBIO,&one)<0) { dswc_drop("Could not connect to ","."); return; }
     struct sockaddr_in a={0}; a.sin_family=AF_INET; a.sin_port=htons(hosts[selected].beacon.port);
     a.sin_addr=hosts[selected].address; selected_address=a.sin_addr;
-    snprintf(session_notice,sizeof session_notice,"Connecting to %s... B Cancel",inet_ntoa(a.sin_addr));
+    snprintf(session_notice,sizeof session_notice,"Connecting to %s...",connect_name);
     dswc_draw();
     if (connect(control,(struct sockaddr *)&a,sizeof a)<0 && errno!=EINPROGRESS) {
-        dswc_reset_control("Could not connect to that host."); return;
+        dswc_drop("Could not connect to ","."); return;
     }
     connecting=1; connect_at=now; hello_sent=(int)dswc_hello(hello_bytes);
 }
 static int dswc_control(uint32_t now, int video_active) {
     if (control<0) return 0;
     if (!video_active && now-connect_at>(welcomed?10000u:5000u)) {
-        dswc_reset_control(welcomed?"The host did not start video. Try again.":"The host did not answer."); return 0;
+        dswc_drop("",welcomed?" did not start the game.":" did not answer."); return 0;
     }
     if (connecting) {
         fd_set writes; FD_ZERO(&writes); FD_SET(control,&writes); struct timeval timeout={0};
         if (select(control+1,0,&writes,0,&timeout)<=0) return 0;
         int error=0; socklen_t size=sizeof error;
         if (getsockopt(control,SOL_SOCKET,SO_ERROR,&error,&size)<0 || error) {
-            dswc_reset_control("Could not connect to that host."); return 0;
+            dswc_drop("Could not connect to ","."); return 0;
         }
         connecting=0;
-        if(!video_active) { snprintf(session_notice,sizeof session_notice,"Requesting session... B Cancel"); dswc_draw(); }
     }
     if (hello_offset<(unsigned)hello_sent) {
         int n=send(control,hello_bytes+hello_offset,(unsigned)hello_sent-hello_offset,MSG_DONTWAIT);
         if (n>0) hello_offset+=(unsigned)n;
         else if (n==0 || (errno!=EAGAIN && errno!=EWOULDBLOCK)) {
-            dswc_reset_control("Connection closed."); return video_active?-1:0;
+            dswc_drop("Disconnected from ","."); return video_active?-1:0;
         }
         if (hello_offset<(unsigned)hello_sent) return 0;
     }
@@ -169,12 +174,12 @@ static int dswc_control(uint32_t now, int video_active) {
         if (want>sizeof discard) want=sizeof discard;
         int n=recv(control,remaining?discard:header+header_bytes,want,MSG_DONTWAIT);
         if (n<0 && (errno==EAGAIN || errno==EWOULDBLOCK)) break;
-        if (n<=0) { dswc_reset_control("Disconnected from host."); return video_active?-1:0; }
+        if (n<=0) { dswc_drop("Disconnected from ","."); return video_active?-1:0; }
         if (!remaining) {
             header_bytes+=n;
             if (header_bytes<6) continue;
             remaining=dswc_u32(header); prefix_bytes=0;
-            if (remaining>8*1024*1024) { dswc_reset_control("Invalid host message."); return video_active?-1:0; }
+            if (remaining>8*1024*1024) { dswc_drop("Disconnected from ","."); return video_active?-1:0; }
             if (remaining) continue;
         } else {
             unsigned copy=(unsigned)n;
@@ -184,16 +189,15 @@ static int dswc_control(uint32_t now, int video_active) {
         }
         unsigned type=dswc_u16(header+4); header_bytes=0;
         if (type==10) {
-            if (prefix_bytes<2 || dswc_u16(prefix)!=DSWC_PROTOCOL) { dswc_reset_control("Update both devices to the same Dualscreen build."); return video_active?-1:0; }
+            if (prefix_bytes<2 || dswc_u16(prefix)!=DSWC_PROTOCOL) { dswc_drop(""," is on a different build of Dualscreen than this GamePad."); return video_active?-1:0; }
             welcomed=1;
-            snprintf(session_notice,sizeof session_notice,"Waiting for video... B Cancel");
         } else if (type==11) {
             const uint8_t *p=prefix; unsigned size=prefix_bytes; char reason[192];
-            if (!dswc_string(&p,&size,reason,sizeof reason)) snprintf(reason,sizeof reason,"This host could not accept the GamePad.");
+            if (!dswc_string(&p,&size,reason,sizeof reason)) snprintf(reason,sizeof reason,"%s could not take the GamePad.",connect_name);
             dswc_reset_control(reason); return video_active?-1:0;
         } else if (type==31 && welcomed) {
             dswr_grant(prefix,prefix_bytes,selected_address.s_addr,now);
-        } else if (type==3) { dswc_reset_control("The host ended this session."); return video_active?-1:0; }
+        } else if (type==3) { dswc_drop(""," ended the session."); return video_active?-1:0; }
     }
     return 0;
 }
@@ -201,7 +205,7 @@ static int dswc_poll(uint32_t now, unsigned pressed, int video_active) {
     int changed=0,remote_handled=0;
     if(video_active && remote_launch_wait) { remote_launch_wait=0; remote_page=DSWR_OFF; }
     if (!video_active && control>=0 && (pressed&WUP_B)) {
-        dswc_reset_control("Connection cancelled.");
+        dswc_reset_control("");
         remote_launch_wait=0; remote_page=DSWR_OFF; home_launch=home_pending_launch=0;
         dswc_draw(); return 1;
     }

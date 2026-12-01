@@ -23,12 +23,12 @@ static void dswu_idle(void) {
     if((wup_buttons()&(WUP_B|WUP_HOME)) || (dswc_touch_guide(0)&WUP_B)) update_cancel=1;
     if((uint32_t)(wup_us()-update_draw_at)>200000u) { update_draw_at=wup_us(); dswu_draw(); }
 }
-static int dswu_choice(int install) {
-    update_action=install?"Update":"OK"; dswu_draw();
+static int dswu_choice(void) {
+    update_action="OK"; dswu_draw();
     unsigned held=wup_buttons();
     for(;;) {
         unsigned buttons=wup_buttons(),pressed=buttons&~held; held=buttons;
-        pressed|=dswc_touch_guide(install?"Update":"OK");
+        pressed|=dswc_touch_guide("OK");
         if(pressed&(WUP_B|WUP_HOME)) { update_action=0; return 0; }
         if(pressed&WUP_A) { update_action=0; return 1; }
         wup_sleep(10);
@@ -128,24 +128,25 @@ static int dswu_poll(void) {
     wup_https_opts options={0}; options.timeout_ms=7000; options.idle=dswu_idle;
     int status,ok;
     char title[96]; snprintf(title,sizeof title,"GamePad Update Available: %s",manifest.version);
-    update_title=title; update_detail="Update Dualscreen, then reopen it from the Homebrew Menu."; dswu_draw();
-    if(!dswu_choice(1)) return 0;
+    update_title=title; update_detail="Dualscreen will need to be reopened from the Homebrew Menu after it updates."; dswu_draw();
+    if(!dswu_choice()) return 0;
     snprintf(temporary,sizeof temporary,"%s.update",path);
     FILE *file=fopen(temporary,"wb");
-    if(!file) { update_title="Could Not Save the Update"; update_detail="The installed app has not changed."; dswu_draw(); dswu_choice(0); return 0; }
-    update_title="Downloading Update..."; update_detail="Keep the GamePad powered on. Back cancels the download.";
+    if(!file) { update_title="Could Not Save the Update"; update_detail="It will be offered again the next time Dualscreen opens."; dswu_draw(); dswu_choice(); return 0; }
+    update_title="Downloading Update..."; update_detail="";
     update_total=manifest.size; update_cancel=0; dswu_draw();
     dswu_download download={file,0,&manifest};
     status=wup_https_get(DSWU_RELEASE "dualscreen-gamepad.wup",&options,dswu_file_body,&download);
     ok=status==200 && download.size==manifest.size && !update_cancel;
     if(fclose(file)) ok=0;
-    if(ok) { update_title="Verifying Update..."; update_detail="Checking the saved download before installing it."; dswu_draw(); ok=dswu_verify(temporary,&manifest); }
+    if(ok) { update_title="Installing Update..."; update_detail=""; dswu_draw(); ok=dswu_verify(temporary,&manifest); }
     if(ok) ok=rename(temporary,path)==0; // LittleFS atomically replaces the old app.
     if(!ok) {
         remove(temporary); update_total=0;
-        update_title=update_cancel?"Update Cancelled":"Could Not Install the Update";
-        update_detail="The installed app has not changed. Try again next time."; dswu_draw(); dswu_choice(0); return 0;
+        if(update_cancel) return 0; // Back was pressed: straight to Home.
+        update_title="Could Not Install the Update";
+        update_detail="It will be offered again the next time Dualscreen opens."; dswu_draw(); dswu_choice(); return 0;
     }
     update_total=0; update_title="Update Installed"; update_detail="Open Dualscreen again from the Homebrew Menu.";
-    dswu_draw(); dswu_choice(0); return 1;
+    dswu_draw(); dswu_choice(); return 1;
 }

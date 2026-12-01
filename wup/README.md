@@ -15,7 +15,7 @@ Update the SteamOS or Windows host through **Settings → System → Check for U
 Download [the GamePad companion](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad.wup) and copy it to `/apps/dualscreen.wup` with the Homebrew Menu's FTP server. Motion initializes automatically from the GamePad's factory values at each launch. No separate setup app or calibration file is required. [Motion Setup](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad-motion-setup.wup) is an optional troubleshooting utility. No firmware is bundled or replaced.
 
 Install v0.8.13 or later manually once to enable self-updates. On later launches the
-GamePad checks the nightly release over HTTPS in the background and offers **Update** or **Back**
+GamePad checks the nightly release over HTTPS in the background and offers **OK** (update) or **Back**
 when a newer GamePad version is available. Home opens immediately; only an available update opens a prompt, while Home
 is idle. Failed or offline checks stay silent. Downloads and installation run
 only after choosing Update, before connecting to a host. From v0.8.16, the background worker requests network time when no clock was

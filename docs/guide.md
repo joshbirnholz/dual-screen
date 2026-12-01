@@ -1307,7 +1307,7 @@ itself.
 Install GamePad v0.8.13 manually once. From v0.8.14, Home opens immediately while an update check runs in the
 background. Only an available update opens a download/install prompt, while
 Home is idle. Use **A** or
-touch **Update**, or **B** to leave it for later. Reopen Dualscreen from the
+touch **OK** to update, or **B** to leave it for later. Reopen Dualscreen from the
 Homebrew Menu after installation. Failed checks do not prevent connecting to
 hosts; an unverified or incomplete download does not replace the installed app.
 From v0.8.16, the background updater requests network time if the menu supplied no clock and retries transient failures, while retaining HTTPS certificate checks. If an older app never offers updates, install the current GamePad app manually once.

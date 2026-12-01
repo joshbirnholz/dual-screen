@@ -953,6 +953,12 @@ void HostSession::handle_message(MessageType type, const std::vector<uint8_t>& p
                 auto stream = std::make_unique<GamePadStream>();
                 std::string error;
                 if (!stream->start(companion_.peer_address(), &error)) {
+                    // The module's own reason (a missing library, its ABI) is
+                    // for the log; the player is told what it means.
+                    log_warn("could not stream to the GamePad: " + error);
+                    const std::string us = config_.device_name.empty() ? std::string("This device")
+                                                                       : config_.device_name;
+                    error = us + " can't stream to the GamePad.";
                     RejectMessage reject; reject.reason = error;
                     std::vector<uint8_t> out; encode_reject(reject, out); companion_.send(out);
                     std::vector<uint8_t> ignored; companion_.pump(ignored, nullptr);
