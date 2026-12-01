@@ -474,9 +474,9 @@ keeps the text, the cursor, the character limit and the key maps, on a
 headless display that never draws: Dualscreen lays the keys out on its own
 grid and draws them with its own renderer, font and accent into the GamePad's
 streamed menu overlay. Nothing new runs on the GamePad. The television keeps
-the ordinary popup. While the keyboard is open the GamePad's X, Y and L3 are
-sent as menu Quit, Reset and Minus, which the keyboard reads as Cancel, Space
-and Shift. Each press tells App which menu sound it earned
+the ordinary popup. The GamePad's X and Y are menu Quit and Reset, as in any
+menu, and while the keyboard is open L3 is sent as menu Minus: the keyboard
+reads them as Cancel, Space and Shift. Each press tells App which menu sound it earned
 (`take_hosted_keyboard_sound()`); while the keyboard is open those are the
 only menu sounds, played on the PC and mixed into the GamePad's audio, and the
 GamePad's follow the PC's **Sound Effects** setting.
