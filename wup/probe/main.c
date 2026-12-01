@@ -64,6 +64,11 @@ static void send_peer(const void *p, unsigned n, void *ctx) {
 static void send_camera_peer(const void *p,unsigned n,void *ctx) {
     (void)ctx; if(connected) sendto(fd,p,n,MSG_DONTWAIT,(struct sockaddr *)&peer,sizeof peer);
 }
+static uint32_t camera_restart_at;
+static int send_camera_part(const void *p,unsigned n,void *ctx) {
+    (void)ctx;
+    return connected && sendto(fd,p,n,MSG_DONTWAIT,(struct sockaddr *)&peer,sizeof peer)==(ssize_t)n ? 0 : -1;
+}
 #endif
 static void draw(void) {
 #ifdef DSWP_NORMAL_CLIENT
@@ -141,7 +146,10 @@ static void packet(const uint8_t *p, unsigned n, const struct sockaddr_in *from,
     else if(n==DSWN_WRITE_PACKET && p[0]=='W' && p[1]==1 && !p[2] && !p[3]) { dswn_write_command(dswp_u32(p+4),p+8,p+8+DSWN_BYTES); return; }
     else if(n==8 && p[0]=='X' && p[1]==1 && !p[2] && !p[3]) { dswn_write_cancel(dswp_u32(p+4)); return; }
     else if(n==8 && p[0]=='J' && p[1]==1 && !p[2] && !p[3]) { dswn_ack(dswp_u32(p+4)); return; }
-    else if (n==4 && p[0]=='K') { if(camera_open) wup_camera_encode_restart(); return; }
+    else if (n==4 && p[0]=='K') {
+        if(now-camera_restart_at>=200u) { dswc_camera_restart(); camera_restart_at=now; }
+        return;
+    }
 #endif
     else if (n==1 && p[0]=='Q') { disconnect_peer(); return; }
     #ifdef DSWP_NORMAL_CLIENT
@@ -312,7 +320,7 @@ int main(void) {
         }
 #endif
 #ifdef DSWP_NORMAL_CLIENT
-        if(connected) { dswc_camera_tick(send_camera_peer,0); dswn_tick(send_camera_peer,0,now); }
+        if(connected) { dswc_camera_tick(send_camera_part,0); dswn_tick(send_camera_peer,0,now); }
 #endif
         if (connected && now-last_log>=1000) {
             // Send to the actual sender, so diagnostics appear live in its

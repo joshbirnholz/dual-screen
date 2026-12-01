@@ -2,35 +2,50 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-static int opens,closes,restarts,available,open_error,change_run;
-static unsigned run=1,size=9000,sends,last_frame,last_run;
+static int opens,closes,restarts,available,open_error,room=16,refuse;
+static unsigned run=1,size=9000,sends,last_frame,last_run,last_part,reads;
 static int wup_camera_encode_open(void) { ++opens; return open_error; }
 static void wup_camera_encode_close(void) { ++closes; }
 static void wup_camera_encode_restart(void) { ++restarts; ++run; }
 static unsigned wup_camera_encode_starts(void) { return run; }
+static int wup_net_tx_room(void) { return room; }
 static int wup_camera_encode_read(void *out,int capacity) {
-    assert(capacity>= (int)size); if(!available) return 0; available=0;
-    memset(out,0x5a,size); if(change_run) { ++run; change_run=0; } return (int)size;
+    assert(capacity>=(int)size); if(!available) return 0; --available; ++reads;
+    memset(out,0x5a,size); return (int)size;
 }
 static void dswp_put32(uint8_t *p,uint32_t v) { for(int i=0;i<4;++i) p[i]=(uint8_t)(v>>(8*i)); }
 #include "../companion/camera.h"
-static void send_packet(const void *bytes,unsigned n,void *context) {
+static int send_packet(const void *bytes,unsigned n,void *context) {
     const uint8_t *p=bytes; assert(context==&sends); assert(p[0]=='C');
     assert(n>8 && n<=1032 && p[2]<p[3]);
+    if(refuse) { --refuse; return -1; }
     for(unsigned i=8;i<n;++i) assert(p[i]==0x5a);
-    last_run=p[1]; last_frame=p[4]|p[5]<<8|p[6]<<16|p[7]<<24; ++sends;
+    last_run=p[1]; last_part=p[2]; last_frame=p[4]|p[5]<<8|p[6]<<16|p[7]<<24; ++sends;
+    return 0;
 }
 int main(void) {
     dswc_camera_tick(send_packet,&sends); assert(!sends);
-    open_error=-1; dswc_camera_set(1); assert(!camera_open && !camera_bytes);
+    open_error=-1; dswc_camera_set(1); assert(!camera_open && !camera_bytes && !camera_spare);
     open_error=0; dswc_camera_set(1); dswc_camera_set(1); assert(opens==2 && camera_open);
+    // A 9000-byte frame: 9 parts, at most 4 a tick.
     available=1; dswc_camera_tick(send_packet,&sends); assert(sends==4 && last_frame==0 && last_run==1);
-    dswc_camera_tick(send_packet,&sends); assert(sends==8);
+    // The encoder is drained even while a frame is going out: the frame that
+    // ends meanwhile is dropped and its number skipped.
+    available=1; dswc_camera_tick(send_packet,&sends); assert(reads==2 && sends==8 && last_frame==0);
     dswc_camera_tick(send_packet,&sends); assert(sends==9 && !camera_size);
-    size=10; available=1; dswc_camera_tick(send_packet,&sends); assert(last_frame==1);
+    size=10; available=1; dswc_camera_tick(send_packet,&sends); assert(last_frame==2);
+    // No room in the radio's queue: nothing goes out until there is.
+    size=3000; available=1; room=DSWC_CAMERA_ROOM; dswc_camera_tick(send_packet,&sends); assert(sends==10 && camera_size);
+    room=16; dswc_camera_tick(send_packet,&sends); assert(sends==13 && !camera_size && last_frame==3);
+    // A part the socket refuses goes again next tick, not skipped.
+    available=1; refuse=1; dswc_camera_tick(send_packet,&sends); assert(sends==13 && camera_sent==0);
+    dswc_camera_tick(send_packet,&sends); assert(sends==16 && last_part==2 && last_frame==4);
+    // A new encoder start numbers its frames from 0.
     ++run; available=1; dswc_camera_tick(send_packet,&sends); assert(last_frame==0 && last_run==2);
-    change_run=available=1; unsigned previous=sends; dswc_camera_tick(send_packet,&sends);
-    assert(sends==previous && restarts==1);
-    dswc_camera_set(0); dswc_camera_set(0); assert(closes==1 && !camera_bytes && !camera_open);
-    puts("GamePad camera capture: on-demand lifecycle, bounded fragments and encoder-run recovery passed");
+    // The host asks for a restart: the half-sent frame is abandoned.
+    available=1; size=9000; dswc_camera_tick(send_packet,&sends); assert(camera_size);
+    dswc_camera_restart(); assert(restarts==1 && !camera_size);
+    available=1; dswc_camera_tick(send_packet,&sends); assert(last_frame==0 && last_run==3);
+    dswc_camera_set(0); dswc_camera_set(0); assert(closes==1 && !camera_bytes && !camera_spare && !camera_open);
+    puts("GamePad camera capture: on-demand lifecycle, constant draining, radio room, resent parts and restarts passed");
 }
