@@ -1775,7 +1775,14 @@ struct App::Impl {
     // What the judge decided, played -- and, with a companion mirroring the
     // menu, sent for it to play too. A companion does the reverse: while it
     // is in a session the host's sounds are the ones it plays.
-    void play_ui_sound(UiSound sound, const UiSoundView& view);
+    // `bump`: the way a Bump went, when not the judge's -- the GamePad
+    // keyboard's. `keyboard`: the GamePad keyboard earned it, so it goes to
+    // the pad wherever the keyboard is open.
+    void play_ui_sound(UiSound sound, const UiSoundView& view,
+                       std::optional<UiAction> bump = std::nullopt, bool keyboard = false);
+    // The GamePad keyboard was open at the last sound check: while it stays
+    // open, its own sounds are the only ones a press makes.
+    bool keyboard_sounding = false;
     bool host_decides_sounds() const {
         return is_companion() && (state == State::Companion || state == State::Menu);
     }
@@ -7397,19 +7404,28 @@ UiSoundView App::Impl::sound_view() const {
     return view;
 }
 
-void App::Impl::play_ui_sound(UiSound sound, const UiSoundView& view) {
+void App::Impl::play_ui_sound(UiSound sound, const UiSoundView& view, std::optional<UiAction> bump,
+                               bool keyboard) {
     if (host_decides_sounds()) return;
     ui_sounds.play(sound);
     // A bump is seen as well as heard: the ring jiggles the way it was
     // pushed -- on the other device's drawing of the menu too.
     uint8_t bump_direction = 0;
     if (sound == UiSound::Bump) {
-        start_menu_bump(ui_sound_judge.bump_direction());
-        bump_direction = bump_direction_to_wire(ui_sound_judge.bump_direction());
+        const UiAction way = bump.value_or(ui_sound_judge.bump_direction());
+        start_menu_bump(way);
+        bump_direction = bump_direction_to_wire(way);
     }
+    // A GamePad has no Settings of its own: this device's Sound Effects
+    // switch is the one it goes by. Another device's companion goes by its
+    // own, and is sent everything.
+    const bool to_gamepad = host_session && host_session->is_gamepad_companion();
+    if (to_gamepad && !settings.ui_sounds) return;
     // Anything over the game is the session's, whichever device is showing
-    // it: the menu is drawn on both, and its sounds are heard on both.
-    if (host_session && host_session->has_companion() && (view.menu || view.in_game)) {
+    // it: the menu is drawn on both, and its sounds are heard on both. The
+    // GamePad keyboard is typed on the pad, wherever it was opened from.
+    if (host_session && host_session->has_companion() &&
+        (view.menu || view.in_game || (keyboard && to_gamepad))) {
         host_session->publish_menu_sound(static_cast<net::MenuSound>(ui_sound_to_wire(sound)), bump_direction);
     }
 }
@@ -8974,6 +8990,7 @@ int App::run(const AppOptions& options) {
     } else if (options.start_screen == "hosts") {
         impl.start_companion(ScreenId::Bottom);
     } else if (options.start_screen == "gamepad-keyboard-preview" || options.start_screen == "gamepad-keyboard-ok-preview" ||
+               options.start_screen == "gamepad-keyboard-caps-preview" ||
                options.start_screen.rfind("gamepad-keyboard-preview-",0)==0 ||
                options.start_screen.rfind("gamepad-keyboard-ok-preview-",0)==0) {
         impl.keyboard_preview=true;
@@ -8988,6 +9005,12 @@ int App::run(const AppOptions& options) {
         dialog.kind=ExternalGameDialogKind::Keyboard; dialog.serial=1;
         dialog.title="Enter a name for your horse."; dialog.text="Epona"; dialog.max_length=9;
         impl.game_dialog_screen.show(dialog); impl.state=Impl::State::GameDialog;
+        if(options.start_screen.rfind("gamepad-keyboard-caps-preview",0)==0) {
+            // Caps Lock on, the cursor at the start: Backspace and Return dim.
+            std::vector<UiAction> caps{UiAction::MenuMinus,UiAction::MenuMinus};
+            caps.insert(caps.end(),5,UiAction::PageUp);
+            impl.game_dialog_screen.update(caps,{},854,480);
+        }
         if(options.start_screen.rfind("gamepad-keyboard-ok-preview",0)==0) {
             set_menu_cursor_shown(true);
             std::vector<UiAction> select_ok(11,UiAction::Right);
@@ -10193,9 +10216,18 @@ int App::run(const AppOptions& options) {
             const UiSoundView view = impl.sound_view();
             // Nothing for a press that closes the app: the sound would be cut
             // off part way through as it goes.
-            if (const std::optional<UiSound> sound = impl.ui_sound_judge.observe(view, now_seconds);
-                sound && impl.running) {
-                impl.play_ui_sound(*sound, view);
+            // The GamePad keyboard says what each press did -- a key typed,
+            // the cursor moved, OK -- which the judge cannot see. While it is
+            // open its sounds are the only ones, so none is heard twice; the
+            // judge still looks, to keep up, and has the press that opened it.
+            const std::optional<HostedKeyboardSound> keyboard_sound = take_hosted_keyboard_sound();
+            const bool typing = hosted_keyboard_open() && impl.keyboard_sounding;
+            impl.keyboard_sounding = hosted_keyboard_open();
+            const std::optional<UiSound> judged = impl.ui_sound_judge.observe(view, now_seconds);
+            if (keyboard_sound && impl.running) {
+                impl.play_ui_sound(keyboard_sound->sound, view, keyboard_sound->direction, true);
+            } else if (judged && !typing && impl.running) {
+                impl.play_ui_sound(*judged, view);
             }
             if (impl.companion_session) {
                 net::MenuSoundMessage from_host;

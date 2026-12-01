@@ -5,11 +5,11 @@
 #include "ui/ui_theme.hpp"
 #include "ui/text_entry.hpp"
 #include "ui/control_guide.hpp"
+#include <chrono>
+#include "audio/ui_sounds.hpp"
+#include "ui/ui_icons.hpp"
 #ifdef DS_HOSTED_KEYBOARD
 #include <lvgl.h>
-// LVGL 9.2.2 has no public button-rectangle accessor. This read-only adapter
-// is isolated here and tied to the pinned version; layout/editing remain LVGL's.
-#include <src/widgets/buttonmatrix/lv_buttonmatrix_private.h>
 #endif
 
 namespace ds {
@@ -17,6 +17,14 @@ namespace {
 bool enabled=false, rendering=false;
 unsigned active=0;
 const ButtonGlyphSheet* glyphs=nullptr;
+// The last thing a keyboard did that earns a sound, for App to play: see
+// take_hosted_keyboard_sound().
+std::optional<HostedKeyboardSound> pending_sound;
+void earn(UiSound sound,UiAction direction=UiAction::Up) { if(enabled) pending_sound=HostedKeyboardSound{sound,direction}; }
+// Every map has the same 48 keys: four rows of 11, then the bottom row's
+// accents, Shift, symbols and Space.
+constexpr int kKeys=48;
+constexpr int kAccentsKey=2+44, kShiftKey=2+45, kSymbolsKey=2+46, kSpaceKey=2+47;
 struct Placement {
     float scale,x,y;
     PixelRect rect(float rx,float ry,float w,float h) const { return {x+rx*scale,y+ry*scale,w*scale,h*scale}; }
@@ -31,11 +39,13 @@ PixelRect grid_rect(int column,int row,int columns=1,int rows=1) {
     const float bottom=std::round((row+rows)*213.f/5.f)-key_gap;
     return {36.f+column*64.f,223.f+top,columns*64.f-key_gap,bottom-top};
 }
+#ifdef DS_HOSTED_KEYBOARD
 Color key_ink(const Color& fill) {
     const auto linear=[](float c) { return c<=.04045f?c/12.92f:std::pow((c+.055f)/1.055f,2.4f); };
     const float luminance=.2126f*linear(fill.r)+.7152f*linear(fill.g)+.0722f*linear(fill.b);
     return luminance>.179f?Color{0,0,0,1}:Color{1,1,1,1};
 }
+#endif
 
 }
 void set_hosted_keyboard_enabled(bool on) { enabled=on && hosted_keyboard_supported(); }
@@ -43,6 +53,7 @@ bool hosted_keyboard_enabled() { return enabled; }
 void set_hosted_keyboard_rendering(bool on,const ButtonGlyphSheet* sheet) { rendering=on; glyphs=sheet; }
 bool hosted_keyboard_rendering() { return rendering; }
 bool hosted_keyboard_open() { return enabled && active!=0; }
+std::optional<HostedKeyboardSound> take_hosted_keyboard_sound() { auto sound=pending_sound; pending_sound.reset(); return sound; }
 bool hosted_keyboard_supported() {
 #ifdef DS_HOSTED_KEYBOARD
     return true;
@@ -54,11 +65,26 @@ struct TouchKeyboard::Impl {
     int focus=2;
     bool done=false,cancelled=false;
     std::size_t maximum=0;
+    // Every field is one line today: Return has nothing to add to one, so
+    // it is shown but not available, and OK is what confirms.
+    bool multiline=false;
+    TouchKeyboardPage page=TouchKeyboardPage::Letters;
+    TouchKeyboardShift shift=TouchKeyboardShift::Off;
     std::vector<GuideHit> guide_hits;
+    Texture icons; bool icons_tried=false;
+    // A direction that moved nothing, and when, so a held one bumps once.
+    std::optional<UiAction> blocked;
+    std::chrono::steady_clock::time_point blocked_at{};
 #ifdef DS_HOSTED_KEYBOARD
     lv_obj_t *screen=nullptr,*keyboard=nullptr,*field=nullptr;
-    lv_buttonmatrix_t* matrix() const { return reinterpret_cast<lv_buttonmatrix_t*>(keyboard); }
     void layout() const { lv_obj_update_layout(keyboard); }
+    void apply_mode() {
+        const bool upper=shift!=TouchKeyboardShift::Off;
+        lv_keyboard_set_mode(keyboard,page==TouchKeyboardPage::Symbols?LV_KEYBOARD_MODE_SPECIAL:
+            page==TouchKeyboardPage::Accents?(upper?LV_KEYBOARD_MODE_USER_2:LV_KEYBOARD_MODE_USER_1):
+            (upper?LV_KEYBOARD_MODE_TEXT_UPPER:LV_KEYBOARD_MODE_TEXT_LOWER));
+        layout();
+    }
     static void event(lv_event_t* event) {
         auto* self=static_cast<Impl*>(lv_event_get_user_data(event));
         if(lv_event_get_code(event)==LV_EVENT_READY) self->done=true;
@@ -75,25 +101,31 @@ const char* const lower[]={
  "q","w","e","r","t","y","u","i","o","p","/","\n",
  "a","s","d","f","g","h","j","k","l",":","'","\n",
  "z","x","c","v","b","n","m",",",".","?","!","\n",
- "ENG","ABC","1#"," ",""};
+ "ENG","SHIFT","1#"," ",""};
 const char* const upper[]={
  "1","2","3","4","5","6","7","8","9","0","-","\n",
  "Q","W","E","R","T","Y","U","I","O","P","/","\n",
  "A","S","D","F","G","H","J","K","L",":","'","\n",
  "Z","X","C","V","B","N","M",",",".","?","!","\n",
- "ENG","abc","1#"," ",""};
+ "ENG","SHIFT","1#"," ",""};
 const char* const symbols[]={
  "1","2","3","4","5","6","7","8","9","0","=","\n",
  "@","#","$","%","&","*","(",")","[","]","+","\n",
  "~","`","_","-","/","\\","|","{","}",":",";","\n",
  "€","£","¥","¢","°","©","®","<",">","?","!","\n",
- "ENG","ABC","abc"," ",""};
+ "ENG","SHIFT","1#"," ",""};
 const char* const accents[]={
  "à","á","â","ä","æ","ã","å","ā","ç","ć","č","\n",
  "è","é","ê","ë","ē","ė","ę","ì","í","î","ï","\n",
  "ñ","ń","ò","ó","ô","ö","õ","ø","ō","ù","ú","\n",
  "û","ü","ū","ý","ÿ","ß","œ","š","ž","ł","ğ","\n",
- "ENG","ABC","abc"," ",""};
+ "ENG","SHIFT","1#"," ",""};
+const char* const accents_upper[]={
+ "À","Á","Â","Ä","Æ","Ã","Å","Ā","Ç","Ć","Č","\n",
+ "È","É","Ê","Ë","Ē","Ė","Ę","Ì","Í","Î","Ï","\n",
+ "Ñ","Ń","Ò","Ó","Ô","Ö","Õ","Ø","Ō","Ù","Ú","\n",
+ "Û","Ü","Ū","Ý","Ÿ","ß","Œ","Š","Ž","Ł","Ğ","\n",
+ "ENG","SHIFT","1#"," ",""};
 const std::vector<lv_buttonmatrix_ctrl_t>& controls() {
  static const auto values=[] { std::vector<lv_buttonmatrix_ctrl_t> v(48,static_cast<lv_buttonmatrix_ctrl_t>(1)); v.back()=static_cast<lv_buttonmatrix_ctrl_t>(8); return v; }(); return values;
 }
@@ -102,6 +134,7 @@ const std::vector<lv_buttonmatrix_ctrl_t>& controls() {
 TouchKeyboard::TouchKeyboard(const std::string& initial,std::size_t maximum):impl_(new Impl) {
     ++active;
     impl_->maximum=maximum;
+    (void)initial;
 #ifdef DS_HOSTED_KEYBOARD
     static lv_display_t* display=[] {
         lv_init();
@@ -123,6 +156,7 @@ TouchKeyboard::TouchKeyboard(const std::string& initial,std::size_t maximum):imp
     lv_keyboard_set_map(impl_->keyboard,LV_KEYBOARD_MODE_TEXT_UPPER,upper,controls().data());
     lv_keyboard_set_map(impl_->keyboard,LV_KEYBOARD_MODE_SPECIAL,symbols,controls().data());
     lv_keyboard_set_map(impl_->keyboard,LV_KEYBOARD_MODE_USER_1,accents,controls().data());
+    lv_keyboard_set_map(impl_->keyboard,LV_KEYBOARD_MODE_USER_2,accents_upper,controls().data());
     lv_keyboard_set_textarea(impl_->keyboard,impl_->field);
     lv_keyboard_set_mode(impl_->keyboard,LV_KEYBOARD_MODE_TEXT_LOWER);
     lv_obj_set_pos(impl_->keyboard,0,0);
@@ -157,6 +191,21 @@ void TouchKeyboard::set_text(const std::string& value) {
 #endif
 }
 int TouchKeyboard::focus() const { return impl_->focus; }
+TouchKeyboardPage TouchKeyboard::page() const { return impl_->page; }
+TouchKeyboardShift TouchKeyboard::shift() const { return impl_->shift; }
+std::size_t TouchKeyboard::cursor() const {
+#ifdef DS_HOSTED_KEYBOARD
+    return lv_textarea_get_cursor_pos(impl_->field);
+#else
+    return 0;
+#endif
+}
+bool TouchKeyboard::available(int entry) const {
+    if(entry==1000) return cursor()>0;
+    if(entry==1001) return impl_->multiline;
+    if(entry==kShiftKey) return impl_->page!=TouchKeyboardPage::Symbols;
+    return true;
+}
 PixelRect TouchKeyboard::entry_rect(int entry,float w,float h) const {
     const auto p=placement(w,h);
     if(entry>=1000 && entry<=1002) {
@@ -165,23 +214,25 @@ PixelRect TouchKeyboard::entry_rect(int entry,float w,float h) const {
         return p.rect(740,bounds.y,78,bounds.h);
     }
     if(entry>=2000 && static_cast<std::size_t>(entry-2000)<impl_->guide_hits.size()) return impl_->guide_hits[entry-2000].rect;
-#ifdef DS_HOSTED_KEYBOARD
-    impl_->layout();
-    auto* m=impl_->matrix(); int id=entry-2;
-    if(id>=0 && static_cast<uint32_t>(id)<m->btn_cnt) {
+    const int id=entry-2;
+    if(id>=0 && id<kKeys) {
         const int row=id<44?id/11:4;
         const int column=id<44?id%11:id-44;
         const auto bounds=grid_rect(column,row,id==47?8:1);
         return p.rect(bounds.x,bounds.y,bounds.w,bounds.h);
     }
-#endif
     return {};
+}
+std::vector<int> TouchKeyboard::keys() const {
+    std::vector<int> entries={1000,1001,1002};
+    for(int i=2;i<kKeys+2;++i) entries.push_back(i);
+    return entries;
 }
 int TouchKeyboard::entry_at(float x,float y,float w,float h) const {
 #ifdef DS_HOSTED_KEYBOARD
-    for(int id:{1000,1001,1002}) if(entry_rect(id,w,h).contains(x,y)) return id;
+    // A key that is not available is not there to a finger either.
+    for(int id:keys()) if(entry_rect(id,w,h).contains(x,y)) return available(id)?id:-1;
     for(std::size_t i=0;i<impl_->guide_hits.size();++i) if(impl_->guide_hits[i].rect.contains(x,y)) return 2000+static_cast<int>(i);
-    for(unsigned i=2;i<impl_->matrix()->btn_cnt+2;++i) if(entry_rect(static_cast<int>(i),w,h).contains(x,y)) return static_cast<int>(i);
 #else
     (void)x;(void)y;(void)w;(void)h;
 #endif
@@ -194,23 +245,60 @@ std::string TouchKeyboard::key_label(int entry) const {
     if(entry==0) return "Cancel";
     if(entry==1) return "OK";
 #ifdef DS_HOSTED_KEYBOARD
-    if(entry<2 || static_cast<unsigned>(entry-2)>=impl_->matrix()->btn_cnt) return {};
+    if(entry<2 || entry-2>=kKeys) return {};
+    // The bottom row's page keys name where they go: back to letters from
+    // the page they opened.
+    if(entry==kAccentsKey) return impl_->page==TouchKeyboardPage::Accents?"abc":"ÀÁ";
+    if(entry==kShiftKey) return "Shift";
+    if(entry==kSymbolsKey) return impl_->page==TouchKeyboardPage::Symbols?"abc":"#+=";
+    if(entry==kSpaceKey) return "Space";
     const char* label=lv_buttonmatrix_get_button_text(impl_->keyboard,static_cast<unsigned>(entry-2));
-    if(!label) return {};
-    const std::string value=label;
-    if(value==LV_SYMBOL_BACKSPACE) return "⌫";
-    if(value==LV_SYMBOL_NEW_LINE || value==LV_SYMBOL_OK) return "OK";
-    if(value==LV_SYMBOL_CLOSE || value==LV_SYMBOL_KEYBOARD) return "Cancel";
-    if(value==LV_SYMBOL_LEFT) return "←";
-    if(value==LV_SYMBOL_RIGHT) return "→";
-    if(value==" ") return "Space";
-    if(value=="ABC") return "Shift";
-    if(value=="abc") return "Shift";
-    if(value=="ENG") return "ÀÁ";
-    if(value=="1#") return "#+=";
-    return value;
+    return label?label:"";
 #else
     return {};
+#endif
+}
+void TouchKeyboard::press_shift() {
+    if(!available(kShiftKey)) return;
+    // Off, then Shift for the next letter, then Caps Lock, then off again.
+    impl_->shift=impl_->shift==TouchKeyboardShift::Off?TouchKeyboardShift::Once:
+                 impl_->shift==TouchKeyboardShift::Once?TouchKeyboardShift::CapsLock:TouchKeyboardShift::Off;
+#ifdef DS_HOSTED_KEYBOARD
+    impl_->apply_mode();
+#endif
+    earn(UiSound::Confirm);
+}
+void TouchKeyboard::inserted() {
+    earn(UiSound::Confirm);
+    if(impl_->shift!=TouchKeyboardShift::Once) return;
+    impl_->shift=TouchKeyboardShift::Off;
+#ifdef DS_HOSTED_KEYBOARD
+    impl_->apply_mode();
+#endif
+}
+void TouchKeyboard::insert(const char* value) {
+#ifdef DS_HOSTED_KEYBOARD
+    const std::string before=text();
+    lv_textarea_add_text(impl_->field,value);
+    if(text()!=before) inserted();
+#else
+    (void)value;
+#endif
+}
+void TouchKeyboard::erase() {
+#ifdef DS_HOSTED_KEYBOARD
+    if(!available(1000)) return;
+    lv_textarea_delete_char(impl_->field);
+    earn(UiSound::Confirm);
+#endif
+}
+void TouchKeyboard::move_caret(bool right) {
+#ifdef DS_HOSTED_KEYBOARD
+    const auto before=cursor();
+    if(right) lv_textarea_cursor_right(impl_->field); else lv_textarea_cursor_left(impl_->field);
+    if(cursor()!=before) earn(UiSound::MoveCursor);
+#else
+    (void)right;
 #endif
 }
 TouchKeyboardResult TouchKeyboard::activate(int entry) {
@@ -218,32 +306,26 @@ TouchKeyboardResult TouchKeyboard::activate(int entry) {
     if(entry>=2000 && entry<=2005) {
         // The guide is touchable as well as descriptive. Its actions match
         // L, R, left-stick click, X, A and + respectively.
-        if(entry==2003) return {false,true};
-        if(entry==2005) return {true,false};
+        if(entry==2003) { earn(UiSound::Cancel); return {false,true}; }
+        if(entry==2005) { earn(UiSound::Confirm); return {true,false}; }
         if(entry==2004) return activate(impl_->focus);
-#ifdef DS_HOSTED_KEYBOARD
-        if(entry==2000) lv_textarea_cursor_left(impl_->field);
-        if(entry==2001) lv_textarea_cursor_right(impl_->field);
-        if(entry==2002) {
-            lv_keyboard_set_mode(impl_->keyboard,lv_keyboard_get_mode(impl_->keyboard)==LV_KEYBOARD_MODE_TEXT_UPPER?LV_KEYBOARD_MODE_TEXT_LOWER:LV_KEYBOARD_MODE_TEXT_UPPER);
-            impl_->layout();
-        }
-#endif
+        if(entry==2000) move_caret(false);
+        if(entry==2001) move_caret(true);
+        if(entry==2002) press_shift();
         return {};
     }
-    if(entry==0) impl_->cancelled=true;
-    else if(entry==1 || entry==1001 || entry==1002) impl_->done=true;
+    if(!available(entry)) return {};
+    if(entry==0) { impl_->cancelled=true; earn(UiSound::Cancel); }
+    else if(entry==1 || entry==1002) { impl_->done=true; earn(UiSound::Confirm); }
+    else if(entry==1000) erase();
 #ifdef DS_HOSTED_KEYBOARD
-    else if(entry==1000) lv_textarea_delete_char(impl_->field);
-    else if(entry>=2 && static_cast<unsigned>(entry-2)<impl_->matrix()->btn_cnt) {
-        lv_buttonmatrix_set_selected_button(impl_->keyboard,static_cast<unsigned>(entry-2));
-        // Single-line Return is confirmation rather than an ignored newline.
-        if(key_label(entry)=="OK") impl_->done=true;
-        else if(key_label(entry)=="ÀÁ") lv_keyboard_set_mode(impl_->keyboard,lv_keyboard_get_mode(impl_->keyboard)==LV_KEYBOARD_MODE_USER_1?LV_KEYBOARD_MODE_TEXT_LOWER:LV_KEYBOARD_MODE_USER_1);
-        else lv_obj_send_event(impl_->keyboard,LV_EVENT_VALUE_CHANGED,nullptr);
-        impl_->layout();
-        impl_->focus=std::min(impl_->focus,static_cast<int>(impl_->matrix()->btn_cnt)+1);
-    }
+    else if(entry==kShiftKey) press_shift();
+    else if(entry==kAccentsKey || entry==kSymbolsKey) {
+        const auto to=entry==kAccentsKey?TouchKeyboardPage::Accents:TouchKeyboardPage::Symbols;
+        impl_->page=impl_->page==to?TouchKeyboardPage::Letters:to;
+        impl_->apply_mode();
+        earn(UiSound::Confirm);
+    } else if(entry>=2 && entry-2<kKeys) insert(lv_buttonmatrix_get_button_text(impl_->keyboard,static_cast<unsigned>(entry-2)));
 #endif
     return {impl_->done,impl_->cancelled};
 }
@@ -255,34 +337,43 @@ TouchKeyboardResult TouchKeyboard::update(const std::vector<UiAction>& actions,c
     std::string printable;
     for(unsigned char c:typed) if(c>=32 && c!=127) printable+=static_cast<char>(c);
     if(!printable.empty()) lv_textarea_add_text(impl_->field,printable.c_str());
-    bool pointer=false;
-    for(const auto& p:pointers) if(p.pressed) { set_menu_cursor_shown(false); pointer=true; }
-    (void)pointer;
+    for(const auto& p:pointers) if(p.pressed) set_menu_cursor_shown(false);
     for(const int entry:take_taps(pointers,w,h)) { auto result=activate(entry); if(result.done||result.cancelled) return result; }
     for(auto action:actions) {
-        if(action==UiAction::ToggleMenu || action==UiAction::MenuQuit) return {false,true};
-        if(action==UiAction::Cancel) { lv_textarea_delete_char(impl_->field); continue; }
-        if(action==UiAction::MenuReset) { lv_textarea_add_text(impl_->field," "); continue; }
-        if(action==UiAction::MenuSettings) return {true,false};
-        if(action==UiAction::MenuMinus) { activate(2002); continue; }
-        if(action==UiAction::PageUp) { lv_textarea_cursor_left(impl_->field); continue; }
-        if(action==UiAction::PageDown) { lv_textarea_cursor_right(impl_->field); continue; }
+        if(action==UiAction::ToggleMenu || action==UiAction::MenuQuit) { earn(UiSound::Cancel); return {false,true}; }
+        if(action==UiAction::Cancel) { erase(); continue; }
+        if(action==UiAction::MenuReset) { insert(" "); continue; }
+        if(action==UiAction::MenuSettings) { earn(UiSound::Confirm); return {true,false}; }
+        if(action==UiAction::MenuMinus) { press_shift(); continue; }
+        if(action==UiAction::PageUp) { move_caret(false); continue; }
+        if(action==UiAction::PageDown) { move_caret(true); continue; }
         if(action!=UiAction::Confirm && action!=UiAction::Left && action!=UiAction::Right && action!=UiAction::Up && action!=UiAction::Down) continue;
         if(!menu_cursor_shown()) { set_menu_cursor_shown(true); continue; }
         if(action==UiAction::Confirm) { auto result=activate(impl_->focus); if(result.done||result.cancelled) return result; continue; }
         auto a=entry_rect(impl_->focus,w,h); float ax=a.x+a.w/2,ay=a.y+a.h/2;
         float best=std::numeric_limits<float>::max(); int next=impl_->focus;
-        std::vector<int> entries={1000,1001,1002};
-        for(unsigned i=2;i<impl_->matrix()->btn_cnt+2;++i) entries.push_back(static_cast<int>(i));
-        for(int i:entries) {
-            auto b=entry_rect(static_cast<int>(i),w,h); float dx=b.x+b.w/2-ax,dy=b.y+b.h/2-ay;
-            bool horizontal=action==UiAction::Left||action==UiAction::Right;
+        const bool horizontal=action==UiAction::Left||action==UiAction::Right;
+        for(int i:keys()) {
+            // The cursor goes past a key that is not available, as it does
+            // past a row that is not.
+            if(!available(i)) continue;
+            auto b=entry_rect(i,w,h); float dx=b.x+b.w/2-ax,dy=b.y+b.h/2-ay;
             if(horizontal ? std::abs(dy)>a.h*.6f : std::abs(dy)<a.h*.6f) continue;
             if((action==UiAction::Left && dx>=-1)||(action==UiAction::Right&&dx<=1)||(action==UiAction::Up&&dy>=-1)||(action==UiAction::Down&&dy<=1)) continue;
             float score=horizontal?std::abs(dx)+std::abs(dy)*4:std::abs(dy)+std::abs(dx)*2;
-            if(score<best) { best=score; next=static_cast<int>(i); }
+            if(score<best) { best=score; next=i; }
         }
-        impl_->focus=next;
+        const auto now=std::chrono::steady_clock::now();
+        if(next!=impl_->focus) {
+            impl_->focus=next; impl_->blocked.reset();
+            earn(UiSound::MoveCursor);
+        } else {
+            // Against the edge, as a menu's ring bumps -- once for a held
+            // direction, which repeats every 75 ms.
+            const bool held=impl_->blocked==action && now-impl_->blocked_at<std::chrono::milliseconds(150);
+            if(!held) earn(UiSound::Bump,action);
+            impl_->blocked=action; impl_->blocked_at=now;
+        }
     }
 #else
     (void)actions;(void)pointers;(void)typed;(void)backspaces;(void)w;(void)h;
@@ -302,9 +393,9 @@ void TouchKeyboard::render(QuadRenderer& quads,TextRenderer& font,const std::str
     const auto field=p.rect(80,50,694,103);
     panel(field,theme.background,7);
     quads.draw_rounded_ring(field,7*p.scale,std::max(2.f,2*p.scale),Color{1,1,1,1},Color{1,1,1,1});
-    std::string value=text(); auto cursor=lv_textarea_get_cursor_pos(impl_->field);
+    std::string value=text(); auto caret_at=lv_textarea_get_cursor_pos(impl_->field);
     std::size_t byte=0; uint32_t characters=0;
-    while(byte<value.size() && characters<cursor) { ++byte; while(byte<value.size()&&(static_cast<unsigned char>(value[byte])&0xc0)==0x80) ++byte; ++characters; }
+    while(byte<value.size() && characters<caret_at) { ++byte; while(byte<value.size()&&(static_cast<unsigned char>(value[byte])&0xc0)==0x80) ++byte; ++characters; }
     std::string before=value.substr(0,byte),after=value.substr(byte);
     before=TextRenderer::elide_left(before,656*p.scale,24*p.scale/8);
     label(before,94,64,24,theme.text);
@@ -312,23 +403,56 @@ void TouchKeyboard::render(QuadRenderer& quads,TextRenderer& font,const std::str
     quads.draw_solid(p.rect(caret+2,62,2,28),theme.accent);
     after=TextRenderer::elide_right(after,std::max(0.f,(758-caret)*p.scale),24*p.scale/8);
     label(after,caret+6,64,24,theme.text);
-    if(impl_->maximum) label(std::to_string(lv_textarea_get_text(impl_->field)?utf8_length(value):0)+" / "+std::to_string(impl_->maximum),774,158,13,theme.text_dim,TextAlign::Right);
-    std::vector<int> entries={1000,1001,1002};
-    for(unsigned i=2;i<impl_->matrix()->btn_cnt+2;++i) entries.push_back(static_cast<int>(i));
+    if(impl_->maximum) label(std::to_string(utf8_length(value))+" / "+std::to_string(impl_->maximum),774,158,13,theme.text_dim,TextAlign::Right);
+    const bool icons=load_ui_icons(impl_->icons,impl_->icons_tried);
+    // A key that is not available sinks back toward the panel, its label dim.
+    const Color unavailable_fill{theme.panel.r+(theme.panel_focused.r-theme.panel.r)*.45f,
+        theme.panel.g+(theme.panel_focused.g-theme.panel.g)*.45f,theme.panel.b+(theme.panel_focused.b-theme.panel.b)*.45f,1};
+    Color unavailable_ink=theme.text_dim; unavailable_ink.a=.45f;
     PixelRect selected{};
     bool has_selection=false;
-    for(int i:entries) {
-        auto r=entry_rect(static_cast<int>(i),w,h); bool held=pointer_holding(r); bool focused=menu_cursor_shown()&&impl_->focus==static_cast<int>(i);
+    for(int i:keys()) {
+        auto r=entry_rect(i,w,h);
+        const bool on=available(i);
+        const bool held=on && pointer_holding(r);
+        if(menu_cursor_shown() && impl_->focus==i) { selected=r; has_selection=true; }
         const bool accented=held || i==1002;
-        const Color ink=accented?key_ink(theme.accent):theme.text;
-        panel(r,accented?theme.accent:theme.panel_focused,1);
-        if(focused) { selected=r; has_selection=true; }
-        auto key=key_label(static_cast<int>(i)); const float size=16.f;
-        if(glyphs && (i==1000 || i==1002 || key=="Space")) {
-            const auto badge=i==1000?ButtonGlyph::B:i==1002?ButtonGlyph::Plus:ButtonGlyph::Y;
-            glyphs->draw(quads,badge,r.x+r.w-25*p.scale,r.y+1*p.scale,24*p.scale,accented?ink:theme.text_dim);
+        const Color ink=!on?unavailable_ink:accented?key_ink(theme.accent):theme.text;
+        panel(r,!on?unavailable_fill:accented?theme.accent:theme.panel_focused,1);
+        const float size=16.f;
+        const float middle=r.y+r.h/2;
+        if(i==kShiftKey && icons) {
+            // An arrow, outlined while off and filled while on; the dot
+            // under it is lit only for Caps Lock.
+            const float arrow=24*p.scale, dot=4*p.scale, gap=2*p.scale;
+            const float top=middle-(arrow+gap+dot)/2;
+            draw_ui_icon(quads,impl_->icons,impl_->shift==TouchKeyboardShift::Off?UiIcon::ShiftOff:UiIcon::ShiftOn,
+                         {r.x+(r.w-arrow)/2,top,arrow,arrow},ink);
+            Color lamp=impl_->shift==TouchKeyboardShift::CapsLock?(accented?ink:theme.accent):theme.text_dim;
+            if(impl_->shift!=TouchKeyboardShift::CapsLock) lamp.a*=on?.45f:.25f;
+            quads.draw_rounded_rect({r.x+(r.w-dot)/2,top+arrow+gap,dot,dot},dot/2,lamp);
+            continue;
         }
-        font.draw(quads,key,r.x+r.w/2,r.y+(r.h-size*p.scale)/2,size*p.scale/8,ink,TextAlign::Center);
+        if(i==1000 && icons) {
+            const float mark=26*p.scale;
+            draw_ui_icon(quads,impl_->icons,UiIcon::Backspace,{r.x+(r.w-mark)/2,middle-mark/2,mark,mark},ink);
+        }
+        auto key=i==1000 && icons?std::string():key_label(i);
+        const float text_scale=size*p.scale/8;
+        if(glyphs && i==kSpaceKey) {
+            // Y and the word together, centred as one, as a Switch 2 has it.
+            const float badge=22*p.scale, gap=6*p.scale;
+            const float word=TextRenderer::measure_width(key,text_scale);
+            const float left=r.x+(r.w-badge-gap-word)/2;
+            glyphs->draw(quads,ButtonGlyph::Y,left,middle-badge/2,badge,accented?ink:theme.text_dim);
+            font.draw(quads,key,left+badge+gap,r.y+(r.h-size*p.scale)/2,text_scale,ink,TextAlign::Left);
+            continue;
+        }
+        if(glyphs && (i==1000 || i==1002)) {
+            const auto badge=i==1000?ButtonGlyph::B:ButtonGlyph::Plus;
+            glyphs->draw(quads,badge,r.x+r.w-25*p.scale,r.y+1*p.scale,24*p.scale,!on?unavailable_ink:accented?ink:theme.text_dim);
+        }
+        font.draw(quads,key,r.x+r.w/2,r.y+(r.h-size*p.scale)/2,text_scale,ink,TextAlign::Center);
     }
     if(has_selection) {
         // Draw last so neighbouring keys cannot cover the outer focus ring.

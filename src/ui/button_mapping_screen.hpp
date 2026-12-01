@@ -78,7 +78,6 @@ class ButtonMappingScreen : public MenuPage {
 public:
     void open();
     void close() {
-        naming_.close();
         open_ = false;
         choice_.close();
         confirming_ = false;

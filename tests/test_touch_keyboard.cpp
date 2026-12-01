@@ -3,6 +3,7 @@
 #include "ui/text_entry.hpp"
 #include "ui/game_dialog.hpp"
 #include "ui/list_touch.hpp"
+#include "audio/ui_sounds.hpp"
 using namespace ds;
 namespace {
 int key(TouchKeyboard& keyboard,const std::string& text) {
@@ -66,6 +67,73 @@ void test_editing_and_layout() {
     CHECK(k.activate(2005).done); // Tappable OK guide.
     CHECK(k.update({UiAction::MenuQuit},{},"",0,854,480).cancelled);
 }
+void test_shift_cycle() {
+    set_hosted_keyboard_enabled(true);
+    TouchKeyboard k("",20);
+    CHECK(k.shift()==TouchKeyboardShift::Off);
+    const int shift=key(k,"Shift");
+    // Off, then Shift for one letter, then Caps Lock, then off.
+    tap(k,shift); CHECK(k.shift()==TouchKeyboardShift::Once);
+    tap(k,key(k,"A")); tap(k,key(k,"b")); CHECK(k.text()=="Ab");
+    CHECK(k.shift()==TouchKeyboardShift::Off);
+    tap(k,shift); tap(k,shift); CHECK(k.shift()==TouchKeyboardShift::CapsLock);
+    tap(k,key(k,"C")); tap(k,key(k,"D")); CHECK(k.text()=="AbCD");
+    CHECK(k.shift()==TouchKeyboardShift::CapsLock);
+    k.update({UiAction::MenuMinus},{},"",0,854,480); CHECK(k.shift()==TouchKeyboardShift::Off); // L3 too.
+    k.activate(2002); CHECK(k.shift()==TouchKeyboardShift::Once); // And the guide's Shift.
+    k.update({UiAction::MenuReset},{},"",0,854,480); CHECK(k.text()=="AbCD "); // Y types a space, which uses it up.
+    CHECK(k.shift()==TouchKeyboardShift::Off);
+    // Shift reaches the accented letters; the symbols page has no case.
+    tap(k,shift); tap(k,key(k,"ÀÁ")); tap(k,key(k,"É")); CHECK(k.text()=="AbCD É");
+    tap(k,key(k,"abc")); CHECK(k.page()==TouchKeyboardPage::Letters);
+    tap(k,key(k,"#+=")); CHECK(k.page()==TouchKeyboardPage::Symbols);
+    CHECK(!k.available(shift)); tap(k,shift); CHECK(k.shift()==TouchKeyboardShift::Off);
+    set_hosted_keyboard_enabled(false);
+}
+void test_unavailable_keys() {
+    set_hosted_keyboard_enabled(true);
+    TouchKeyboard k("ab",10);
+    CHECK(k.available(1000) && !k.available(1001));
+    const auto ret=k.entry_rect(1001,854,480);
+    CHECK(k.entry_at(ret.x+ret.w/2,ret.y+ret.h/2,854,480)==-1);
+    CHECK(!tap(k,1001).done); // Return is not OK on a one-line field.
+    k.update({UiAction::PageUp,UiAction::PageUp},{},"",0,854,480); CHECK(k.cursor()==0);
+    CHECK(!k.available(1000));
+    const auto del=k.entry_rect(1000,854,480);
+    CHECK(k.entry_at(del.x+del.w/2,del.y+del.h/2,854,480)==-1);
+    k.update({UiAction::Cancel},{},"",0,854,480); CHECK(k.text()=="ab");
+    k.activate(1000); CHECK(k.text()=="ab");
+    // The cursor goes from the top row's last key past Return to nothing,
+    // and from Backspace's column down past Return to OK.
+    set_menu_cursor_shown(true);
+    std::vector<UiAction> right(11,UiAction::Right); k.update(right,{},"",0,854,480);
+    CHECK(k.focus()==key(k,"-"));
+    k.update({UiAction::Right},{},"",0,854,480); CHECK(k.focus()==key(k,"-"));
+    k.update({UiAction::PageDown},{},"",0,854,480); CHECK(k.available(1000));
+    k.update({UiAction::Right},{},"",0,854,480); CHECK(k.focus()==1000);
+    k.update({UiAction::Down},{},"",0,854,480); CHECK(k.focus()==1002);
+    // OK confirms an empty field.
+    TouchKeyboard empty("",10); CHECK(empty.activate(1002).done);
+    set_hosted_keyboard_enabled(false);
+}
+void test_sounds() {
+    set_hosted_keyboard_enabled(true);
+    (void)take_hosted_keyboard_sound();
+    TouchKeyboard k("",10); set_menu_cursor_shown(true);
+    auto heard=[] { auto s=take_hosted_keyboard_sound(); return s?static_cast<int>(s->sound):-1; };
+    k.update({UiAction::Right},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::MoveCursor));
+    k.update({UiAction::Up},{},"",0,854,480);
+    auto bump=take_hosted_keyboard_sound(); CHECK(bump && bump->sound==UiSound::Bump && bump->direction==UiAction::Up);
+    k.update({UiAction::Up},{},"",0,854,480); CHECK(heard()==-1); // Held: once.
+    k.update({UiAction::Confirm},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::Confirm));
+    k.update({UiAction::Cancel},{},"",0,854,480); CHECK(heard()==static_cast<int>(UiSound::Confirm)); // Backspace.
+    k.update({UiAction::Cancel},{},"",0,854,480); CHECK(heard()==-1); // Nothing left to delete.
+    k.update({UiAction::PageUp},{},"",0,854,480); CHECK(heard()==-1); // Already at the start.
+    CHECK(k.update({UiAction::MenuQuit},{},"",0,854,480).cancelled); CHECK(heard()==static_cast<int>(UiSound::Cancel));
+    CHECK(k.update({UiAction::MenuSettings},{},"",0,854,480).done); CHECK(heard()==static_cast<int>(UiSound::Confirm));
+    set_hosted_keyboard_enabled(false);
+    k.update({UiAction::Right},{},"",0,854,480); CHECK(heard()==-1); // Off: nothing to play.
+}
 void test_form_routing() {
     set_hosted_keyboard_enabled(false);
     TextEntryPopup normal; normal.open("Nickname","Link",10);
@@ -94,5 +162,6 @@ int main() {
     if(!hosted_keyboard_supported()) return test::finish("touch-keyboard unavailable on this target");
     set_menu_cursor_shown(true);
     test_editing_and_layout(); set_menu_cursor_shown(true); test_form_routing();
+    set_menu_cursor_shown(true); test_shift_cycle(); test_unavailable_keys(); test_sounds();
     return test::finish("touch-keyboard");
 }

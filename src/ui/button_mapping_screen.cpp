@@ -1,5 +1,5 @@
-#include "ui/touch_keyboard.hpp"
 #include "ui/button_mapping_screen.hpp"
+#include "ui/touch_keyboard.hpp"
 
 #include <algorithm>
 #include <cmath>
