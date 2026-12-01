@@ -3098,7 +3098,7 @@ void HostSession::poll_gamepad() {
     if (!gamepad_) return;
     if (gamepad_->failed()) { drop_companion("The GamePad stopped answering."); return; }
     wupstream_input_t in{};
-    if (!gamepad_->input(in)) return;
+    if (!gamepad_->take_input(in)) return;
     uint32_t pressed = in.buttons & ~gamepad_buttons_;
     const uint64_t now = monotonic_millis();
     const uint32_t directions = WUPSTREAM_UP|WUPSTREAM_DOWN|WUPSTREAM_LEFT|WUPSTREAM_RIGHT;
@@ -3118,10 +3118,14 @@ void HostSession::poll_gamepad() {
         else { companion_asked_for_menu_ = true; gamepad_input_gate_ = true; }
     }
     if (menu) {
+        // Every button a pad's press means something by in a menu, as a pad
+        // plugged into this device: X and Y are the menu's own (Identify and
+        // Change Order on a Wii U's Controls), + Settings, - Minus.
         const uint32_t bits[] = {WUPSTREAM_UP,WUPSTREAM_DOWN,WUPSTREAM_LEFT,WUPSTREAM_RIGHT,
-            WUPSTREAM_A,WUPSTREAM_B,WUPSTREAM_L,WUPSTREAM_R,WUPSTREAM_MINUS,WUPSTREAM_PLUS};
+            WUPSTREAM_A,WUPSTREAM_B,WUPSTREAM_X,WUPSTREAM_Y,WUPSTREAM_L,WUPSTREAM_R,WUPSTREAM_MINUS,WUPSTREAM_PLUS};
         const MenuAction actions[] = {MenuAction::Up,MenuAction::Down,MenuAction::Left,MenuAction::Right,
-            MenuAction::Confirm,MenuAction::Cancel,MenuAction::PageUp,MenuAction::PageDown,MenuAction::Minus,MenuAction::Settings};
+            MenuAction::Confirm,MenuAction::Cancel,MenuAction::Quit,MenuAction::Reset,
+            MenuAction::PageUp,MenuAction::PageDown,MenuAction::Minus,MenuAction::Settings};
         for (unsigned i=0;i<sizeof(bits)/sizeof(*bits);++i) if (pressed & bits[i]) press(actions[i]);
         gamepad_input_gate_ = true;
         int x=gamepad_touch_x_,y=gamepad_touch_y_;

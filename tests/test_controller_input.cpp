@@ -1576,6 +1576,69 @@ void test_a_browser_pad_reaches_the_game_on_its_own() {
     input.shutdown();
 }
 
+// The Wii U GamePad streamed to, with nothing on it to read its buttons
+// through this game's Button Mapping: read on this device instead, the same
+// as a pad plugged in here -- moved buttons, shortcuts, Touch Points -- with
+// its own touches kept.
+void test_the_streamed_gamepad_goes_through_the_mapping() {
+    InputManager input;
+    input.initialize(Settings());
+    ButtonMapping mapping;
+    mapping[PadControl::A] = PadAction::B;
+    mapping[PadControl::B] = PadAction::A;
+    mapping[PadControl::Zl] = PadAction::QuickMenu;
+    mapping[PadControl::Zr] = PadAction::TouchPoint;
+    mapping.spot(PadControl::Zr) = TouchSpot{0.5f, 0.25f};
+    input.set_button_mapping(mapping);
+    const SystemScreens screens = system_profile(SystemId::Ds).screens;
+    const auto pressing = [](std::initializer_list<DsButton> buttons) {
+        DsInputState state;
+        for (const DsButton button : buttons) state.set(button, true);
+        return state;
+    };
+    int menus = 0;
+    const auto frame = [&](const DsInputState& pad) {
+        input.set_streamed_pad(pad);
+        input.begin_frame();
+        input.end_frame(LayoutRegistry().fallback(), 1280.0f, 800.0f, screens);
+        for (const UiAction action : input.ui_actions()) {
+            if (action == UiAction::ToggleMenu) ++menus;
+        }
+        return input.streamed_pad_state(pad, screens.bottom);
+    };
+
+    // A and B traded, X untouched.
+    DsInputState read = frame(pressing({DsButton::A, DsButton::X}));
+    CHECK_EQ(read.buttons, pressing({DsButton::B, DsButton::X}).buttons);
+    // Not this device's own.
+    CHECK_EQ(input.ds_state().buttons, 0u);
+    // ZL is the menu, once a press, and nothing in the game.
+    read = frame(pressing({DsButton::Zl}));
+    CHECK_EQ(read.buttons, 0u);
+    frame(pressing({DsButton::Zl}));
+    CHECK_EQ(menus, 1);
+    frame(DsInputState());
+    // ZR touches its spot; a finger on the glass wins.
+    read = frame(pressing({DsButton::Zr}));
+    CHECK(read.touching);
+    CHECK_EQ(read.touch_x, screens.bottom.width / 2);
+    CHECK_EQ(read.touch_y, screens.bottom.height / 4);
+    DsInputState finger = pressing({DsButton::Zr});
+    finger.touching = true;
+    finger.touch_x = 10;
+    finger.touch_y = 20;
+    read = frame(finger);
+    CHECK_EQ(read.touch_x, 10);
+    CHECK_EQ(read.touch_y, 20);
+    // On a DS the left stick is the d-pad too, as on a pad plugged in here.
+    input.set_stick_is_dpad(true);
+    DsInputState stick;
+    stick.circle_y = -32000;
+    read = frame(stick);
+    CHECK(read.pressed(DsButton::Up));
+    input.shutdown();
+}
+
 int main() {
     test_only_the_device_showing_the_gamepad_controls_it();
     test_a_switch_reading_becomes_the_sdl_reading_for_the_same_pose();
@@ -1589,6 +1652,7 @@ int main() {
 
     test_each_pad_is_read_on_its_own_in_order();
     test_a_browser_pad_reaches_the_game_on_its_own();
+    test_the_streamed_gamepad_goes_through_the_mapping();
     test_a_touch_point_touches_and_turbo_repeats();
     test_holding_a_direction_keeps_moving();
     test_a_pad_arriving_pushed_does_not_move_the_menu();
