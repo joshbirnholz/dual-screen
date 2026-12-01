@@ -114,7 +114,7 @@ public:
     };
 
     void open(const Settings& settings, const std::vector<CoreStatus>& cores);
-    void close() { open_ = false; }
+    void close() { open_ = false; text_entry_.close(); }
     void set_gamepad_brightness(std::optional<int> percent);
     // The settings it shows and hands back, replaced: after the app has
     // changed one itself -- the Wii U program, once Cemu is downloaded.

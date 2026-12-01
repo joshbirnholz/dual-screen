@@ -14,6 +14,7 @@
 #include "net/launch_service.hpp"
 #endif
 #include "ui/control_guide.hpp"
+#include "ui/touch_keyboard.hpp"
 #include "ui/list_touch.hpp"
 #include "ui/page_frame.hpp"
 
@@ -684,7 +685,7 @@ void SettingsScreen::press_row(SettingsScreenResult& result, const Geometry& geo
     if (row == Row::DsNickname) {
         const char* header = "Nickname";
         std::string typed;
-        if (text_editor_) {
+        if (text_editor_ && !hosted_keyboard_enabled()) {
             // The platform's own keyboard, there and then.
             if (text_editor_(header, settings_.ds_nickname, kDsNicknameMax, typed)) {
                 settings_.ds_nickname = typed;

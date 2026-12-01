@@ -38,7 +38,7 @@ public:
     // The dialog as it stands, the keyboard's field as typed so far: for the
     // other device to show the same.
     ExternalGameDialog current() const;
-    void close() { open_ = false; }
+    void close() { open_ = false; entry_.close(); }
     bool is_open() const { return open_; }
     uint32_t serial() const { return serial_; }
     // Whether something is being typed, so the keyboard should be up.

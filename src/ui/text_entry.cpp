@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "ui/ui_theme.hpp"
+#include "ui/touch_keyboard.hpp"
 
 namespace ds {
 
@@ -39,12 +40,15 @@ void TextEntryPopup::open(std::string title, std::string initial, std::size_t ma
     while (max_characters_ > 0 && utf8_length(text_) > max_characters_) text_ = utf8_without_last(text_);
     // On OK, so Enter or A takes what is typed.
     cursor_.reset(static_cast<int>(buttons().size()), 1);
+    keyboard_.reset();
+    if(hosted_keyboard_enabled()) keyboard_=std::make_shared<TouchKeyboard>(text_,max_characters_);
     open_ = true;
 }
 
 void TextEntryPopup::set_text(std::string text) {
     text_ = std::move(text);
     while (max_characters_ > 0 && utf8_length(text_) > max_characters_) text_ = utf8_without_last(text_);
+    if(keyboard_) keyboard_->set_text(text_);
 }
 
 PopupText TextEntryPopup::words() const {
@@ -74,6 +78,14 @@ TextEntryResult TextEntryPopup::update(const std::vector<UiAction>& actions,
                                        float output_width, float output_height) {
     TextEntryResult result;
     if (!open_) return result;
+    if(hosted_keyboard_enabled()) {
+        if(!keyboard_) keyboard_=std::make_shared<TouchKeyboard>(text_,max_characters_);
+        const auto answer=keyboard_->update(actions,pointers,typed,backspaces,output_width,output_height);
+        text_=keyboard_->text(); result.done=answer.done; result.cancelled=answer.cancelled;
+        if(result.done||result.cancelled) close();
+        return result;
+    }
+    keyboard_.reset();
     for (int erased = 0; erased < backspaces; ++erased) text_ = utf8_without_last(text_);
     // A character at a time, so the limit cuts whole ones; and nothing that
     // is not a printable character -- a newline pasted in, say.
@@ -95,35 +107,44 @@ TextEntryResult TextEntryPopup::update(const std::vector<UiAction>& actions,
     for (const UiAction action : actions) {
         if (action == UiAction::ToggleMenu) result.cancelled = true;
     }
-    if (result.done || result.cancelled) open_ = false;
+    if (result.done || result.cancelled) close();
     return result;
 }
 
 int TextEntryPopup::button_at(float x, float y, float output_width, float output_height) const {
     if (!open_) return -1;
+    if(keyboard_ && hosted_keyboard_enabled()) return keyboard_->entry_at(x,y,output_width,output_height);
     return popup_button_at(geometry(output_width, output_height), x, y);
 }
 
 bool TextEntryPopup::contains(float x, float y, float output_width, float output_height) const {
+    if(open_ && keyboard_ && hosted_keyboard_enabled()) return x>=0 && y>=0 && x<output_width && y<output_height;
     return open_ && geometry(output_width, output_height).box.contains(x, y);
 }
 
 TextEntryResult TextEntryPopup::tap(int button) {
     TextEntryResult result;
     if (!open_) return result;
+    if(keyboard_ && hosted_keyboard_enabled()) {
+        const auto answer=keyboard_->activate(button); text_=keyboard_->text();
+        result.done=answer.done; result.cancelled=answer.cancelled;
+        if(result.done||result.cancelled) close();
+        return result;
+    }
     const int answer = cursor_.tap(button);
     if (answer == 1) {
         result.done = true;
     } else if (answer == 0) {
         result.cancelled = true;
     }
-    if (result.done || result.cancelled) open_ = false;
+    if (result.done || result.cancelled) close();
     return result;
 }
 
 void TextEntryPopup::render(QuadRenderer& quads, TextRenderer& text, float output_width,
                             float output_height) {
     if (!open_) return;
+    if(keyboard_ && hosted_keyboard_rendering()) { keyboard_->render(quads,text,title_,output_width,output_height); return; }
     const UiTheme& theme = ui_theme();
     const PopupGeometry shape = geometry(output_width, output_height);
     draw_popup(quads, text, output_width, output_height, shape, buttons(), cursor_.focus(),

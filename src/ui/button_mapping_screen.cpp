@@ -1,3 +1,4 @@
+#include "ui/touch_keyboard.hpp"
 #include "ui/button_mapping_screen.hpp"
 
 #include <algorithm>
@@ -285,10 +286,10 @@ void ButtonMappingScreen::start_naming(ButtonMappingScreenResult& result) {
     }
     naming_.open("Name the new profile.", name, MappingProfiles::kMaxName);
     // Typed on the device whose press or tap asked for it, and only there.
-    naming_elsewhere_ = input_from_other_device_;
+    naming_elsewhere_ = input_from_other_device_ && !hosted_keyboard_enabled();
     typed_.clear();
     backspaces_ = 0;
-    if (text_editor_ && !naming_elsewhere_) {
+    if (text_editor_ && !naming_elsewhere_ && !hosted_keyboard_enabled()) {
         std::string typed;
         TextEntryResult answer;
         if (text_editor_("Name the new profile.", name, MappingProfiles::kMaxName, typed)) {

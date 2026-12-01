@@ -3123,6 +3123,11 @@ void HostSession::poll_gamepad() {
         const MenuAction actions[] = {MenuAction::Up,MenuAction::Down,MenuAction::Left,MenuAction::Right,
             MenuAction::Confirm,MenuAction::Cancel,MenuAction::PageUp,MenuAction::PageDown,MenuAction::Minus,MenuAction::Settings};
         for (unsigned i=0;i<sizeof(bits)/sizeof(*bits);++i) if (pressed & bits[i]) press(actions[i]);
+        if(gamepad_keyboard_open_) {
+            if(pressed & WUPSTREAM_L3) press(MenuAction::Minus);
+            if(pressed & WUPSTREAM_X) press(MenuAction::Quit);
+            if(pressed & WUPSTREAM_Y) press(MenuAction::Reset);
+        }
         gamepad_input_gate_ = true;
         int x=gamepad_touch_x_,y=gamepad_touch_y_;
         bool touched = in.touched && GamePadStream::touch(in.tx,in.ty,gamepad_menu_width_,gamepad_menu_height_,x,y);
