@@ -80,6 +80,10 @@ numbers can change freely.
   uses the shared alert style, filters profile notices by screen, and layers the
   GamePad menu over its own blurred paused image or live unpaused stream. Cemu
   now reports the camera handle in CAM frame-ready events (not the buffer size).
+  Hardware retest (Mario Chase) still showed no camera feed. v0.8.19 drains the
+  encoder every tick (a paused read glued frames together), keeps 6 radio queue
+  places free and resends refused parts instead of skipping them, which lost
+  pieces of nearly every frame. Verify Mario Chase on hardware.
   The updater bootstraps missing network time, retries transient failures and
   records a quiet idle-Home report. Verify these fixes on hardware; an older
   installation that never offers updates needs v0.8.16 installed once manually.
