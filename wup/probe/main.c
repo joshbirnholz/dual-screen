@@ -184,7 +184,7 @@ int main(void) {
     if(!input_live) {
         gfx_fill(0,0,854,480,RGB(13,15,23));
         gfx_text(&font_picker_title,40,65,"Dualscreen",RGB(235,240,247));
-        gfx_text(&font_picker_row,40,135,"The GamePad's input controller stopped responding.",RGB(235,240,247));
+        gfx_text(&font_picker_row,40,135,"The GamePad's controls stopped responding.",RGB(235,240,247));
         gfx_text(&font_picker_detail,40,185,"Fully power the GamePad off and back on, then try again.",RGB(153,166,189));
         gfx_present_all(); wup_sleep(12000); return 1;
     }
@@ -203,7 +203,7 @@ int main(void) {
 #ifdef DSWP_NORMAL_CLIENT
     stream_brightness=wup_backlight_level();
     dswc_init();
-    if(motion_calibration.valid!=3) snprintf(session_notice,sizeof session_notice,"Motion is unavailable: the factory calibration could not be read.");
+    if(motion_calibration.valid!=3) snprintf(session_notice,sizeof session_notice,"Motion controls are unavailable.");
 #endif
     dswp_reset(&rx); draw(); unsigned held=wup_buttons();
 #ifdef DSWP_NORMAL_CLIENT
