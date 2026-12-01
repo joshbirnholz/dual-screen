@@ -310,11 +310,13 @@ void test_the_ds_owner(const std::string& sandbox) {
     press(screen, UiAction::Confirm);
     CHECK_EQ(screen.settings().ds_birth_day, 30);
 
-    // As the accent: the color exactly, the ring solid in it.
+    // As the accent: the color exactly; the ring runs into it from a
+    // lighter shade of it, as the GamePad keyboard's does.
     apply_favorite_color_accent(12);  // Dark Blue
     CHECK_EQ(ui_theme().accent.b, kDsFavoriteColors[12].b);
     CHECK_EQ(menu_ring_right().b, kDsFavoriteColors[12].b);
-    CHECK_EQ(menu_ring_left().b, kDsFavoriteColors[12].b);
+    CHECK(menu_ring_left().r > menu_ring_right().r);
+    CHECK(menu_ring_left().g > menu_ring_right().g);
     // None chosen: Gray.
     apply_favorite_color_accent(-1);
     CHECK_EQ(ui_theme().accent.g, kDsFavoriteColors[0].g);
