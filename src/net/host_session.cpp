@@ -3098,7 +3098,7 @@ void HostSession::poll_gamepad() {
     if (!gamepad_) return;
     if (gamepad_->failed()) { drop_companion("The GamePad stopped answering."); return; }
     wupstream_input_t in{};
-    if (!gamepad_->input(in)) return;
+    if (!gamepad_->take_input(in)) return;
     uint32_t pressed = in.buttons & ~gamepad_buttons_;
     const uint64_t now = monotonic_millis();
     const uint32_t directions = WUPSTREAM_UP|WUPSTREAM_DOWN|WUPSTREAM_LEFT|WUPSTREAM_RIGHT;
