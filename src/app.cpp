@@ -10237,14 +10237,24 @@ int App::run(const AppOptions& options) {
             // merging every pad into the GamePad made every player press the
             // GamePad's buttons too. See pad_belongs_to_its_screen and
             // pad_routing.hpp.
+            impl.input.set_streamed_pad(DsInputState());
             if (pads_to_game) {
                 const bool companion_here =
                     impl.host_session && impl.host_session->has_companion();
-                const DsInputState remote =
+                DsInputState remote =
                     companion_here ? impl.host_session->companion_input() : DsInputState();
                 DsInputState combined;
                 const bool wii_u_routed =
                     system_profile(impl.system).pad_belongs_to_its_screen && impl.external_source;
+                // A real GamePad's buttons come as they are pressed, with no
+                // app on it to read them through this game's Button Mapping
+                // the way a companion's own pads are: read here instead. A
+                // Wii U's each go through its own mapping in route_wii_u_pads().
+                const bool streamed_pad = companion_here && impl.host_session->is_gamepad_companion();
+                if (streamed_pad && !wii_u_routed) {
+                    impl.input.set_streamed_pad(remote);
+                    remote = impl.input.streamed_pad_state(remote, system_profile(impl.system).screens.bottom);
+                }
                 if (wii_u_routed) {
                     combined = impl.route_wii_u_pads(impl.input.ds_state(), remote, companion_here);
                 } else {

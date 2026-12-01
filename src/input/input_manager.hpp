@@ -153,6 +153,11 @@ struct PadReading {
     uint32_t controls = 0;
 };
 
+// A pad whose presses arrive already named -- DsButton bits by where a
+// Nintendo pad prints them, sticks in SDL's axes -- as SDL would read it by
+// place: its A the east button, ZL and ZR fully pulled triggers.
+RawPadState raw_pad_from_ds_buttons(const DsInputState& pad);
+
 class InputManager {
 public:
     ~InputManager();
@@ -353,6 +358,17 @@ public:
     };
     void set_foreign_pads(std::vector<ForeignPad> pads) { foreign_pads_ = std::move(pads); }
 
+    // The Wii U GamePad, streamed to as the other device (see
+    // HostSession::poll_gamepad): a pad on no device's SDL whose presses
+    // arrive already named, DsButton bits by where a Nintendo pad prints
+    // them and sticks in SDL's axes. Read here through this game's Button
+    // Mapping, the left stick's d-pad and the right stick's mode, Turbo and
+    // Touch Points, the same as a pad plugged in here -- with its own touches
+    // and motion kept. What it holds is set once a frame for end_frame() to
+    // raise its shortcuts from, as it does this device's pads'.
+    void set_streamed_pad(const DsInputState& as_pressed);
+    DsInputState streamed_pad_state(const DsInputState& as_pressed, const ScreenSize& touch) const;
+
 private:
     void open_controller(int device_index);
     void close_controller(SDL_JoystickID instance_id);
@@ -498,6 +514,14 @@ private:
     // Touch Point touches with.
     uint32_t touching_controls_ = 0;
     uint32_t controls_held_in(const RawPadState& raw) const;
+    // The streamed GamePad's, kept apart from this device's own: what it last
+    // held, and its own stick chord -- see set_streamed_pad().
+    RawPadState streamed_pad_;
+    uint32_t streamed_controls_held_ = 0;
+    bool streamed_chord_used_ = false;
+    // Raises the shortcuts in `controls` (PadControl bits) pressed since
+    // `held_before`, and the stick chord, as end_frame() does for each pad.
+    void raise_shortcuts(uint32_t controls, uint32_t held_before, bool& chord_used);
     ButtonMapping button_mapping_;
 
     // Touch tracking. The first finger down drives the DS touchscreen; a second
