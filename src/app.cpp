@@ -4939,7 +4939,7 @@ void App::Impl::render_menu_overlay() {
         quads.clear(Color{0.0f, 0.0f, 0.0f, 0.0f});
         // Alpha accumulates as coverage rather than being blended like a
         // colour, so what is left is how much of the game each pixel hides.
-        gl::BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        MenuOverlay::blend_as_coverage();
         return true;
     };
     const auto cannot_draw = [&] {
@@ -8121,6 +8121,12 @@ void App::Impl::swap() {
                 blurred=gamepad_menu_backdrop.matches(key);
             }
             quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
+            // Alpha as coverage, as for Cemu's window: the pad lays this over
+            // the game's own live picture, so anything translucent drawn on
+            // the blurred backdrop (a page's darkening, a highlighted row, an
+            // alert's dimming) must leave it opaque, not let the sharp game
+            // through.
+            MenuOverlay::blend_as_coverage();
             if(blurred) {
                 gamepad_menu_backdrop.draw(quads,static_cast<float>(output_width),static_cast<float>(output_height));
                 if(state!=State::Menu) quads.draw_solid(PixelRect{0,0,static_cast<float>(output_width),static_cast<float>(output_height)},Color{0,0,0,0.6f});
@@ -8149,7 +8155,7 @@ void App::Impl::swap() {
             if(gamepad_notice_overlay.begin(width,height)) {
                 quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
                 quads.clear(Color{0,0,0,0});
-                gl::BlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+                MenuOverlay::blend_as_coverage();
                 render_corner_alerts(static_cast<float>(output_width),static_cast<float>(output_height),host_session->companion_screen());
                 if(gamepad_notice_overlay.finish())
                     host_session->publish_gamepad_overlay(gamepad_notice_overlay.pixels().data(),width,height);

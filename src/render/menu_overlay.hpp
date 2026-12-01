@@ -33,6 +33,13 @@ public:
     // and blending as above. False when it could not be made; the window's
     // framebuffer is bound again in that case.
     bool begin(int width, int height);
+    // Sets the blending the overlay is drawn with: colour as usual, alpha as
+    // coverage, so something translucent drawn over something opaque leaves
+    // it opaque. QuadRenderer::begin_frame() puts the usual blending back, so
+    // this goes after it. With the usual blending a dimming layer or a
+    // highlighted row over the blurred backdrop would lower its alpha there,
+    // and the far end would show the game through it, sharp and brighter.
+    static void blend_as_coverage();
     // Reads what was drawn since begin() into pixels(), top row first, RGBA8
     // with straight alpha, and binds the window's framebuffer again. True
     // when that differs from what the last call read.
