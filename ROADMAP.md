@@ -96,6 +96,10 @@ numbers can change freely.
   scans, save/re-tap recovery, removal and AV responsiveness on kernel-6 hardware.
   Expand native text glyph coverage and duplicate-game grouping. Preserve the validated streaming timing;
   Mac-over-Wi-Fi delivery instability remains unresolved.
+  The streamed GamePad keyboard (drawn on the PC, LVGL editing) is in: verify it on
+  hardware with a Cemu name prompt, the DS nickname and a profile name -- typing,
+  Shift/Caps Lock, sounds, disconnect while open, and that other companions keep
+  their own keyboards.
 
 ### After remapping
 

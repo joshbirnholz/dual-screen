@@ -460,6 +460,26 @@ Some options exist only for tests and measuring: `--exit-after-seconds`,
 `--exit-after-frames`, `--screenshot <file>` with `--screenshot-at-seconds`,
 `--simulate-key`, `--simulate-touch`, `--start-screen` and `--latency-probe`.
 `tools/readme-screenshots.sh` uses them to render the pictures in the README.
+`--start-screen gamepad-keyboard-preview` (or `gamepad-keyboard-ok-preview`,
+with OK selected, or `gamepad-keyboard-caps-preview`, with Caps Lock on and
+the cursor at the start) shows the GamePad keyboard on its own, as it would
+be streamed; add `-0` to `-15` for each DS favorite color.
+
+## The GamePad keyboard
+
+With a real Wii U GamePad as the companion (`HostSession::is_gamepad_companion()`),
+`TextEntryPopup` hands a field to `TouchKeyboard` (`src/ui/touch_keyboard.cpp`)
+instead of the platform's keyboard. LVGL 9.2.2, fetched by CMake on desktops,
+keeps the text, the cursor, the character limit and the key maps, on a
+headless display that never draws: Dualscreen lays the keys out on its own
+grid and draws them with its own renderer, font and accent into the GamePad's
+streamed menu overlay. Nothing new runs on the GamePad. The television keeps
+the ordinary popup. While the keyboard is open the GamePad's X, Y and L3 are
+sent as menu Quit, Reset and Minus, which the keyboard reads as Cancel, Space
+and Shift. Each press tells App which menu sound it earned
+(`take_hosted_keyboard_sound()`); while the keyboard is open those are the
+only menu sounds, played on the PC and mixed into the GamePad's audio, and the
+GamePad's follow the PC's **Sound Effects** setting.
 
 ## Tests
 

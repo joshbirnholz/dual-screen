@@ -22,6 +22,14 @@ Sean Barrett's stb libraries, vendored verbatim from https://github.com/nothings
 from, scaling them, and writing the JPEG the HOME menu shows. Public domain
 (or MIT, at your choice) — the notice is at the end of each file.
 
+## LVGL
+
+LVGL 9.2.2 (https://github.com/lvgl/lvgl), fetched by CMake at configure time
+on desktop builds and linked into the app: the GamePad keyboard's text editing
+and key maps. Copyright (c) 2021 LVGL Kft, MIT licensed — the licence is
+`LICENCE.txt` in its source, and is packaged beside the SteamOS and Windows
+builds as `LVGL-LICENSE.txt`.
+
 ## SDL2
 
 A build and runtime dependency, not vendored. zlib licensed.

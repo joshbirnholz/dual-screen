@@ -25,7 +25,8 @@ controller or touch, and looks and feels like a console's own menus.
   an iPhone, an iPad, an Apple TV or a Mac can all be the second screen.
 - **Wii U GamePad companion (experimental).** A homebrew GamePad can join
   a desktop host directly, with its screen, controls, touch and streamed quick
-  menu. Motion initializes automatically, and its microphone feeds supported games,
+  menu, and a Switch-style keyboard on the GamePad's screen for anything you
+  type. Motion initializes automatically, and its microphone feeds supported games,
   including Wii U games with the updated Cemu build. Its camera also feeds Wii U games
   that use it. With an NFC-capable Homebrew Menu, tap physical amiibo for supported
   Wii U games, including verified save write-back to the same figure with updated

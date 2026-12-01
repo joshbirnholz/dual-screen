@@ -84,6 +84,7 @@ jobs:
           cp -L build/lib*.so* dist/dualscreen/ 2>/dev/null || true
           test -s dist/dualscreen/libdualscreen_gamepad.so
           cp wup/third_party/wupstream/COPYING dist/dualscreen/GamePad-encoder-LICENSE.txt
+          cp build/_deps/lvgl-src/LICENCE.txt dist/dualscreen/LVGL-LICENSE.txt
           strip --strip-debug dist/dualscreen/dualscreen dist/dualscreen/dualscreen-companion
           tar -C dist -czf dualscreen-steamos.tar.gz dualscreen
       - uses: actions/upload-artifact@v4
