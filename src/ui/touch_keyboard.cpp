@@ -303,11 +303,11 @@ void TouchKeyboard::move_caret(bool right) {
 }
 TouchKeyboardResult TouchKeyboard::activate(int entry) {
     impl_->done=impl_->cancelled=false;
-    if(entry>=2000 && entry<=2005) {
+    if(entry>=2000 && entry<=2004) {
         // The guide is touchable as well as descriptive. Its actions match
-        // L, R, left-stick click, X, A and + respectively.
+        // L, R, left-stick click, X and A respectively. + is on the OK key,
+        // so the guide leaves it out.
         if(entry==2003) { earn(UiSound::Cancel); return {false,true}; }
-        if(entry==2005) { earn(UiSound::Confirm); return {true,false}; }
         if(entry==2004) return activate(impl_->focus);
         if(entry==2000) move_caret(false);
         if(entry==2001) move_caret(true);
@@ -422,15 +422,15 @@ void TouchKeyboard::render(QuadRenderer& quads,TextRenderer& font,const std::str
         const float size=16.f;
         const float middle=r.y+r.h/2;
         if(i==kShiftKey && icons) {
-            // An arrow, outlined while off and filled while on; the dot
-            // under it is lit only for Caps Lock.
-            const float arrow=24*p.scale, dot=4*p.scale, gap=2*p.scale;
-            const float top=middle-(arrow+gap+dot)/2;
+            // As a Switch 2 draws it: a thin arrow in the middle of the key,
+            // outlined while off and filled while on, and a small dot in the
+            // key's top-left corner, lit only for Caps Lock.
+            const float arrow=30*p.scale, dot=4.5f*p.scale;
             draw_ui_icon(quads,impl_->icons,impl_->shift==TouchKeyboardShift::Off?UiIcon::ShiftOff:UiIcon::ShiftOn,
-                         {r.x+(r.w-arrow)/2,top,arrow,arrow},ink);
+                         {r.x+(r.w-arrow)/2,middle-arrow/2,arrow,arrow},ink);
             Color lamp=impl_->shift==TouchKeyboardShift::CapsLock?(accented?ink:theme.accent):theme.text_dim;
             if(impl_->shift!=TouchKeyboardShift::CapsLock) lamp.a*=on?.45f:.25f;
-            quads.draw_rounded_rect({r.x+(r.w-dot)/2,top+arrow+gap,dot,dot},dot/2,lamp);
+            quads.draw_rounded_rect({r.x+7*p.scale,r.y+5*p.scale,dot,dot},dot/2,lamp);
             continue;
         }
         if(i==1000 && icons) {
@@ -440,12 +440,13 @@ void TouchKeyboard::render(QuadRenderer& quads,TextRenderer& font,const std::str
         auto key=i==1000 && icons?std::string():key_label(i);
         const float text_scale=size*p.scale/8;
         if(glyphs && i==kSpaceKey) {
-            // Y and the word together, centred as one, as a Switch 2 has it.
-            const float badge=22*p.scale, gap=6*p.scale;
+            // As a Switch 2 has it: the word centred, Y hanging off its top
+            // right like a superscript.
+            const float badge=20*p.scale;
             const float word=TextRenderer::measure_width(key,text_scale);
-            const float left=r.x+(r.w-badge-gap-word)/2;
-            glyphs->draw(quads,ButtonGlyph::Y,left,middle-badge/2,badge,accented?ink:theme.text_dim);
-            font.draw(quads,key,left+badge+gap,r.y+(r.h-size*p.scale)/2,text_scale,ink,TextAlign::Left);
+            const float top=r.y+(r.h-size*p.scale)/2;
+            font.draw(quads,key,r.x+r.w/2,top,text_scale,ink,TextAlign::Center);
+            glyphs->draw(quads,ButtonGlyph::Y,r.x+r.w/2+word/2-1*p.scale,top-badge/2+1*p.scale,badge,accented?ink:theme.text);
             continue;
         }
         if(glyphs && (i==1000 || i==1002)) {
@@ -467,7 +468,7 @@ void TouchKeyboard::render(QuadRenderer& quads,TextRenderer& font,const std::str
     impl_->guide_hits.clear();
     if(glyphs) draw_control_guide(quads,font,*glyphs,
         {{ButtonGlyph::L,"←"},{ButtonGlyph::R,"→"},{ButtonGlyph::LeftStick,"Shift"},
-         {ButtonGlyph::X,"Cancel"},{ButtonGlyph::A,"Select"},{ButtonGlyph::Plus,"OK"}},
+         {ButtonGlyph::X,"Cancel"},{ButtonGlyph::A,"Select"}},
         p.x+818*p.scale,p.y+451*p.scale,1.75f*p.scale,theme.text_dim,TextAlign::Right,&impl_->guide_hits);
 #else
     (void)quads;(void)font;(void)title;(void)w;(void)h;

@@ -8990,7 +8990,7 @@ int App::run(const AppOptions& options) {
     } else if (options.start_screen == "hosts") {
         impl.start_companion(ScreenId::Bottom);
     } else if (options.start_screen == "gamepad-keyboard-preview" || options.start_screen == "gamepad-keyboard-ok-preview" ||
-               options.start_screen == "gamepad-keyboard-caps-preview" ||
+               options.start_screen.rfind("gamepad-keyboard-caps-preview",0)==0 ||
                options.start_screen.rfind("gamepad-keyboard-preview-",0)==0 ||
                options.start_screen.rfind("gamepad-keyboard-ok-preview-",0)==0) {
         impl.keyboard_preview=true;

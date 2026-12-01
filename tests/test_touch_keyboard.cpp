@@ -64,7 +64,6 @@ void test_editing_and_layout() {
     CHECK(k.update({UiAction::Confirm},{},"",0,854,480).done);
     CHECK(tap(k,1002).done);
     CHECK(k.activate(2003).cancelled); // Tappable Cancel guide.
-    CHECK(k.activate(2005).done); // Tappable OK guide.
     CHECK(k.update({UiAction::MenuQuit},{},"",0,854,480).cancelled);
 }
 void test_shift_cycle() {
