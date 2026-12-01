@@ -3127,6 +3127,8 @@ void HostSession::poll_gamepad() {
             MenuAction::Confirm,MenuAction::Cancel,MenuAction::Quit,MenuAction::Reset,
             MenuAction::PageUp,MenuAction::PageDown,MenuAction::Minus,MenuAction::Settings};
         for (unsigned i=0;i<sizeof(bits)/sizeof(*bits);++i) if (pressed & bits[i]) press(actions[i]);
+        // The GamePad keyboard's Shift: the left stick pressed in.
+        if(gamepad_keyboard_open_ && (pressed & WUPSTREAM_L3)) press(MenuAction::Minus);
         gamepad_input_gate_ = true;
         int x=gamepad_touch_x_,y=gamepad_touch_y_;
         bool touched = in.touched && GamePadStream::touch(in.tx,in.ty,gamepad_menu_width_,gamepad_menu_height_,x,y);

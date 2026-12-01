@@ -58,6 +58,11 @@ shot quick-menu-options 8 "$WAIT,F1,$WAIT,Down,Down,Down,Down,Down,$WAIT" -- "${
 shot save-states 9 "$WAIT,F1,$WAIT,Down,Down,Right,$WAIT,Return,$WAIT,Return,$WAIT" -- "${GAME[@]}"
 shot change-controls 8 "$WAIT,F1,$WAIT,Down,Down,Down,Down,Down,Down,Right,Return,$WAIT" -- "${GAME[@]}"
 shot settings 5 "Down,Down" -- --start-screen settings
+# The GamePad keyboard as it is streamed, without a GamePad: see the preview
+# start screens in docs/technical.md.
+shot gamepad-keyboard-preview 2 "" -- --windowed --start-screen gamepad-keyboard-preview
+shot gamepad-keyboard-caps-preview 2 "" -- --windowed --start-screen gamepad-keyboard-caps-preview
+shot gamepad-keyboard-ok-preview 2 "" -- --windowed --start-screen gamepad-keyboard-ok-preview
 
 # A Wii U game: fake_wii_u stands in for Cemu, started a moment after the app
 # as a real Cemu would be.

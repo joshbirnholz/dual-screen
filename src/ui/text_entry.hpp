@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@
 #include "ui/popup.hpp"
 
 namespace ds {
+class TouchKeyboard;
 
 struct TextEntryResult {
     // OK, or Enter: what was typed is the answer -- see TextEntryPopup::text().
@@ -25,7 +27,7 @@ struct TextEntryResult {
 class TextEntryPopup {
 public:
     void open(std::string title, std::string initial, std::size_t max_characters);
-    void close() { open_ = false; }
+    void close() { open_ = false; keyboard_.reset(); }
     bool is_open() const { return open_; }
     const std::string& text() const { return text_; }
     // What the field holds, changed from elsewhere -- typed where the game is.
@@ -51,6 +53,7 @@ private:
     PopupGeometry geometry(float output_width, float output_height) const;
     float field_height(float output_width, float output_height) const;
 
+    std::shared_ptr<TouchKeyboard> keyboard_;
     bool open_ = false;
     std::string title_;
     std::string text_;

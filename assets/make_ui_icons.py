@@ -37,6 +37,12 @@ The cells, in UiIcon order (see src/ui/data_management_screen.cpp):
     reorder                        a controller picked up
     wii-remote-sideways            flanx's Wii Remote turned on its side,
                                    for one a game has held sideways
+    shift-off, shift-on            the GamePad keyboard's Shift key: an
+                                   arrow up, outlined while Shift is off and
+                                   filled while it is on
+    backspace                      its Backspace key: a key pointing left
+                                   with an X in it -- drawn rather than
+                                   typed, since not every font has ⌫
 
 A Switch and a Switch Lite are drawn alike. New cells go on the end, so the
 ones before them keep their places.
@@ -183,6 +189,23 @@ def in_action(name, x, y):
                 near_segment(x, y, 11, 10, 12.5, 30) <= half or
                 near_segment(x, y, 12.5, 30, 23.5, 30) <= half or
                 near_segment(x, y, 23.5, 30, 25, 10) <= half)
+    if name == "backspace":
+        edges = [(3, 18, 12, 8), (12, 8, 33, 8), (33, 8, 33, 28), (33, 28, 12, 28), (12, 28, 3, 18)]
+        outline = min(near_segment(x, y, *edge) for edge in edges) <= half
+        cross = (near_segment(x, y, 16, 13, 26, 23) <= half or
+                 near_segment(x, y, 26, 13, 16, 23) <= half)
+        return outline or cross
+    if name in ("shift-off", "shift-on"):
+        # A head over a stem, as keyboards draw Shift. Off is the same
+        # outline, a stroke wide inside the filled shape, so the two are
+        # the same size.
+        inside = (4 <= y <= 18 and abs(x - 18) <= 13.0 * (y - 4) / 14.0) or \
+                 (18 <= y <= 31 and 12 <= x <= 24)
+        if name == "shift-on" or not inside:
+            return inside
+        edges = [(18, 4, 31, 18), (31, 18, 24, 18), (24, 18, 24, 31), (24, 31, 12, 31),
+                 (12, 31, 12, 18), (12, 18, 5, 18), (5, 18, 18, 4)]
+        return min(near_segment(x, y, *edge) for edge in edges) <= STROKE
     if name == "reorder":
         # Up and down, one triangle over the other with a gap between: what
         # can be moved up and down the line.
@@ -315,6 +338,7 @@ def main():
               ["wiiu_pro", "wii_classic", "wii_remote", "wii_remote_nunchuk", "wii_classic"]]
     cells += [render_action("reorder")]
     cells += [render_device("wii_remote_sideways", band=0.96)]
+    cells += [render_action(name) for name in ["shift-off", "shift-on", "backspace"]]
     width = CELL * len(cells)
     out = bytearray(width * CELL * 4)
     for index, cell in enumerate(cells):

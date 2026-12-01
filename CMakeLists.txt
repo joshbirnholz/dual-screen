@@ -151,6 +151,20 @@ set(DUALSCREEN_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_stamp.cmake)
 dualscreen_stamp_build("${CMAKE_CURRENT_SOURCE_DIR}/src/util/build_stamp.cpp")
 
+# A host-rendered keyboard: LVGL handles editing/keymaps, Dualscreen draws it.
+# Receivers use their existing streamed overlay; no LVGL code runs on the pad.
+if(NOT ANDROID AND NOT IOS AND NOT TVOS AND NOT CMAKE_SYSTEM_NAME MATCHES "iOS|tvOS|NintendoSwitch")
+    include(FetchContent)
+    set(LV_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake/keyboard_lv_conf.h CACHE STRING "" FORCE)
+    set(LV_CONF_BUILD_DISABLE_EXAMPLES ON CACHE BOOL "" FORCE)
+    set(LV_CONF_BUILD_DISABLE_DEMOS ON CACHE BOOL "" FORCE)
+    set(LV_CONF_BUILD_DISABLE_THORVG_INTERNAL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(lvgl
+        URL https://codeload.github.com/lvgl/lvgl/tar.gz/refs/tags/v9.2.2
+        URL_HASH SHA256=129b4e00e06639fa79d7e8a6cab3c1ecce2445b1a246652ccd34f22e7b17ad6f)
+    FetchContent_MakeAvailable(lvgl)
+endif()
+
 add_library(dualscreen_core STATIC
     ${BEZEL_SOURCES}
     src/app.cpp
@@ -243,6 +257,7 @@ add_library(dualscreen_core STATIC
     src/ui/wii_u_player_screen.cpp
     src/ui/choice_popup.cpp
     src/ui/text_entry.cpp
+    src/ui/touch_keyboard.cpp
     src/ui/game_dialog.cpp
     src/ui/mirrored_game_dialog.cpp
     src/ui/data_management_screen.cpp
@@ -275,6 +290,11 @@ target_link_libraries(dualscreen_core
         Threads::Threads
         ${CMAKE_DL_LIBS}
 )
+
+if(TARGET lvgl)
+    target_link_libraries(dualscreen_core PRIVATE lvgl::lvgl)
+    target_compile_definitions(dualscreen_core PRIVATE DS_HOSTED_KEYBOARD=1)
+endif()
 
 # A save state's time is written the way the Mac's own region and 24-Hour Time
 # setting say -- see device_time_style().

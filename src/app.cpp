@@ -68,6 +68,7 @@
 #include "render/menu_overlay.hpp"
 #include "ui/accent.hpp"
 #include "ui/system_keyboard.hpp"
+#include "ui/touch_keyboard.hpp"
 #include "ui/menu_actions.hpp"
 #include "render/gl_loader.hpp"
 #include "render/gl_window.hpp"
@@ -496,6 +497,8 @@ struct App::Impl {
     std::string gamepad_notice_text;
     std::vector<ControllerNotice> gamepad_controller_notices;
     bool drawing_gamepad_menu = false;
+    bool keyboard_preview = false;
+    int keyboard_preview_color = -1;
     // A Wii U game paused for the quick menu, as the console pauses for its
     // HOME Menu -- see set_menu_open(). Cemu answers when the game has
     // stopped, so the menu waits for that before it opens.
@@ -1772,7 +1775,14 @@ struct App::Impl {
     // What the judge decided, played -- and, with a companion mirroring the
     // menu, sent for it to play too. A companion does the reverse: while it
     // is in a session the host's sounds are the ones it plays.
-    void play_ui_sound(UiSound sound, const UiSoundView& view);
+    // `bump`: the way a Bump went, when not the judge's -- the GamePad
+    // keyboard's. `keyboard`: the GamePad keyboard earned it, so it goes to
+    // the pad wherever the keyboard is open.
+    void play_ui_sound(UiSound sound, const UiSoundView& view,
+                       std::optional<UiAction> bump = std::nullopt, bool keyboard = false);
+    // The GamePad keyboard was open at the last sound check: while it stays
+    // open, its own sounds are the only ones a press makes.
+    bool keyboard_sounding = false;
     bool host_decides_sounds() const {
         return is_companion() && (state == State::Companion || state == State::Menu);
     }
@@ -4697,6 +4707,7 @@ bool App::Impl::pauses_wii_u_for_menu() const {
 }
 
 void App::Impl::update_wii_u_pause() {
+    if(keyboard_preview) return;
     if (!external_source || !external_source->running()) {
         wii_u_paused = false;
         menu_waiting_for_pause = false;
@@ -7393,25 +7404,35 @@ UiSoundView App::Impl::sound_view() const {
     return view;
 }
 
-void App::Impl::play_ui_sound(UiSound sound, const UiSoundView& view) {
+void App::Impl::play_ui_sound(UiSound sound, const UiSoundView& view, std::optional<UiAction> bump,
+                               bool keyboard) {
     if (host_decides_sounds()) return;
     ui_sounds.play(sound);
     // A bump is seen as well as heard: the ring jiggles the way it was
     // pushed -- on the other device's drawing of the menu too.
     uint8_t bump_direction = 0;
     if (sound == UiSound::Bump) {
-        start_menu_bump(ui_sound_judge.bump_direction());
-        bump_direction = bump_direction_to_wire(ui_sound_judge.bump_direction());
+        const UiAction way = bump.value_or(ui_sound_judge.bump_direction());
+        start_menu_bump(way);
+        bump_direction = bump_direction_to_wire(way);
     }
+    // A GamePad has no Settings of its own: this device's Sound Effects
+    // switch is the one it goes by. Another device's companion goes by its
+    // own, and is sent everything.
+    const bool to_gamepad = host_session && host_session->is_gamepad_companion();
+    if (to_gamepad && !settings.ui_sounds) return;
     // Anything over the game is the session's, whichever device is showing
-    // it: the menu is drawn on both, and its sounds are heard on both.
-    if (host_session && host_session->has_companion() && (view.menu || view.in_game)) {
+    // it: the menu is drawn on both, and its sounds are heard on both. The
+    // GamePad keyboard is typed on the pad, wherever it was opened from.
+    if (host_session && host_session->has_companion() &&
+        (view.menu || view.in_game || (keyboard && to_gamepad))) {
         host_session->publish_menu_sound(static_cast<net::MenuSound>(ui_sound_to_wire(sound)), bump_direction);
     }
 }
 
 void App::Impl::handle_ui(const std::vector<UiAction>& actions,
                           const std::vector<PointerEvent>& pointers) {
+    set_hosted_keyboard_enabled(keyboard_preview || (host_session && host_session->is_gamepad_companion()));
     poll_updates();
     // An update being offered, downloaded or reported is answered before
     // anything under it sees a press.
@@ -8090,6 +8111,7 @@ void App::Impl::swap() {
         MenuOverlay::fit(output_width,output_height,854,480,width,height);
         if (gamepad_menu_overlay.begin(width,height)) {
             drawing_gamepad_menu=true;
+            set_hosted_keyboard_rendering(true,&button_glyphs);
             const auto host_glyph_style=button_glyphs.style();
             const auto host_confirm_button=confirm_button();
             button_glyphs.set_style(PadGlyphStyle::Nintendo);
@@ -8138,6 +8160,7 @@ void App::Impl::swap() {
             render_pages(static_cast<float>(output_width),static_cast<float>(output_height),true,frames);
             gamepad_menu_overlay.finish();
             drawing_gamepad_menu=false;
+            set_hosted_keyboard_rendering(false);
             button_glyphs.set_style(host_glyph_style);
             set_confirm_button(host_confirm_button);
             if (picker) { picker->set_battery_override(std::nullopt); picker->set_device_screen(wii_u_screen_here()); }
@@ -8231,7 +8254,9 @@ void App::Impl::render_pages(float width, float height, bool over_game,
         message.set_over_game(over_game);
         message.render(quads, text, button_glyphs, width, height);
     } else if (state == State::GameDialog) {
+        if(keyboard_preview) set_hosted_keyboard_rendering(true,&button_glyphs);
         game_dialog_screen.render(quads, text, width, height);
+        if(keyboard_preview) set_hosted_keyboard_rendering(false);
     }
 }
 
@@ -8970,6 +8995,38 @@ int App::run(const AppOptions& options) {
         impl.open_launcher();
     } else if (options.start_screen == "hosts") {
         impl.start_companion(ScreenId::Bottom);
+    } else if (options.start_screen == "gamepad-keyboard-preview" || options.start_screen == "gamepad-keyboard-ok-preview" ||
+               options.start_screen.rfind("gamepad-keyboard-caps-preview",0)==0 ||
+               options.start_screen.rfind("gamepad-keyboard-preview-",0)==0 ||
+               options.start_screen.rfind("gamepad-keyboard-ok-preview-",0)==0) {
+        impl.keyboard_preview=true;
+        const auto color_at=options.start_screen.find_last_of('-');
+        const std::string color_text=options.start_screen.substr(color_at+1);
+        char* color_end=nullptr;
+        const long preview_color=std::strtol(color_text.c_str(),&color_end,10);
+        if(color_end!=color_text.c_str() && *color_end==0 && preview_color>=0 &&
+           preview_color<static_cast<long>(kDsFavoriteColors.size())) impl.keyboard_preview_color=static_cast<int>(preview_color);
+        set_hosted_keyboard_enabled(true);
+        ExternalGameDialog dialog;
+        dialog.kind=ExternalGameDialogKind::Keyboard; dialog.serial=1;
+        dialog.title="Enter a name for your horse."; dialog.text="Epona"; dialog.max_length=9;
+        impl.game_dialog_screen.show(dialog); impl.state=Impl::State::GameDialog;
+        if(options.start_screen.rfind("gamepad-keyboard-caps-preview",0)==0) {
+            // Caps Lock on, the cursor at the start: Backspace and Return dim.
+            std::vector<UiAction> caps{UiAction::MenuMinus,UiAction::MenuMinus};
+            caps.insert(caps.end(),5,UiAction::PageUp);
+            impl.game_dialog_screen.update(caps,{},854,480);
+        }
+        if(options.start_screen.rfind("gamepad-keyboard-ok-preview",0)==0) {
+            set_menu_cursor_shown(true);
+            std::vector<UiAction> select_ok(11,UiAction::Right);
+            select_ok.push_back(UiAction::Down); select_ok.push_back(UiAction::Down);
+            impl.game_dialog_screen.update(select_ok,{},854,480);
+        }
+        impl.input.set_game_input_enabled(false);
+        SDL_SetWindowSize(impl.window,854,480);
+        impl.button_glyphs.set_style(PadGlyphStyle::Nintendo);
+        set_confirm_button(ConfirmButton::East);
     } else if (options.start_screen == "forwarder-preview") {
         impl.preview_forwarders.reset(new PreviewForwarderPlatform());
         impl.open_browser();
@@ -9309,7 +9366,8 @@ int App::run(const AppOptions& options) {
             shared.settings_open = impl.state == Impl::State::Settings ||
                                    impl.state == Impl::State::Controllers ||
                                    impl.state == Impl::State::DataManagement ||
-                                   impl.on_cemu_page();
+                                   impl.on_cemu_page() ||
+                                   (impl.host_session->is_gamepad_companion() && impl.state==Impl::State::GameDialog);
             shared.graphic_packs_available = impl.graphic_packs_available();
             // As the menu has it while it is up: what the game wants can
             // change under it, and the two devices' rows have to match.
@@ -9363,6 +9421,7 @@ int App::run(const AppOptions& options) {
             shared.resume_choosable = impl.save_points_available();
             shared.resume_from_save_state = impl.resume_in_effect();
             shared.resume_notice = impl.state == Impl::State::ResumeNotice;
+            impl.host_session->set_gamepad_keyboard(hosted_keyboard_open());
             impl.host_session->set_session_state(shared);
             impl.publish_game_dialog();
             impl.publish_mirrored_pages();
@@ -9684,7 +9743,8 @@ int App::run(const AppOptions& options) {
                 const bool for_settings = impl.state == Impl::State::Settings ||
                                           impl.state == Impl::State::Controllers ||
                                           impl.state == Impl::State::DataManagement ||
-                                          impl.on_cemu_page();
+                                          impl.on_cemu_page() ||
+                                          (impl.host_session->is_gamepad_companion() && impl.state==Impl::State::GameDialog);
                 if (!for_menu && !for_settings) continue;
                 // A tap on the other device's drawing of a page, resolved
                 // there to what it landed on, heard by the page with its own
@@ -9737,6 +9797,9 @@ int App::run(const AppOptions& options) {
                 if (impl.state == Impl::State::WiiUPlayer) {
                     impl.update_wii_u_player_screen({action}, {});
                     continue;
+                }
+                if(impl.state==Impl::State::GameDialog && impl.host_session->is_gamepad_companion()) {
+                    impl.handle_ui({action},{}); continue;
                 }
                 if (impl.state == Impl::State::DataManagement) {
                     impl.apply_data_management_result(impl.data_screen->update(
@@ -9957,7 +10020,7 @@ int App::run(const AppOptions& options) {
                          impl.input.pointer_y());
         set_live_wheel(impl.input.wheel(), impl.input.mouse_x(), impl.input.mouse_y());
         // Connected to another device's game, its menus' color: the host's.
-        follow_favorite_color_accent(impl.settings.ds_favorite_color,
+        follow_favorite_color_accent(impl.keyboard_preview_color>=0?impl.keyboard_preview_color:impl.settings.ds_favorite_color,
                                      impl.companion_session
                                          ? impl.companion_session->host_favorite_color()
                                          : -1);
@@ -10151,16 +10214,26 @@ int App::run(const AppOptions& options) {
                                      !impl.companion_types_game_dialog()) ||
                                     (impl.state == Impl::State::Companion &&
                                      impl.mirrored_game_dialog.typing_here());
-                if (typing != impl.input.text_entry()) impl.show_steam_keyboard(typing);
+                if (typing != impl.input.text_entry() && !hosted_keyboard_enabled()) impl.show_steam_keyboard(typing);
+                if(hosted_keyboard_enabled() && impl.steam_keyboard_opened) impl.show_steam_keyboard(false);
                 impl.input.set_text_entry(typing);
             }
             impl.update_wii_u_pause();
             const UiSoundView view = impl.sound_view();
             // Nothing for a press that closes the app: the sound would be cut
             // off part way through as it goes.
-            if (const std::optional<UiSound> sound = impl.ui_sound_judge.observe(view, now_seconds);
-                sound && impl.running) {
-                impl.play_ui_sound(*sound, view);
+            // The GamePad keyboard says what each press did -- a key typed,
+            // the cursor moved, OK -- which the judge cannot see. While it is
+            // open its sounds are the only ones, so none is heard twice; the
+            // judge still looks, to keep up, and has the press that opened it.
+            const std::optional<HostedKeyboardSound> keyboard_sound = take_hosted_keyboard_sound();
+            const bool typing = hosted_keyboard_open() && impl.keyboard_sounding;
+            impl.keyboard_sounding = hosted_keyboard_open();
+            const std::optional<UiSound> judged = impl.ui_sound_judge.observe(view, now_seconds);
+            if (keyboard_sound && impl.running) {
+                impl.play_ui_sound(keyboard_sound->sound, view, keyboard_sound->direction, true);
+            } else if (judged && !typing && impl.running) {
+                impl.play_ui_sound(*judged, view);
             }
             if (impl.companion_session) {
                 net::MenuSoundMessage from_host;

@@ -37,6 +37,12 @@ enum class UiIcon {
     Reorder,
     // A Wii Remote a game has held on its side -- see WiiUMapping::sideways.
     WiiRemoteSideways,
+    // The GamePad keyboard's Shift key: an arrow up, outlined while Shift is
+    // off, filled while it is on -- see TouchKeyboard.
+    ShiftOff,
+    ShiftOn,
+    // Its Backspace key.
+    Backspace,
     Count
 };
 

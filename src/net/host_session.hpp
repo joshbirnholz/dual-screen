@@ -408,6 +408,7 @@ public:
     void set_gamepad_layout(const Layout& layout, const SystemScreens& screens);
     bool is_gamepad_companion() const { return gamepad_ && has_companion(); }
     uint32_t gamepad_pressing() const;
+    void set_gamepad_keyboard(bool open) { gamepad_keyboard_open_=open; }
     bool streams_gamepad_menu() const { return gamepad_ && has_companion() && (shared_.menu_open || shared_.settings_open); }
     int read_gamepad_microphone(int16_t* samples, std::size_t frames, uint32_t rate);
     bool gamepad_camera_supported() const {
@@ -653,6 +654,7 @@ private:
     std::unique_ptr<GamePadStream> gamepad_;
     GamePadMotion gamepad_motion_;
     uint32_t gamepad_buttons_ = 0;
+    bool gamepad_keyboard_open_=false;
     bool gamepad_touching_ = false, gamepad_input_gate_ = false;
     int gamepad_touch_x_ = 0, gamepad_touch_y_ = 0;
     uint64_t gamepad_repeat_at_ = 0;

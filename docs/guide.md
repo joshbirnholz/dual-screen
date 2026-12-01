@@ -250,7 +250,8 @@ Settings, are what a DS's own settings keep about its owner: a DS game that gree
 uses the nickname, one that themes itself uses the color, and one that marks
 your birthday uses that. melonDS DS is told all three as a DS game starts.
 The name is typed into a field -- on a Steam Deck, Steam's on-screen keyboard
-comes up for it; on a Switch, the system keyboard -- and is ten characters at
+comes up for it; on a Switch, the system keyboard; with a Wii U GamePad
+connected, the [GamePad keyboard](#the-gamepad-keyboard) -- and is ten characters at
 most, as on a DS. The color is picked from a grid of the DS's sixteen, in the
 DS's own order, and is Gray until another is chosen; it is the menus' accent
 too, exactly as the DS shows it -- the cursor's ring is drawn in it. The birthday is its month and its day, each chosen on
@@ -953,7 +954,9 @@ What is different about a Wii U session:
   and one put up while the quick menu is open waits until it closes. A
   connected device shows the same popup and can answer it; when it is the
   GamePad -- the device in your hands -- the keyboard comes up there instead
-  (a Switch's own keyboard on a Switch), and what is typed shows on both.
+  (a Switch's own keyboard on a Switch, and the
+  [GamePad keyboard](#the-gamepad-keyboard) on a Wii U GamePad), and what is
+  typed shows on both.
 
 - **Wii U TV Audio**, in Settings, is Cemu's TV channels -- **Mono**,
   **Stereo** (Cemu's default) or **Surround** -- the same for every game.
@@ -1318,6 +1321,36 @@ When a compatible real GamePad is connected, **Settings → General → GamePad 
 For Remote Start, enable it on the PC and join a running game once to pair the GamePad. Its games then appear automatically as icons along the bottom of the GamePad home page, like the other companion clients. Use Down from the host list to reach the icons, Left/Right to select, and A to confirm, or tap an icon. Confirmation, waking and launch status appear as popups on Home; there is no separate Remote Start menu. Replacing a running game asks first, and the GamePad joins the game when ready.
 
 Compatible libretro cores can use the GamePad microphone. With updated Dualscreen and Cemu builds, a connected GamePad's microphone also feeds Wii U games automatically, including when launched from Steam; no capture-device setup is needed. Disconnecting restores Cemu's configured microphone input. With GamePad v0.8.15 and updated desktop and Cemu builds, its camera also feeds games that use the Wii U camera. Capture starts when the game opens the camera and stops when it closes it or the GamePad disconnects; no virtual camera or extra setup is needed. Camera images are not saved by Dualscreen. Microphone input is confirmed working on hardware. Camera capture still needs physical-device verification after the camera-event callback fix. Setup, limits and the update procedure are in the [GamePad instructions](../wup/README.md).
+
+### The GamePad keyboard
+
+With a Wii U GamePad connected, anything typed -- a Wii U game's name for a
+horse, the DS **Nickname**, a profile's name in **Change Controls** -- is
+typed on a keyboard on the GamePad's own screen, laid out like a Switch's. The
+television keeps showing the game's popup, with the text filling in as it is
+typed.
+
+Tap a key, or move to it with the D-pad and press **A**. **B** deletes the
+character before the cursor, **Y** types a space, **L** and **R** move the
+cursor, **X** or **HOME** cancels and **+** is OK. The guide along the bottom
+can be tapped too.
+
+**Shift** (the arrow key, or pressing the left stick) goes from off, to
+Shift for the next character only, to Caps Lock, then off again. Its arrow is
+filled while Shift or Caps Lock is on, and the dot under it lights up in your
+DS favorite color only for Caps Lock. **ÀÁ** opens the accented letters
+(Shift works there too) and **#+=** the symbols; the same key, now reading
+**abc**, goes back to letters.
+
+A key that can't do anything right now is dimmed and skipped: Backspace with
+the cursor at the very start, Shift on the symbols page, and Return, since
+every field is a single line (**OK** finishes it, even with nothing typed).
+The keyboard has its own soft sounds for moving between keys, typing and
+deleting, alongside the menus' usual ones for OK, Cancel and the cursor
+bumping an edge. They play on the PC and on the GamePad, and not at all when
+**Sound Effects** is off in Settings.
+
+![The GamePad keyboard](images/gamepad-keyboard-preview.png)
 
 ### Physical amiibo on the GamePad
 

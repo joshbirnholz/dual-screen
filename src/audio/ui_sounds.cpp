@@ -22,7 +22,8 @@ namespace ds {
 namespace {
 
 constexpr const char* kNames[kUiSoundCount] = {"move_cursor", "confirm", "cancel", "error", "open_quick_menu",
-                                                 "save_state", "toggle_on", "toggle_off", "bump"};
+                                                 "save_state", "toggle_on", "toggle_off", "bump",
+                                                 "key_cursor", "key_type", "key_delete"};
 
 uint32_t le32(const uint8_t* at) {
     return uint32_t(at[0]) | uint32_t(at[1]) << 8 | uint32_t(at[2]) << 16 | uint32_t(at[3]) << 24;

@@ -2,7 +2,8 @@
 """Synthesises the menus' sounds: assets/ui_sounds/click/*.wav.
 
 The sounds the shell plays -- move_cursor, confirm, cancel, error,
-open_quick_menu, save_state, toggle_on, toggle_off, bump -- made here from sine waves and noise, so they are this
+open_quick_menu, save_state, toggle_on, toggle_off, bump, and the GamePad
+keyboard's key_cursor, key_type and key_delete -- made here from sine waves and noise, so they are this
 project's own and carry nobody else's licence. They aim at the feel of a
 console's system menus -- dry plastic ticks and pops, short, quiet, tactile,
 pitched a little up for yes and down for no -- without copying any.
@@ -183,6 +184,33 @@ def click_style():
     bump = soften(tone(420, 300, 0.05, 0.011, glide=0.012, partials=((1, 1), (2.7, 0.22))), 1800)
     mix_into(bump, soften(noise(0.008, 0.0012, 250, 2500, 9), 2500), 0, 0.35)
     s["bump"] = (bump, -15)
+
+    # The GamePad keyboard's, after a console's on-screen keyboard: made to
+    # be heard many times a second without tiring. The cursor going from
+    # key to key is a tiny dry tick, lighter and higher than a menu's move.
+    key_cursor = mix_into(noise(0.006, 0.0007, 2500, 10000, 10), tone(3100, 3100, 0.012, 0.0018), 0, 0.45)
+    s["key_cursor"] = (key_cursor, -18)
+
+    # A key typed: a key being pressed, not a tone. A sharp broadband tap
+    # as the keycap is struck, the plastic ringing for a few milliseconds at
+    # a cluster of unrelated pitches (a keycap's modes, not a note), a short
+    # low thock from the key's body, and a smaller tap as it bottoms out.
+    def key_press(scale, seed, body_hz):
+        out = noise(0.004, 0.0005, 1500, 12000, seed)
+        for ratio, level, tau in ((1.0, 0.55, 0.0035), (1.73, 0.32, 0.0024), (2.91, 0.2, 0.0016),
+                                  (4.37, 0.1, 0.0010)):
+            mix_into(out, tone(1750 * ratio * scale, 1750 * ratio * scale, 0.02, tau, glide=0, attack=0.0002),
+                     0, level)
+        mix_into(out, soften(tone(body_hz, body_hz * 0.92, 0.04, 0.007, glide=0.01, attack=0.0005,
+                                  partials=((1, 1), (2.3, 0.3))), 1500), 0.0005, 0.7)
+        mix_into(out, noise(0.003, 0.0004, 2000, 10000, seed + 100), 0.009, 0.45)
+        return soften(out, 11000)
+
+    s["key_type"] = (key_press(1.0, 11, 240), -10)
+
+    # One deleted: the same key, a larger and duller one -- lower modes,
+    # more body -- as a console's Backspace sounds heavier than a letter.
+    s["key_delete"] = (soften(key_press(0.8, 12, 190), 7000), -11)
     return s
 
 

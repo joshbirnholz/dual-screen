@@ -159,7 +159,11 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-If nlohmann::json is not installed, CMake fetches it. `build-steamos.sh` also
+If nlohmann::json is not installed, CMake fetches it. On a desktop, CMake also
+fetches LVGL 9.2.2 (MIT), which edits the text and switches the layouts of the
+[GamePad keyboard](guide.md#the-gamepad-keyboard); Dualscreen draws it. Pass
+`-DFETCHCONTENT_SOURCE_DIR_LVGL=<path>` to build from a copy already on disk.
+Phone, tablet and Switch builds leave it out. `build-steamos.sh` also
 detects a non-SteamOS machine with a compiler and just builds directly, so it
 is safe to use everywhere.
 

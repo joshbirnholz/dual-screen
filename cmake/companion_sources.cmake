@@ -73,6 +73,7 @@ set(DUALSCREEN_COMPANION_SOURCES
     src/ui/layout_picker.cpp
     src/ui/choice_popup.cpp
     src/ui/text_entry.cpp
+    src/ui/touch_keyboard.cpp
     src/ui/game_dialog.cpp
     src/ui/mirrored_game_dialog.cpp
     src/ui/menu_state.cpp

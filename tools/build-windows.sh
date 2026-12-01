@@ -175,6 +175,8 @@ if [ "$PACKAGE" -eq 1 ]; then
     cp "$BUILD_DIR/dualscreen.exe" "$BUILD_DIR/dualscreen-companion.exe" "$stage/"
     copy_runtime "$stage"
     cp "$REPO_DIR/wup/third_party/wupstream/COPYING" "$stage/GamePad-encoder-LICENSE.txt"
+    # The GamePad keyboard's LVGL is MIT licensed: its notice goes with it.
+    cp "$BUILD_DIR/_deps/lvgl-src/LICENCE.txt" "$stage/LVGL-LICENSE.txt"
     ${HOST}-strip --strip-debug "$stage"/*.exe
     (cd "$BUILD_DIR/package" && rm -f "$REPO_DIR/dualscreen-windows.zip" && zip -qr "$REPO_DIR/dualscreen-windows.zip" Dualscreen)
     ls -la "$REPO_DIR/dualscreen-windows.zip"
