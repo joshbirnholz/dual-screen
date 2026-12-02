@@ -397,12 +397,23 @@ void TouchKeyboard::render(QuadRenderer& quads,TextRenderer& font,const std::str
     std::size_t byte=0; uint32_t characters=0;
     while(byte<value.size() && characters<caret_at) { ++byte; while(byte<value.size()&&(static_cast<unsigned char>(value[byte])&0xc0)==0x80) ++byte; ++characters; }
     std::string before=value.substr(0,byte),after=value.substr(byte);
-    before=TextRenderer::elide_left(before,656*p.scale,24*p.scale/8);
-    label(before,94,64,24,theme.text);
-    const float caret=94+TextRenderer::measure_width(before,24*p.scale/8)/p.scale;
-    quads.draw_solid(p.rect(caret+2,62,2,28),theme.accent);
-    after=TextRenderer::elide_right(after,std::max(0.f,(758-caret)*p.scale),24*p.scale/8);
-    label(after,caret+6,64,24,theme.text);
+    // The text stays where it is and the cursor moves through it, between
+    // two characters, without opening a gap. Only a line too long for the
+    // field scrolls, just enough to keep the cursor in view.
+    const float text_scale=24*p.scale/8, room=664;
+    const float whole=TextRenderer::measure_width(value,text_scale)/p.scale;
+    if(whole<=room) {
+        label(value,94,64,24,theme.text);
+        const float caret=94+TextRenderer::measure_width(before,text_scale)/p.scale;
+        quads.draw_solid(p.rect(caret-1,62,2,28),theme.accent);
+    } else {
+        before=TextRenderer::elide_left(before,(room-8)*p.scale,text_scale);
+        label(before,94,64,24,theme.text);
+        const float caret=94+TextRenderer::measure_width(before,text_scale)/p.scale;
+        quads.draw_solid(p.rect(caret-1,62,2,28),theme.accent);
+        after=TextRenderer::elide_right(after,std::max(0.f,(94+room-caret)*p.scale),text_scale);
+        label(after,caret,64,24,theme.text);
+    }
     if(impl_->maximum) label(std::to_string(utf8_length(value))+" / "+std::to_string(impl_->maximum),774,158,13,theme.text_dim,TextAlign::Right);
     const bool icons=load_ui_icons(impl_->icons,impl_->icons_tried);
     // A key that is not available sinks back toward the panel, its label dim.
