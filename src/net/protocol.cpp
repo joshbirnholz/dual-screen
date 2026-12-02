@@ -391,8 +391,10 @@ void encode_session_state(const SessionStateMessage& message, std::vector<uint8_
     const std::size_t flags = std::min<std::size_t>(message.producer_flags.size(), 64);
     const bool any_flag = std::any_of(message.producer_flags.begin(), message.producer_flags.begin() + flags,
                                       [](uint8_t flag) { return flag != 0; });
-    if (sideways != 0 || notices > 0 || any_flag) put_u32(out, sideways);
-    if (notices > 0 || any_flag) {
+    const std::size_t low_batteries = std::min<std::size_t>(message.low_battery_notices.size(), 8);
+    const bool any_battery = low_batteries > 0;
+    if (sideways != 0 || notices > 0 || any_flag || any_battery) put_u32(out, sideways);
+    if (notices > 0 || any_flag || any_battery) {
         put_u8(out, static_cast<uint8_t>(notices));
         for (std::size_t index = 0; index < notices; ++index) {
             const ControllerNotice& notice = message.controller_notices[index];
@@ -403,9 +405,15 @@ void encode_session_state(const SessionStateMessage& message, std::vector<uint8_
             put_string(out, notice.text.substr(0, 255));
         }
     }
-    if (any_flag) {
+    if (any_flag || any_battery) {
         put_u8(out, static_cast<uint8_t>(flags));
         for (std::size_t index = 0; index < flags; ++index) put_u8(out, message.producer_flags[index]);
+    }
+    if (any_battery) {
+        put_u8(out, static_cast<uint8_t>(low_batteries));
+        for (std::size_t index = 0; index < low_batteries; ++index) {
+            put_string(out, message.low_battery_notices[index].substr(0, 255));
+        }
     }
     finish_message(out, start, MessageType::SessionState);
 }
@@ -1218,6 +1226,26 @@ void encode_update_answer(const UpdateAnswerMessage& message, std::vector<uint8_
     put_u32(out, static_cast<uint32_t>(message.installed_build));
     put_u8(out, message.restarts ? 1u : 0u);
     finish_message(out, start, MessageType::UpdateAnswer);
+}
+
+void encode_battery(const BatteryMessage& message, std::vector<uint8_t>& out) {
+    const std::size_t start = begin_message(out);
+    put_u8(out, static_cast<uint8_t>((message.present ? 1u : 0u) | (message.charging ? 2u : 0u)));
+    put_u8(out, static_cast<uint8_t>(std::clamp(message.percent, 0, 100)));
+    finish_message(out, start, MessageType::Battery);
+}
+
+bool decode_battery(const uint8_t* data, std::size_t size, BatteryMessage& out) {
+    Reader reader(data, size);
+    uint8_t flags = 0;
+    uint8_t percent = 0;
+    reader.u8(flags);
+    reader.u8(percent);
+    if (!reader.ok()) return false;
+    out.present = (flags & 1u) != 0;
+    out.charging = (flags & 2u) != 0;
+    out.percent = std::min<int>(percent, 100);
+    return true;
 }
 
 bool decode_update_answer(const uint8_t* data, std::size_t size, UpdateAnswerMessage& out) {
@@ -2045,6 +2073,7 @@ bool decode_session_state(const uint8_t* data, std::size_t size, SessionStateMes
     out.wii_u_controllers.clear();
     out.controller_notices.clear();
     out.producer_flags.clear();
+    out.low_battery_notices.clear();
     if (reader.remaining() > 0) {
         uint8_t rows = 0;
         reader.u8(rows);
@@ -2103,6 +2132,16 @@ bool decode_session_state(const uint8_t* data, std::size_t size, SessionStateMes
                 uint8_t flag = 0;
                 reader.u8(flag);
                 out.producer_flags.push_back(flag);
+            }
+            if (!reader.ok()) return false;
+        }
+        // And the devices running low on battery.
+        uint8_t low_batteries = 0;
+        if (reader.remaining() > 0 && reader.u8(low_batteries)) {
+            for (uint8_t index = 0; index < low_batteries && reader.ok(); ++index) {
+                std::string name;
+                reader.string(name);
+                if (reader.ok()) out.low_battery_notices.push_back(std::move(name));
             }
             if (!reader.ok()) return false;
         }

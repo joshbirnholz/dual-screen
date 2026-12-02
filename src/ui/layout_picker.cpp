@@ -6,6 +6,7 @@
 #include "ui/pad_slot_view.hpp"
 #include "ui/page_frame.hpp"
 #include "ui/ui_icons.hpp"
+#include "ui/battery_icon.hpp"
 #include "util/battery.hpp"
 
 #include <algorithm>
@@ -2196,39 +2197,15 @@ float battery_width(const BatteryReading& battery, float scale) {
 }
 
 // The percentage, then the battery with as much of it filled as is left, as a
-// Switch's HOME menu has them in its top corner: green while charging, red
-// once it is low. `right` is where it ends; it is centred on `centre_y`.
-//
-// Rounded all over and drawn as fills, not lines: the body a faint white, the
-// charge a solid one inside it. An outline would need its middle cut out of
-// whatever is behind the menu, which here is the blurred game.
+// Switch's HOME menu has them in its top corner -- see draw_battery_icon().
+// `right` is where it ends; it is centred on `centre_y`.
 void draw_battery(QuadRenderer& quads, TextRenderer& text, const BatteryReading& battery,
                   float right, float centre_y, float scale) {
     const UiTheme& theme = ui_theme();
     const float line = TextRenderer::line_height(scale);
-    const float body_w = std::round(line * 1.5f);
-    const float body_h = std::round(line * 0.74f);
-    const float nub_w = std::max(2.0f, std::round(line * 0.1f));
-    const float nub_gap = std::max(1.0f, std::round(line * 0.04f));
-    const PixelRect body{std::round(right - nub_w - nub_gap - body_w),
-                         std::round(centre_y - body_h * 0.5f), body_w, body_h};
-    Color shell = theme.text;
-    shell.a = 0.35f;
-    quads.draw_rounded_rect(body, body_h * 0.3f, shell);
-    const float nub_h = std::round(body_h * 0.4f);
-    quads.draw_rounded_rect(PixelRect{body.x + body.w + nub_gap, std::round(centre_y - nub_h * 0.5f),
-                                      nub_w, nub_h},
-                            nub_w * 0.5f, shell);
-    const float inset = std::max(1.5f, std::round(body_h * 0.14f));
-    const float room = body.w - inset * 2.0f;
-    const float filled = std::max(body_h * 0.2f, room * battery.percent / 100.0f);
-    const Color& fill = battery.charging          ? theme.success
-                        : battery.percent <= 15   ? theme.danger
-                                                  : theme.text;
-    const float fill_h = body.h - inset * 2.0f;
-    quads.draw_rounded_rect(PixelRect{body.x + inset, body.y + inset, std::round(filled), fill_h},
-                            fill_h * 0.3f, fill);
-    text.draw(quads, std::to_string(battery.percent) + "%", body.x - line * 0.35f,
+    draw_battery_icon(quads, battery, right, centre_y, line);
+    const float body_x = std::round(right - battery_icon_width(line));
+    text.draw(quads, std::to_string(battery.percent) + "%", body_x - line * 0.35f,
               std::round(centre_y - line * 0.5f), scale, theme.text, TextAlign::Right);
 }
 

@@ -123,6 +123,7 @@ extern "C" {
 #include "ui/menu_state.hpp"
 #include "ui/notice_popup.hpp"
 #include "ui/corner_notice.hpp"
+#include "util/battery.hpp"
 #include "util/build_stamp.hpp"
 #include "util/log.hpp"
 
@@ -2156,6 +2157,11 @@ void Client::run() {
         follow_panel_size();
         pass.events_done = net::monotonic_millis();
 
+        // For the host to say so when it runs low.
+        {
+            const BatteryReading battery = read_battery();
+            session_.report_battery(net::BatteryMessage{battery.present, battery.percent, battery.charging});
+        }
         session_.poll(now);
         pass.poll_done = net::monotonic_millis();
 #if DS_PICTURE_IN_PICTURE && DS_COMPANION_SETTINGS
@@ -2761,9 +2767,10 @@ void Client::draw_scene() {
     const bool update_shown = false;
 #endif
     const std::vector<ControllerNotice>& controller_notices = session_.host_controller_notices();
+    const std::vector<std::string>& low_batteries = session_.host_low_battery_notices();
     // The touch controller is drawn with GL too.
     router_.decide(!menu_open_ && !menu_leaving() && !resume_notice && !game_dialog && corner_notice.empty() &&
-                   controller_notices.empty() && !update_shown && !touch_controls);
+                   controller_notices.empty() && low_batteries.empty() && !update_shown && !touch_controls);
     const ScreenTextures& textures = session_.screens();
     compositor_.render(quads_, session_layout(), textures, session_.screens_geometry(), width,
                        height, router_);
@@ -2843,9 +2850,9 @@ void Client::draw_scene() {
     }
     if (game_dialog && !menu_open_) mirrored_game_dialog_.render(quads_, text_, width, height);
     // For as long as the host shows them.
-    if (!corner_notice.empty() || !controller_notices.empty()) {
+    if (!corner_notice.empty() || !controller_notices.empty() || !low_batteries.empty()) {
         render_corner_notices(quads_, text_, notice_icons_, notice_icons_tried_, width, height, corner_notice,
-                              controller_notices);
+                              controller_notices, low_batteries);
     }
 }
 

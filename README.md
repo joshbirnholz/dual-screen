@@ -23,6 +23,7 @@ controller or touch, and looks and feels like a console's own menus.
   it from a second device as the other screen. Both devices' controllers
   and touch screens work. A Nintendo Switch, an Android phone or handheld,
   an iPhone, an iPad, an Apple TV or a Mac can all be the second screen.
+  Both screens say when the second device's battery runs low.
 - **Wii U GamePad companion (experimental).** A homebrew GamePad can join
   a desktop host directly, with its screen, controls, touch and streamed quick
   menu, and a Switch-style keyboard on the GamePad's screen for anything you

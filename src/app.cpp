@@ -115,6 +115,7 @@
 #include "update/graphic_packs.hpp"
 #include "update/updater.hpp"
 #include "util/child_process.hpp"
+#include "util/low_battery.hpp"
 #include "util/discord_presence.hpp"
 #include "util/build_stamp.hpp"
 #include "util/log.hpp"
@@ -496,6 +497,7 @@ struct App::Impl {
     bool gamepad_notices_valid=false;
     std::string gamepad_notice_text;
     std::vector<ControllerNotice> gamepad_controller_notices;
+    std::vector<std::string> gamepad_battery_notices;
     bool drawing_gamepad_menu = false;
     bool keyboard_preview = false;
     int keyboard_preview_color = -1;
@@ -527,6 +529,10 @@ struct App::Impl {
     // Under it, one about each controller that switched mapping profile,
     // each until its own time -- see show_controller_notice().
     std::vector<std::pair<ControllerNotice, std::chrono::steady_clock::time_point>> controller_notices;
+    // And one about each device running low on battery -- its name -- until
+    // its own time; see update_low_battery().
+    std::vector<std::pair<std::string, std::chrono::steady_clock::time_point>> battery_notices;
+    LowBatteryWatch companion_battery_watch;
     // The menus' icons, for those.
     Texture notice_icons;
     bool notice_icons_tried = false;
@@ -1482,6 +1488,13 @@ struct App::Impl {
     void show_controller_notice(PadSlot slot, const std::string& message, std::optional<bool> sideways = {});
     // Those still up, oldest first.
     std::vector<ControllerNotice> shown_controller_notices() const;
+    // "<name>: Low Battery" in the corner, here and on the other device,
+    // when the connected companion -- a GamePad too -- runs low; see
+    // LowBatteryWatch. Checked every frame on the host.
+    void update_low_battery();
+    void show_battery_notice(const std::string& device);
+    // The devices whose notices are still up, oldest first.
+    std::vector<std::string> shown_battery_notices() const;
     // Every corner alert up, here or -- on a companion -- the host's.
     void render_corner_alerts(float width, float height,std::optional<ScreenId> screen = {});
     // What the corner says now, if anything: a notice for its moment, or
@@ -4617,14 +4630,15 @@ bool App::Impl::wants_menu_overlay() const {
         external_source->running() && external_source->overlay_supported() && MenuOverlay::supported()) {
         return true;
     }
-    return (!shown_corner_notice().empty() || !shown_controller_notices().empty()) && system == SystemId::WiiU &&
+    return corner_alerts_up() && system == SystemId::WiiU &&
            !is_companion() && external_source &&
            external_source->running() && external_source->overlay_supported() &&
            MenuOverlay::supported();
 }
 
 bool App::Impl::corner_alerts_up() const {
-    return !shown_corner_notice().empty() || !shown_controller_notices().empty();
+    return !shown_corner_notice().empty() || !shown_controller_notices().empty() ||
+           !shown_battery_notices().empty();
 }
 
 bool App::Impl::corner_notice_up() const {
@@ -4682,14 +4696,51 @@ std::vector<ControllerNotice> App::Impl::shown_controller_notices() const {
     return shown;
 }
 
+void App::Impl::update_low_battery() {
+    if (!host_session || !host_session->has_companion()) {
+        companion_battery_watch.reset();
+        return;
+    }
+    if (companion_battery_watch.update(host_session->companion_battery())) {
+        const std::string& name = host_session->companion_name();
+        log_info(name + " is running low on battery");
+        show_battery_notice(name);
+    }
+}
+
+void App::Impl::show_battery_notice(const std::string& device) {
+    const auto now = std::chrono::steady_clock::now();
+    // One device's newest in place of its last.
+    battery_notices.erase(std::remove_if(battery_notices.begin(), battery_notices.end(),
+                                         [&](const auto& shown) {
+                                             return shown.first == device || shown.second <= now;
+                                         }),
+                          battery_notices.end());
+    // Up longer than a notice that only says what just happened: this one
+    // asks for something to be done.
+    battery_notices.emplace_back(device, now + std::chrono::milliseconds(5000));
+}
+
+std::vector<std::string> App::Impl::shown_battery_notices() const {
+    std::vector<std::string> shown;
+    const auto now = std::chrono::steady_clock::now();
+    for (const auto& [device, until] : battery_notices) {
+        if (now < until) shown.push_back(device);
+    }
+    return shown;
+}
+
 void App::Impl::render_corner_alerts(float width, float height,std::optional<ScreenId> screen) {
     std::string notice = shown_corner_notice();
     std::vector<ControllerNotice> notices = shown_controller_notices();
-    if (notice.empty() && notices.empty() && state == State::Companion && companion_session) {
+    std::vector<std::string> low_batteries = shown_battery_notices();
+    if (notice.empty() && notices.empty() && low_batteries.empty() && state == State::Companion &&
+        companion_session) {
         // The host's, shown here as well while it shows them.
         notice = companion_session->host_corner_notice();
         if (notice.empty() && companion_session->host_menu_unavailable_notice()) notice = kMenuUnavailableNotice;
         notices = companion_session->host_controller_notices();
+        low_batteries = companion_session->host_low_battery_notices();
     }
     if(system==SystemId::WiiU) {
         if(!screen) screen=wii_u_screen_here();
@@ -4697,8 +4748,9 @@ void App::Impl::render_corner_alerts(float width, float height,std::optional<Scr
             return !controller_notice_visible(n.slot,screen);
         }),notices.end());
     }
-    if (notice.empty() && notices.empty()) return;
-    render_corner_notices(quads, text, notice_icons, notice_icons_tried, width, height, notice, notices);
+    if (notice.empty() && notices.empty() && low_batteries.empty()) return;
+    render_corner_notices(quads, text, notice_icons, notice_icons_tried, width, height, notice, notices,
+                          low_batteries);
 }
 
 bool App::Impl::pauses_wii_u_for_menu() const {
@@ -8171,9 +8223,11 @@ void App::Impl::swap() {
     if(!host_session || !host_session->streams_gamepad_menu()) gamepad_menu_backdrop.forget();
     if(host_session && host_session->is_gamepad_companion() && !host_session->streams_gamepad_menu() && output_width>0 && output_height>0) {
         const auto notice=shown_corner_notice(); const auto controllers=shown_controller_notices();
+        const auto batteries=shown_battery_notices();
         // Notices are static while displayed. Capture only arrivals/changes
         // and expiry, so ordinary gameplay incurs no extra GPU readback.
-        if(!gamepad_notices_valid || notice!=gamepad_notice_text || controllers!=gamepad_controller_notices) {
+        if(!gamepad_notices_valid || notice!=gamepad_notice_text || controllers!=gamepad_controller_notices ||
+           batteries!=gamepad_battery_notices) {
             int width=0,height=0; MenuOverlay::fit(output_width,output_height,854,480,width,height);
             if(gamepad_notice_overlay.begin(width,height)) {
                 quads.begin_frame(output_width,output_height,static_cast<float>(width)/output_width);
@@ -8184,6 +8238,7 @@ void App::Impl::swap() {
                     host_session->publish_gamepad_overlay(gamepad_notice_overlay.pixels().data(),width,height);
                 quads.begin_frame(output_width,output_height);
                 gamepad_notices_valid=true; gamepad_notice_text=notice; gamepad_controller_notices=controllers;
+                gamepad_battery_notices=batteries;
             }
         }
     } else {
@@ -9376,6 +9431,8 @@ int App::run(const AppOptions& options) {
                                           : impl.amiibo_in_menu();
             shared.favorite_color = impl.settings.ds_favorite_color;
             // Whatever is in this device's corner is in the other's too.
+            impl.update_low_battery();
+            shared.low_battery_notices = impl.shown_battery_notices();
             shared.corner_notice = impl.shown_corner_notice();
             shared.controller_notices = impl.shown_controller_notices();
             if(impl.system==SystemId::WiiU) {
@@ -9862,6 +9919,12 @@ int App::run(const AppOptions& options) {
                 const std::vector<net::ReportedPad> pads =
                     net::reported_pads(impl.input.pad_readings());
                 impl.companion_session->send_input(impl.input.ds_state(), &pads);
+            }
+            // For the host to say so when it runs low.
+            {
+                const BatteryReading battery = read_battery();
+                impl.companion_session->report_battery(
+                    net::BatteryMessage{battery.present, battery.percent, battery.charging});
             }
             impl.companion_session->poll(network_now);
             impl.keep_remote_start_grant();

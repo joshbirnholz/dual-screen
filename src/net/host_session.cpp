@@ -464,6 +464,7 @@ void HostSession::stop(bool companion_quits_too) {
     inbox_.clear();
     handshake_done_ = false;
     companion_name_.clear();
+    companion_battery_ = BatteryReading();
     companion_input_ = DsInputState();
     companion_input_fresh_ = false;
     input_sequence_known_ = false;
@@ -720,6 +721,7 @@ void HostSession::set_session_state(const SharedState& state) {
         state.favorite_color != shared_.favorite_color ||
         state.corner_notice != shared_.corner_notice ||
         state.controller_notices != shared_.controller_notices ||
+        state.low_battery_notices != shared_.low_battery_notices ||
         state.amiibo_folder != shared_.amiibo_folder ||
         state.max_render_scale != shared_.max_render_scale ||
         state.cursor_choosable != shared_.cursor_choosable ||
@@ -773,6 +775,7 @@ void HostSession::drop_companion(const std::string& reason) {
     inbox_.clear();
     handshake_done_ = false;
     companion_name_.clear();
+    companion_battery_ = BatteryReading();
     companion_input_ = DsInputState();
     companion_input_fresh_ = false;
     input_sequence_known_ = false;
@@ -1047,6 +1050,13 @@ void HostSession::handle_message(MessageType type, const std::vector<uint8_t>& p
             if (decode_game_dialog_answer(payload.data(), payload.size(), answer) &&
                 game_dialog_answers_.size() < 64) {
                 game_dialog_answers_.push_back(std::move(answer));
+            }
+            break;
+        }
+        case MessageType::Battery: {
+            BatteryMessage battery;
+            if (decode_battery(payload.data(), payload.size(), battery)) {
+                companion_battery_ = BatteryReading{battery.present, battery.percent, battery.charging};
             }
             break;
         }
@@ -1465,6 +1475,7 @@ void HostSession::poll(uint64_t now_ms) {
         state.favorite_color = shared_.favorite_color;
         state.corner_notice = shared_.corner_notice;
         state.controller_notices = shared_.controller_notices;
+        state.low_battery_notices = shared_.low_battery_notices;
         state.amiibo = shared_.amiibo;
         state.amiibo_folder = shared_.amiibo_folder;
         state.max_render_scale = static_cast<uint8_t>(std::max(1, shared_.max_render_scale));
@@ -3078,6 +3089,11 @@ BatteryReading HostSession::gamepad_battery() const {
     wupstream_input_t in{};
     if (!gamepad_ || !gamepad_->input(in) || in.battery < 0) return {};
     return {true,std::clamp(in.battery,0,100),in.charging!=0};
+}
+BatteryReading HostSession::companion_battery() const {
+    if (!has_companion()) return {};
+    if (gamepad_) return gamepad_battery();
+    return companion_battery_;
 }
 void HostSession::publish_gamepad_menu(const void* rgba, int width, int height, bool bottom_up) {
     if (!streams_gamepad_menu()) return;

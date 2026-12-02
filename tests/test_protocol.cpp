@@ -2260,6 +2260,64 @@ void test_producer_flags_travel_with_the_session_state() {
     CHECK(received.producer_flags.empty());
 }
 
+// Devices low on battery go last, after controller notices and Cemu's
+// flags, whether or not either is there; and a companion's battery goes the
+// other way in a message of its own.
+void test_low_battery_notices_travel_with_the_session_state() {
+    SessionStateMessage sent;
+    sent.low_battery_notices = {"Josh's iPhone", "Wii U GamePad"};
+    std::vector<uint8_t> buffer;
+    encode_session_state(sent, buffer);
+    MessageType type = MessageType::Ping;
+    std::vector<uint8_t> payload;
+    CHECK(one_message(buffer, type, payload));
+    SessionStateMessage received;
+    CHECK(decode_session_state(payload.data(), payload.size(), received));
+    CHECK(received.low_battery_notices == sent.low_battery_notices);
+    CHECK(received.controller_notices.empty());
+    CHECK(received.producer_flags.empty());
+
+    ControllerNotice notice;
+    notice.slot = PadSlot::player_number(1);
+    notice.type = "Wii Remote";
+    notice.text = "Kart";
+    sent.controller_notices = {notice};
+    sent.producer_flags = {0, 3};
+    buffer.clear();
+    encode_session_state(sent, buffer);
+    CHECK(one_message(buffer, type, payload));
+    CHECK(decode_session_state(payload.data(), payload.size(), received));
+    CHECK(received.low_battery_notices == sent.low_battery_notices);
+    CHECK(received.controller_notices == sent.controller_notices);
+    CHECK(received.producer_flags == sent.producer_flags);
+
+    buffer.clear();
+    encode_session_state(SessionStateMessage(), buffer);
+    CHECK(one_message(buffer, type, payload));
+    CHECK(decode_session_state(payload.data(), payload.size(), received));
+    CHECK(received.low_battery_notices.empty());
+
+    BatteryMessage battery;
+    battery.present = true;
+    battery.percent = 12;
+    battery.charging = false;
+    buffer.clear();
+    encode_battery(battery, buffer);
+    CHECK(one_message(buffer, type, payload));
+    CHECK(type == MessageType::Battery);
+    BatteryMessage back;
+    CHECK(decode_battery(payload.data(), payload.size(), back));
+    CHECK(back == battery);
+    battery.charging = true;
+    battery.percent = 100;
+    buffer.clear();
+    encode_battery(battery, buffer);
+    CHECK(one_message(buffer, type, payload));
+    CHECK(decode_battery(payload.data(), payload.size(), back));
+    CHECK(back == battery);
+    CHECK(!decode_battery(payload.data(), 1, back));
+}
+
 void test_button_mapping_view_round_trip() {
     ButtonMappingViewMessage sent;
     sent.open = true;
@@ -2545,6 +2603,7 @@ void test_menu_scroll_and_amiibo_browser_round_trip() {
 }
 
 int main() {
+    test_low_battery_notices_travel_with_the_session_state();
     test_controller_notices_travel_with_the_session_state();
     test_producer_flags_travel_with_the_session_state();
     test_a_repair_request_round_trips();

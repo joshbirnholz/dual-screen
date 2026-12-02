@@ -596,6 +596,8 @@ public:
     const std::string& host_corner_notice() const { return host_corner_notice_; }
     // SessionStateMessage::controller_notices, the same way.
     const std::vector<ControllerNotice>& host_controller_notices() const { return host_controller_notices_; }
+    // SessionStateMessage::low_battery_notices, the same way.
+    const std::vector<std::string>& host_low_battery_notices() const { return host_low_battery_notices_; }
     const std::vector<std::vector<std::string>>& host_producer_choices() const {
         return host_producer_choices_;
     }
@@ -670,6 +672,9 @@ public:
     // see RemoteStartGrantMessage -- once, as it was joined.
     bool take_remote_start_grant(RemoteStartGrantMessage& out);
     void answer_update(const UpdateAnswerMessage& answer);
+    // Tells the host this device's battery, so it can say when it runs low:
+    // once on joining, then only when it changes. Call it as often as wanted.
+    void report_battery(const BatteryMessage& battery);
     uint32_t host_save_slots_revision() const { return host_save_slots_revision_; }
 
     // Sends this device's input to the host. Only what changed goes out.
@@ -1205,6 +1210,9 @@ private:
     int host_favorite_color_ = -1;
     std::string host_corner_notice_;
     std::vector<ControllerNotice> host_controller_notices_;
+    std::vector<std::string> host_low_battery_notices_;
+    // What report_battery() last told this host, if anything.
+    std::optional<BatteryMessage> battery_sent_;
     std::vector<std::string> host_amiibo_;
     std::string host_amiibo_folder_;
     int host_max_render_scale_ = 1;
