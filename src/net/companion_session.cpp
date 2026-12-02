@@ -163,6 +163,8 @@ void CompanionSession::connect_to(DiscoveredHost host) {
     host_favorite_color_ = -1;
     host_corner_notice_.clear();
     host_controller_notices_.clear();
+    host_low_battery_notices_.clear();
+    battery_sent_.reset();
     host_amiibo_.clear();
     host_amiibo_folder_.clear();
     host_controllers_view_ = ControllersViewMessage();
@@ -346,6 +348,8 @@ void CompanionSession::disconnect() {
     host_favorite_color_ = -1;
     host_corner_notice_.clear();
     host_controller_notices_.clear();
+    host_low_battery_notices_.clear();
+    battery_sent_.reset();
     host_amiibo_.clear();
     host_amiibo_folder_.clear();
     host_controllers_view_ = ControllersViewMessage();
@@ -477,6 +481,8 @@ void CompanionSession::fail(const std::string& said, const std::string& why) {
     host_favorite_color_ = -1;
     host_corner_notice_.clear();
     host_controller_notices_.clear();
+    host_low_battery_notices_.clear();
+    battery_sent_.reset();
     host_amiibo_.clear();
     host_amiibo_folder_.clear();
     host_controllers_view_ = ControllersViewMessage();
@@ -663,6 +669,7 @@ void CompanionSession::handle_message(MessageType type, const std::vector<uint8_
             host_favorite_color_ = state.favorite_color;
             host_corner_notice_ = state.corner_notice;
             host_controller_notices_ = state.controller_notices;
+            host_low_battery_notices_ = state.low_battery_notices;
             host_amiibo_ = state.amiibo;
             host_amiibo_folder_ = state.amiibo_folder;
             host_max_render_scale_ = state.max_render_scale;
@@ -3708,6 +3715,15 @@ void CompanionSession::answer_update(const UpdateAnswerMessage& answer) {
     std::vector<uint8_t> out;
     encode_update_answer(answer, out);
     stream_.send(out);
+}
+
+void CompanionSession::report_battery(const BatteryMessage& battery) {
+    if (status_ != Status::Connected || !stream_.connected()) return;
+    if (battery_sent_ && *battery_sent_ == battery) return;
+    std::vector<uint8_t> out;
+    encode_battery(battery, out);
+    stream_.send(out);
+    battery_sent_ = battery;
 }
 
 bool CompanionSession::take_menu_sound(MenuSoundMessage& out) {

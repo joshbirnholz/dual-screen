@@ -732,6 +732,14 @@ when they are not.
 device asked; the other device says to look over there, and its buttons still
 work the screen. Each device's own settings are on its home screen.
 
+**Low battery.** When the connected device runs low on battery, both devices
+show **<name>: Low Battery** in the top right corner, with a nearly empty red
+battery, for a few seconds: once at 15% left and again at 5%. Plugging it in,
+or charging it back above 20%, starts that over. The device's name is the one
+it joined with. A Switch, an Android device, an iPhone or iPad, a laptop and a
+Wii U GamePad all say how much battery they have; a desktop PC, an Apple TV
+and a web browser in Web Play have none to say, so they never show it.
+
 ```sh
 # Skip the menus entirely, for a Steam shortcut on the companion device:
 dualscreen --connect bottom

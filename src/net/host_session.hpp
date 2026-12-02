@@ -212,6 +212,8 @@ public:
         std::string corner_notice;
         // See SessionStateMessage::controller_notices.
         std::vector<ControllerNotice> controller_notices;
+        // See SessionStateMessage::low_battery_notices.
+        std::vector<std::string> low_battery_notices;
         std::vector<std::string> amiibo;
         std::string amiibo_folder;
         // The settings screen, which is this device's own rather than shared:
@@ -425,6 +427,10 @@ public:
     void set_gamepad_nfc_write(uint32_t id,const std::vector<uint8_t>& before={},const std::vector<uint8_t>& after={}) { if(gamepad_) gamepad_->set_nfc_write(id,before,after); }
     int gamepad_nfc_write_status() const { return gamepad_?gamepad_->nfc_write_status():DSWN_WRITE_FAILED; }
     BatteryReading gamepad_battery() const;
+    // The connected companion's battery: the GamePad's own, or what a
+    // companion device said of its own (MessageType::Battery). Nothing from a
+    // companion that has not said, or has no battery.
+    BatteryReading companion_battery() const;
     std::optional<int> gamepad_brightness() const;
     void set_gamepad_brightness(int percent);
     void publish_gamepad_overlay(const void* rgba,int width,int height);
@@ -668,6 +674,7 @@ private:
     std::vector<uint8_t> inbox_;
     bool handshake_done_ = false;
     std::string companion_name_;
+    BatteryReading companion_battery_;
     // The encoding of one screen's frame -- tiles if that is what was asked
     // for, otherwise video with nothing standing in for it if video does not
     // actually work; see take_video_error(). try_encode_video() is the half

@@ -154,6 +154,10 @@ enum class MessageType : uint16_t {
     // joining, when Remote Start is on there. A companion from before this
     // ignores it.
     RemoteStartGrant = 31,
+    // companion -> host: this device's battery -- see BatteryMessage. Sent on
+    // joining and whenever it changes. A host from before this ignores it, and
+    // says nothing when the companion runs low.
+    Battery = 32,
 };
 
 // A press a companion sends into the host's menu. Numbered here rather than
@@ -536,6 +540,10 @@ struct SessionStateMessage {
     // one greyed out, one a slider. A count, then a byte each; last, and
     // optional -- from an older host, none.
     std::vector<uint8_t> producer_flags;
+    // The connected devices running low on battery -- each one's name -- for
+    // the other device to show in its corner too, as "<name>: Low Battery".
+    // A count, then each name; last, and optional.
+    std::vector<std::string> low_battery_notices;
 };
 
 struct FrameMessage {
@@ -724,6 +732,18 @@ enum class UpdateAnswer : uint8_t {
     Available = 3,
     Failed = 4,
 };
+// See MessageType::Battery.
+struct BatteryMessage {
+    // False on a device with no battery, or one whose system will not say.
+    bool present = false;
+    int percent = 0;  // 0 to 100
+    bool charging = false;
+    bool operator==(const BatteryMessage& other) const {
+        return present == other.present && percent == other.percent && charging == other.charging;
+    }
+    bool operator!=(const BatteryMessage& other) const { return !(*this == other); }
+};
+
 struct UpdateAnswerMessage {
     UpdateAnswer answer = UpdateAnswer::Unavailable;
     // Available: the build it found, and the one it has (0 for a local
@@ -1085,6 +1105,7 @@ void encode_game_dialog_answer(const GameDialogAnswerMessage& message, std::vect
 void encode_update_request(const UpdateRequestMessage& message, std::vector<uint8_t>& out);
 void encode_remote_start_grant(const RemoteStartGrantMessage& message, std::vector<uint8_t>& out);
 void encode_update_answer(const UpdateAnswerMessage& message, std::vector<uint8_t>& out);
+void encode_battery(const BatteryMessage& message, std::vector<uint8_t>& out);
 void encode_request(const RequestMessage& message, std::vector<uint8_t>& out);
 // `quit_too`, from the host: the player quit from the companion, so the
 // companion closes its own app rather than going back to its main menu. One
@@ -1148,6 +1169,7 @@ bool decode_game_dialog_answer(const uint8_t* data, std::size_t size, GameDialog
 bool decode_update_request(const uint8_t* data, std::size_t size, UpdateRequestMessage& out);
 bool decode_remote_start_grant(const uint8_t* data, std::size_t size, RemoteStartGrantMessage& out);
 bool decode_update_answer(const uint8_t* data, std::size_t size, UpdateAnswerMessage& out);
+bool decode_battery(const uint8_t* data, std::size_t size, BatteryMessage& out);
 
 // The most pads one companion may report. Far more than anyone plugs into one
 // device; a bound so a malformed message cannot ask for a million.
