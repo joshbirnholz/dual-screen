@@ -21,6 +21,10 @@
 #define WUP_DOWN 4u
 #define WUP_HOME 0x200u
 #define WUP_TV 0x40000u
+#define WUP_PLUS 0x1000u
+#define WUP_MINUS 0x2000u
+static unsigned test_buttons;
+static unsigned wup_buttons(void) { return test_buttons; }
 #define DSTV_STORE "/tmp/dualscreen-gamepad-test-tv-remote.dat"
 static struct { unsigned version; } wupk_stub={8};
 #define WUPK (&wupk_stub)
@@ -185,12 +189,18 @@ static int tv_test(void) {
     tv_tap(dstv_chip_x()+10,30); assert(tv_page==DSTV_BRAND_LIST);
     tv_tap(32+20,64+24+20); assert(tv_page==DSTV_FACE && tv_brand==0);   // Hisense
     tv_tap(60,FY_TEST+90); assert(ir_sends==3 && ir_proto==1 && ir_addr==4 && ir_code==8);
+    test_buttons=WUP_PLUS; dswc_poll(ms(),WUP_PLUS,0);                      // the GamePad's + is Volume Up
+    assert(ir_sends==4 && ir_code==2 && tv_button==TK_VOLU);
+    dswc_poll(ms(),0,0); assert(ir_sends==4);                              // held: no repeat before 400 ms
+    test_buttons=0; dswc_poll(ms(),0,0); assert(tv_button==-1);
+    test_buttons=WUP_MINUS; dswc_poll(ms(),WUP_MINUS,0); assert(ir_sends==5 && ir_code==3);
+    test_buttons=0; dswc_poll(ms(),0,0);
     tv_tap(140+40,FY_TEST+166+40); assert(tv_page==DSTV_NUMBERS);         // 123
     tv_tap(20,20); assert(tv_page==DSTV_FACE);                             // outside the numbers
     assert(dswc_poll(ms(),WUP_B,0)==1 && tv_page==DSTV_OFF);              // B: the remote closes, the app stays
     tv_brand=-1; dstv_load(); assert(tv_brand==0);                         // kept
     wupk_stub.version=7; dswc_poll(ms(),WUP_TV,0); assert(tv_page==DSTV_OLD_MENU);
-    tv_tap(427,(480-170)/2+170-30); assert(tv_page==DSTV_OFF && ir_sends==3);
+    tv_tap(427,(480-170)/2+170-30); assert(tv_page==DSTV_OFF && ir_sends==5);
     remove(DSTV_STORE); printf("TV remote: ok\n"); return 0;
 }
 int main(int argc,char **argv) {

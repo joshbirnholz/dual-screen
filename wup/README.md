@@ -57,7 +57,7 @@ Enable **Remote Start** on the PC, then join a running game from the updated Gam
 
 ### TV remote
 
-From v0.8.21, the GamePad's TV button on Home opens a TV remote (Hisense, Insignia, LG, Roku, Samsung, Sony, TCL, Toshiba or Vizio; tap the brand to change it). It sends through the GamePad's infrared port, which needs Homebrew Menu 2.5.0 or later; older ones show a notice instead. The choice is kept in `/dualscreen-tv-remote.dat`. `wup/tests/picker_preview.c` renders it (`tv`, `tv-numbers`, `tv-remotes`) without a GamePad.
+From v0.8.21, the GamePad's TV button on Home opens a TV remote (from v0.8.22 also during a game: video closes while it is open, the stream keeps running with game input withheld, and video reopens on the host's next keyframe; + and - are Volume Up and Down) (Hisense, Insignia, LG, Roku, Samsung, Sony, TCL, Toshiba or Vizio; tap the brand to change it). It sends through the GamePad's infrared port, which needs Homebrew Menu 2.5.0 or later; older ones show a notice instead. The choice is kept in `/dualscreen-tv-remote.dat`. `wup/tests/picker_preview.c` renders it (`tv`, `tv-numbers`, `tv-remotes`) without a GamePad.
 
 ### Microphone
 

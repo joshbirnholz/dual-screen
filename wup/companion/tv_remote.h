@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The TV remote: the GamePad's TV button on Home opens it; TV, B or the close
+// The TV remote: the GamePad's TV button opens it, on Home or in a game
+// (probe/main.c closes video for it); TV, B, HOME or the close
 // button closes it. Its keys are touch only, like the Wii U's own TV remote.
 // It sends with the IR port on the GamePad's top edge (libwup wup_ir_send_*,
 // kernel API version 8, Homebrew Menu 2.5.0 or later).
@@ -45,7 +46,8 @@ static const dstv_brand dstv_brands[]={
 enum { DSTV_OFF,DSTV_FACE,DSTV_NUMBERS,DSTV_BRAND_LIST,DSTV_OLD_MENU };
 static int tv_page=DSTV_OFF,tv_brand=-1,tv_focus,tv_pointer;
 static int tv_held=-1,tv_held_down,tv_was_touch;   // key or tile under a finger (TK_* or tile index), still on it
-static uint32_t tv_held_at,tv_repeat_at;
+static uint32_t tv_held_at,tv_repeat_at,tv_button_at,tv_button_repeat_at;
+static int tv_button=-1;                           // TK_VOLU/TK_VOLD while + or - is held
 
 static int dstv_has(int k) { return k>=TK_CODES || dstv_brands[tv_brand].code[k]>=0; }
 static void dstv_load(void) {
@@ -134,7 +136,7 @@ static void dstv_pad_init(void) {
 }
 
 static void dstv_key_draw(const dstv_key *key) {
-    int live=dstv_has(key->k),held=tv_held==key->k && tv_held_down,power=key->k==TK_POWER;
+    int live=dstv_has(key->k),held=(tv_held==key->k && tv_held_down) || tv_button==key->k,power=key->k==TK_POWER;
     px_t fill=!live?TV_WELL:power?TV_POWER:key->kind==KS_RING?TV_KEY2:TV_KEY;
     if(held) fill=TV_BLUE;
     if(key->kind==KS_RING) { gfx_circle(key->x+key->w/2,key->y+key->h/2,key->w/2,TV_WELL,256); gfx_circle(key->x+key->w/2,key->y+key->h/2,key->w/2-6,fill,256); }
@@ -266,7 +268,7 @@ static void dstv_open(void) {
     tv_held=-1; tv_held_down=0; tv_pointer=wup_touch(&(int){0},&(int){0}); tv_was_touch=tv_pointer;
     dstv_draw();
 }
-static void dstv_close(void) { tv_page=DSTV_OFF; tv_held=-1; tv_held_down=0; }
+static void dstv_close(void) { tv_page=DSTV_OFF; tv_held=-1; tv_held_down=0; tv_button=-1; }
 // A finger lifted on what it went down on: buttons act now (keys sent as it went down).
 static void dstv_tap(int target) {
     if(tv_page==DSTV_OLD_MENU) { if(target==TK_OK) dstv_close(); return; }
@@ -298,6 +300,18 @@ static int dstv_poll(uint32_t now,unsigned pressed) {
         } else if(moves&WUP_A) dstv_tap(TK_OK);
         if(moves) changed=1;
         if(tv_page==DSTV_OFF) return 0;
+    }
+    // The GamePad's own + and - are Volume Up and Down, repeating while held.
+    if(tv_page==DSTV_FACE || tv_page==DSTV_NUMBERS) {
+        unsigned held=wup_buttons();
+        int want=held&WUP_PLUS?TK_VOLU:held&WUP_MINUS?TK_VOLD:-1;
+        if(pressed&WUP_PLUS) want=TK_VOLU; else if(pressed&WUP_MINUS) want=TK_VOLD;
+        if(want!=tv_button) {
+            tv_button=want; tv_button_at=tv_button_repeat_at=now;
+            if(want>=0 && tv_page==DSTV_FACE && dstv_has(want)) { dstv_draw(); dstv_send(want); }
+            else if(want>=0) dstv_send(want);
+            changed=1;
+        } else if(want>=0 && now-tv_button_at>=400 && now-tv_button_repeat_at>=150) { tv_button_repeat_at=now; dstv_send(want); }
     }
     int x=0,y=0,down=wup_touch(&x,&y);
     int target=down?dstv_target(x,y):-1;

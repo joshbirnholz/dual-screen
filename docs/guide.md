@@ -1362,12 +1362,15 @@ bumping an edge. They play on the PC and on the GamePad, and not at all when
 
 ### The GamePad TV remote
 
-On the GamePad app's Home screen, press the GamePad's **TV** button to use it as
-a remote for your TV, as the Wii U's own TV remote did. Point the GamePad's top
+Press the GamePad's **TV** button, during a game or on the GamePad app's Home
+screen, to use it as a remote for your TV, as the Wii U's own TV remote did. Point the GamePad's top
 edge at the TV and tap the keys: **Power**, **Input**, **Mute**, **Menu**, the
 arrows and **OK**, **Back**, **Home**, volume and channel. Volume, channel and
-the arrows repeat while held. **123** opens a number pad. The remote is touch
-only; **TV**, **B** or the close button puts Home back.
+the arrows repeat while held. **123** opens a number pad. The GamePad's own
+**+** and **−** buttons turn the volume up and down too. Otherwise the remote is
+touch only; **TV**, **B**, **HOME** or the close button puts the game or Home
+back. The game keeps running behind it, with its sound, but sees none of the
+remote's buttons or touches.
 
 Tap the brand at the top to choose your TV: Hisense, Insignia, LG, Roku,
 Samsung (the default), Sony, TCL, Toshiba or Vizio. The GamePad remembers the
@@ -1375,7 +1378,7 @@ choice. Keys your brand's codes don't include are dimmed.
 
 The TV remote needs **Homebrew Menu 2.5.0 or later** on the GamePad (its
 infrared support). With an older one, the remote says to update the Homebrew
-Menu. It works only on Home, not while a game is streaming.
+Menu.
 
 ![The GamePad TV remote](images/gamepad-tv-remote.png)
 
