@@ -1281,7 +1281,7 @@ listed.
 | General | Controller Icons and Confirm/Cancel (not on a Switch), Touch Controls (Android, iPhone, iPad), Picture in Picture (iPhone, iPad), Streaming Quality and Vsync (on a device that plays games), Sound Effects |
 | DS & 3DS | Nickname, Favorite Color, Birth Month, Birth Day, Run Ahead; then melonDS's own settings where it is built in (CPU Clock While Playing, Each Frame Shown) |
 | Wii U | Default Wii U Screen, Pause Wii U Games in the Quick Menu, Console Language, Wii U TV Audio, Wii U TV Volume, Wii Remote Rumble Strength, Async Shader Compile, Intro Sound, Web Play, Download/Update Graphics Packs; then Notifications (Controller Profiles, Low Controller Battery, Shader Compiling, Friend List) |
-| System | Discord Rich Presence (PC and Steam Deck), Quick Start, Enable Remote Start (Linux, Steam Deck, Windows), Save Data Management; then Check for Updates, the build of Dualscreen this is, each emulator it keeps, and a Download row for each it does not have yet |
+| System | Discord Rich Presence (PC and Steam Deck), Quick Start, Enable Remote Start (Linux, Steam Deck, Windows), Save Data Management; then 3DS Emulator (PC and Steam Deck), Check for Updates, the build of Dualscreen this is, each emulator it keeps, and a Download row for each it does not have yet |
 
 **Touch Controls** puts an on-screen pad below the game on a phone or tablet
 held upright with no controller connected: a d-pad, the face and shoulder
@@ -1305,6 +1305,7 @@ offered the same way as Dualscreen itself:
 | --- | --- | --- | --- |
 | DS | melonDS DS | libretro's buildbot, as RetroArch downloads it | `~/.config/dualscreen/cores/` |
 | 3DS | Azahar (Citra where the buildbot has no Azahar) | libretro's buildbot | `~/.config/dualscreen/cores/` |
+| 3DS, with **3DS Emulator** set to Azahar for Dualscreen | Azahar for Dualscreen, this project's fork | the fork's nightly (`joshbirnholz/azahar-dualscreen`) | `~/.config/dualscreen/cores/` |
 | Wii U | Cemu, this project's fork | the fork's nightly (`joshbirnholz/cemu-dualscreen`) | `~/.local/share/dualscreen/cemu/` |
 
 A downloaded emulator becomes the one its console is played with (the core
@@ -1315,6 +1316,35 @@ date and hash in the buildbot's index, which is kept beside it as
 instead. A Switch's DS emulator is built into Dualscreen, and an Android
 device's or an iPhone's comes in its app, so those are updated with Dualscreen
 itself.
+
+### Azahar for Dualscreen
+
+**Settings > System > 3DS Emulator** chooses which Azahar plays 3DS games:
+**Azahar**, as libretro's buildbot builds it (the default), or **Azahar for
+Dualscreen**, this project's fork of it. The fork is stock Azahar with a few
+things added that only Dualscreen can ask for:
+
+- **amiibo** in a 3DS game's quick menu, from the same amiibo folder Wii U
+  games use. The menu offers it while the game is looking for one; the figure
+  is held to the console when the game carries on, and taken away again ten
+  seconds after the game is done with it, as a figure is tapped. A game that
+  saves to an amiibo saves into its file. Azahar reads amiibo with the keys
+  in the system files from your own console.
+- **The game's own keyboard**, when it asks for a name or a message: the
+  popup a DS nickname is typed in, as a Wii U game's keyboard is, instead of
+  Azahar filling in the console's user name by itself. Cancel and OK are the
+  game's own. A name the game turns down (too long, say) is said so, and the
+  keyboard comes up again with it.
+- **The 3DS cameras**, which see the connected device's camera (see
+  [Camera, microphone and amiibo from other companions](#camera-microphone-and-amiibo-from-other-companions))
+  instead of black: every camera the game uses sees the same picture.
+
+Choosing the other one offers to download it at once, and the one there keeps
+playing games until it is replaced. From then on **Check for Updates** and the
+check at start-up keep the chosen one up to date, as for Cemu. Both are the
+same core file, `azahar_libretro.so` (`.dll` on Windows); the fork's
+`.version` file says `dualscreen build <n>`, which is how the two are told
+apart. Saves are shared, since both keep them in the same `saves/Azahar` folder.
 
 
 ## Wii U GamePad companion (experimental)
@@ -1417,8 +1447,8 @@ are not saved by Dualscreen.
 | Web Play | Front camera where browser H.264 encoding is available | Where AudioWorklet capture is available | Unavailable |
 | Switch / Switch 2 companion | Unavailable | Unavailable | Unavailable |
 
-Camera input currently serves Wii U camera games through the updated Cemu
-build. Companion microphone input serves compatible libretro cores and the
+Camera input serves Wii U camera games through the updated Cemu build, and 3DS
+camera games in [Azahar for Dualscreen](#azahar-for-dualscreen). Companion microphone input serves compatible libretro cores and the
 updated Cemu build. A native companion takes priority over a Web Play device;
 only the browser assigned the GamePad screen can provide capture. Browsers
 require HTTPS, a trusted certificate and permission to use each device.

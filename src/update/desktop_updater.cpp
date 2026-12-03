@@ -306,7 +306,7 @@ public:
     bool install(const ComponentSpec& component, const ReleaseInfo& release, const std::string& file,
                  std::string& error) override {
         const bool done = component.id == Component::Cemu         ? install_cemu(release, file, error)
-                          : component.source == Source::Buildbot ? install_core(release, file, error)
+                          : is_core(component.id)                 ? install_core(release, file, error)
                                                                  : install_dualscreen(file, error);
         std::remove(file.c_str());
         return done;

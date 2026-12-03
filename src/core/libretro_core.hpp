@@ -7,6 +7,7 @@
 // Opaque here on purpose: libretro.h stays out of this header.
 struct retro_hw_render_callback;
 struct retro_microphone;
+struct dualscreen_azahar_api;
 struct retro_microphone_params;
 #include <functional>
 #include <map>
@@ -174,6 +175,9 @@ public:
 
     // --- lifecycle ---
     bool load(const std::string& core_path, std::string* error);
+    // Azahar for Dualscreen's own calls -- amiibo, the game's keyboard, the
+    // cameras (core/dualscreen_azahar.h) -- or null for any other core.
+    const dualscreen_azahar_api* azahar_api() const { return azahar_api_; }
     bool load_game(const std::string& rom_path, std::string* error);
     void run_frame();
     // Restarts the running game from power-on, the way a console's own reset
@@ -248,6 +252,7 @@ public:
 
 private:
     MicrophoneCallback microphone_callback_;
+    const dualscreen_azahar_api* azahar_api_ = nullptr;
     std::vector<retro_microphone*> microphones_;
     static retro_microphone* open_mic(const retro_microphone_params* params);
     static void close_mic(retro_microphone* mic);

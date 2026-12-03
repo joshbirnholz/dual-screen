@@ -80,6 +80,9 @@ struct SettingsScreenResult {
     // Cemu's community graphics packs, or updates them -- see
     // GraphicPacksPrompt.
     bool open_graphic_packs = false;
+    // 3DS Emulator was changed: the app downloads the Azahar chosen in place
+    // of the one there -- asked first, as a Download row is.
+    bool azahar_changed = false;
 };
 
 // The groups Settings files its rows in, listed down its left-hand side in
@@ -163,6 +166,8 @@ public:
     // game too, for a game started from a shortcut, whose Settings is the
     // only one there is: the offer says what restarting does to the game.
     void set_offers_updates(bool offers) { offers_updates_ = offers; }
+    // Whether 3DS Emulator is offered: where Dualscreen downloads the 3DS core.
+    void set_offers_azahar_choice(bool offers) { offers_azahar_choice_ = offers; }
     void set_updates_value(std::string value) { updates_value_ = std::move(value); }
     // Back from Data Management: the cursor where it was, on its row.
     void return_from_data_management();
@@ -269,6 +274,9 @@ private:
 #endif
         // The recently played games along the foot of the first screen.
         QuickStart,
+        // Which Azahar plays 3DS games, beside the updates that keep it:
+        // Settings::azahar_for_dualscreen. Where Dualscreen keeps the 3DS core.
+        ThreeDsEmulator,
 #if DS_REMOTE_START_HOST
         // Enable or Disable Remote Start: installing the background service
         // that lets devices start games here, or removing it, each asked
@@ -430,6 +438,7 @@ private:
     std::string graphic_packs_label_;
     std::string graphic_packs_value_;
     bool offers_updates_ = false;
+    bool offers_azahar_choice_ = false;
     std::string updates_value_;
     std::vector<UpdateLine> update_lines_;
     bool melonds_available_ = false;

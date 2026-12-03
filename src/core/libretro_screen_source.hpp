@@ -109,6 +109,8 @@ public:
     // What the loaded core calls itself ("melonDS DS", "Azahar"), for naming
     // it to the player. Empty before a core is loaded.
     std::string core_name() const { return core_ ? core_->core_name() : std::string(); }
+    // Azahar for Dualscreen's own calls, or null -- see LibretroCore::azahar_api().
+    const dualscreen_azahar_api* azahar_api() const { return core_ ? core_->azahar_api() : nullptr; }
     // Frames to run ahead of the game's own input lag -- see
     // LibretroCore::set_run_ahead(). Safe to change while the game runs.
     void set_run_ahead(unsigned frames) {

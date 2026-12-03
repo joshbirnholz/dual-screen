@@ -94,6 +94,7 @@ GameDialogResult GameDialogScreen::update(const std::vector<UiAction>& actions,
         if (typed.done || typed.cancelled) {
             result.answered = true;
             result.answer.text = typed.done ? entry_.text() : initial_;
+            result.cancelled = !typed.done;
         }
     } else {
         const PopupGeometry popup = geometry(output_width, output_height);

@@ -101,6 +101,9 @@ struct ComponentSpec {
     std::string installed_version;
 };
 
+// Whether a component is a libretro core: the DS's or the 3DS's.
+bool is_core(Component id);
+
 // Where a component's release file is downloaded from.
 std::string download_url(const ComponentSpec& component, const ReleaseInfo& release);
 // What a release is called to the player: "build 15", or a core's date.
@@ -207,6 +210,9 @@ public:
     // Whether `id` is looked at without being asked for by name -- see
     // ComponentSpec::automatic. Cemu becomes so once it is the Wii U program.
     void set_automatic(Component id, bool automatic);
+    // Puts `component` in place of the one with its id: the 3DS core, when
+    // the Azahar wanted changes -- see core_component().
+    void set_component(const ComponentSpec& component);
     // Downloads and installs what the last check offered.
     void install();
     // Stops a download as soon as it can.
@@ -267,11 +273,26 @@ std::string managed_cemu_build_file(const std::string& data_dir);
 // The build of the Cemu there, or kNotInstalled.
 int managed_cemu_build(const std::string& data_dir);
 
+// Azahar for Dualscreen: this project's fork of Azahar, published as
+// Cemu's fork is, from its own nightly release. Its core is the same file as
+// the buildbot's Azahar -- azahar_libretro.so or .dll -- and its version file
+// says "dualscreen build <n>", which is how the two are told apart.
+inline constexpr const char* kAzaharRepository = "joshbirnholz/azahar-dualscreen";
+inline constexpr const char* kAzaharForDualscreen = "Azahar for Dualscreen";
+inline constexpr const char* kAzaharBuildPrefix = "dualscreen build ";
+// The build of Azahar for Dualscreen a core's version file names, or 0 when
+// it names none: the buildbot's Azahar, or a file written by hand.
+int azahar_fork_build(const std::string& version);
+
 // The DS and 3DS cores, from the buildbot, kept in `cores_dir` -- this app's
 // own cores folder, the first place core_search_paths() looks -- beside a
 // "<core>.version" file saying which build each is. `in_use` is whether the
 // one there is the one games are played with, which makes it automatic.
-ComponentSpec core_component(Component id, const std::string& cores_dir, bool in_use);
+// `azahar_fork`, for the 3DS core: Azahar for Dualscreen is the one wanted,
+// from its own release rather than the buildbot. Whichever is wanted, the
+// other one, there, counts as none: it still plays games, and its row offers
+// to download the one wanted in its place.
+ComponentSpec core_component(Component id, const std::string& cores_dir, bool in_use, bool azahar_fork = false);
 // The file a core's zip holds: "melondsds_libretro.so.zip" holds
 // "melondsds_libretro.so".
 std::string core_library_name(const std::string& asset);

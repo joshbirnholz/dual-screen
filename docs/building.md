@@ -310,6 +310,28 @@ inside a container or distrobox, the same way `tools/build-steamos.sh` does
 for this app. After pulling new commits, run `git submodule update --init
 --recursive` as well, since Cemu's dependencies are submodules.
 
+### Azahar for Dualscreen, for 3DS games
+
+[Azahar for Dualscreen](guide.md#azahar-for-dualscreen) is a fork of Azahar,
+`joshbirnholz/azahar-dualscreen`, branch `dualscreen`: upstream's `master`
+with Dualscreen's additions in `src/citra_libretro/dualscreen/`. Its
+`.github/workflows/dualscreen.yml` builds the libretro core for Linux and
+Windows on every push and publishes `azahar_libretro.so.zip`,
+`azahar_libretro.dll.zip` and `version.json` as the fork's **nightly**
+release, which Dualscreen downloads and updates from. To build it yourself,
+as upstream builds its libretro core:
+
+```sh
+git clone --recursive --branch dualscreen https://github.com/joshbirnholz/azahar-dualscreen
+cd azahar-dualscreen
+cmake -DENABLE_LIBRETRO=ON -DENABLE_LTO=OFF . -B build
+cmake --build build --target citra_libretro --config Release
+```
+
+The result is `build/bin/Release/azahar_libretro.so`. `src/core/dualscreen_azahar.h`
+here is a copy of the fork's `src/citra_libretro/dualscreen/dualscreen_azahar.h`;
+keep the two identical, and raise its version when a call is added.
+
 ## GamePad native update metadata
 
 The GamePad job builds the companion with libwup HTTPS support and produces

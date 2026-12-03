@@ -393,6 +393,7 @@ cores, Cemu and the log) is in `%LOCALAPPDATA%\dualscreen`.
   "system_dir": "/home/deck/.local/share/dualscreen/system",
   "core_path": "",
   "core_path_3ds": "",
+  "azahar_for_dualscreen": false,
   "default_bilinear_filtering": false,
   "default_render_scale": 1,
   "audio_target": "both",
@@ -433,6 +434,16 @@ happens again soon after, up to two minutes), so that the picture suffers
 rather than the game. The game log's `speed:` lines count frames shown late,
 how long drawing a frame took, and, locked to the display, refreshes left to
 a waiting frame and frames that waited for a buffer.
+
+`azahar_for_dualscreen` is **Settings > System > 3DS Emulator**: false for the
+buildbot's Azahar, true for [Azahar for Dualscreen](guide.md#azahar-for-dualscreen),
+which is the one then downloaded and kept up to date. The fork's additions are
+a small C API its libretro core exports, `dualscreen_azahar_get_api()`
+(`src/core/dualscreen_azahar.h`, a copy of the fork's own header):
+`LibretroCore` looks it up by name, and with any other core it is simply
+absent. Through it the app holds an amiibo to the console, answers the game's
+software keyboard, and hands the 3DS cameras the connected device's decoded
+camera pictures.
 
 `wii_u_alone` is `"auto"`, `"tv"` or `"gamepad"`, and starts as `"auto"`.
 See [Wii U games](guide.md#wii-u-games). It replaces `wii_u_screen_alone`,

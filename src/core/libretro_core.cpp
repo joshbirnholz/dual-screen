@@ -1,5 +1,6 @@
 #include <cctype>
 #include "core/libretro_core.hpp"
+#include "core/dualscreen_azahar.h"
 
 #include "core/gl_call_trace.hpp"
 
@@ -477,6 +478,21 @@ bool LibretroCore::load(const std::string& core_path, std::string* error) {
         reinterpret_cast<bool (*)(const void*, std::size_t)>(
             find_core_symbol(handle_, "retro_unserialize"));
 
+    // Azahar for Dualscreen's additions, by name: absent from every other
+    // core, and from one older than the calls this build knows.
+    azahar_api_ = nullptr;
+    using AzaharApiGetter = const dualscreen_azahar_api* (*)();
+    if (const auto get_azahar_api =
+            reinterpret_cast<AzaharApiGetter>(find_core_symbol(handle_, "dualscreen_azahar_get_api"))) {
+        const dualscreen_azahar_api* azahar = get_azahar_api();
+        if (azahar != nullptr && azahar->version >= 1 && azahar->size >= sizeof(dualscreen_azahar_api)) {
+            azahar_api_ = azahar;
+            log_info("this is Azahar for Dualscreen: amiibo, the game's keyboard and the cameras come from here");
+        } else {
+            log_warn("this Azahar for Dualscreen is older than Dualscreen knows; its additions are left alone");
+        }
+    }
+
     const unsigned api_version = api_->retro_api_version();
     if (api_version != RETRO_API_VERSION) {
         if (error != nullptr) {
@@ -898,6 +914,12 @@ void LibretroCore::unload_game() {
 
 void LibretroCore::unload() {
     unload_game();
+    if (azahar_api_ != nullptr) {
+        // Nothing of this app's left for the core to call once it is gone.
+        azahar_api_->set_keyboard_callback(nullptr, nullptr);
+        azahar_api_->set_camera_frame(nullptr, 0, 0, 0);
+        azahar_api_ = nullptr;
+    }
     if (handle_ != nullptr) {
         if (api_->retro_deinit != nullptr) {
             api_->retro_deinit();

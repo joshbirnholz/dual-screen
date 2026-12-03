@@ -43,6 +43,9 @@ constexpr const char* kQuickStartDescription =
     "must be enabled on those devices.";
 constexpr const char* kPipelineDescription =
     "A frame later keeps busy 3D games at full speed. As soon as drawn shows each picture a frame sooner.";
+constexpr const char* kThreeDsEmulatorDescription =
+    "Azahar for Dualscreen enables more features, such as amiibo, the game's own keyboard and the 3DS cameras.";
+constexpr const char* kAzaharChoices[] = {"Azahar", "Azahar for Dualscreen"};
 #if DS_TOUCH_DEVICE
 constexpr const char* kTouchControlsDescription =
     "Buttons will be shown below the game while the device is held upright in portrait orientation and no "
@@ -201,6 +204,7 @@ std::string SettingsScreen::row_label(Row row) const {
         case Row::DiscordStatus: return "Discord Rich Presence";
 #endif
         case Row::QuickStart: return "Quick Start";
+        case Row::ThreeDsEmulator: return "3DS Emulator";
 #if DS_REMOTE_START_HOST
         case Row::RemoteStart: return remote_start_on_ ? "Disable Remote Start" : "Enable Remote Start";
 #endif
@@ -260,6 +264,7 @@ std::string SettingsScreen::row_value(Row row) const {
         case Row::DiscordStatus: return settings_.discord_status ? "On" : "Off";
 #endif
         case Row::QuickStart: return settings_.quick_start ? "On" : "Off";
+        case Row::ThreeDsEmulator: return kAzaharChoices[settings_.azahar_for_dualscreen ? 1 : 0];
 #if DS_REMOTE_START_HOST
         case Row::RemoteStart: return std::string();
 #endif
@@ -388,7 +393,9 @@ std::vector<SettingsScreen::Item> SettingsScreen::group_items(SettingsGroup grou
                 // Everything Dualscreen keeps up to date, in one place: the
                 // one check for all of it, then each and what it is at, then
                 // a row for each emulator not here yet. No heading: Check
-                // for Updates says what these are.
+                // for Updates says what these are. Which Azahar is kept,
+                // first, as it decides what is downloaded below.
+                if (offers_azahar_choice_) add(Row::ThreeDsEmulator);
                 items.push_back(Item{Item::Kind::CheckUpdates, Row::Count, "Check for Updates"});
                 items.push_back(Item{Item::Kind::Status, Row::Count, "Dualscreen", updates_value_});
                 for (const UpdateLine& line : update_lines_) {
@@ -560,6 +567,10 @@ std::vector<std::string> SettingsScreen::focused_choices(int& current) const {
             for (const DsFavoriteColor& color : kDsFavoriteColors) choices.push_back(color.name);
             current = settings_.ds_favorite_color;
             break;
+        case Row::ThreeDsEmulator:
+            choices.assign(std::begin(kAzaharChoices), std::end(kAzaharChoices));
+            current = settings_.azahar_for_dualscreen ? 1 : 0;
+            break;
         case Row::DsBirthMonth:
             choices.assign(kDsMonths.begin(), kDsMonths.end());
             current = settings_.ds_birth_month - 1;
@@ -647,6 +658,14 @@ void SettingsScreen::choose(int index, SettingsScreenResult& result) {
             settings_.ds_birth_month = index + 1;
             settings_.ds_birth_day = std::clamp(settings_.ds_birth_day, 1, ds_days_in_month(index + 1));
             break;
+        case Row::ThreeDsEmulator: {
+            if (index < 0 || index > 1) return;
+            const bool fork = index == 1;
+            if (fork == settings_.azahar_for_dualscreen) return;
+            settings_.azahar_for_dualscreen = fork;
+            result.azahar_changed = true;
+            break;
+        }
         case Row::DsBirthDay:
             // A day before a month: January's, until the month is chosen.
             if (index < 0 || index >= ds_days_in_month(std::max(1, settings_.ds_birth_month))) return;
@@ -926,6 +945,7 @@ const char* SettingsScreen::row_description(int index) const {
         if (item.kind != Item::Kind::Setting) return nullptr;
         if (item.row == Row::Vsync) return kVsyncDescription;
         if (item.row == Row::QuickStart) return kQuickStartDescription;
+        if (item.row == Row::ThreeDsEmulator) return kThreeDsEmulatorDescription;
 #if DS_TOUCH_DEVICE
         if (item.row == Row::TouchControls) return kTouchControlsDescription;
 #endif
@@ -1621,6 +1641,7 @@ void SettingsScreen::describe_for_sound(UiSoundView& view) const {
     mix_sound_state(view.rest, gamepad_brightness_.value_or(-1)+1);
     mix_sound_state(view.rest, settings_.ui_sounds ? 1u : 0u);
     mix_sound_state(view.rest, settings_.discord_status ? 1u : 0u);
+    mix_sound_state(view.rest, settings_.azahar_for_dualscreen ? 1u : 0u);
     mix_sound_state(view.rest, settings_.web_play ? 1u : 0u);
     mix_sound_state(view.rest, static_cast<uint64_t>(tuning_.cpu_mhz));
     mix_sound_state(view.rest, choice_.is_open() ? 1u : 0u);

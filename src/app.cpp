@@ -43,6 +43,8 @@
 #include "config/settings.hpp"
 #include "config/sha1.hpp"
 #include "core/amiibo_dump.hpp"
+#include "core/dualscreen_azahar.h"
+#include "video/video_decoder.hpp"
 #include "net/gamepad_amiibo.hpp"
 #include "core/external_screen_source.hpp"
 #include "core/gl_call_trace.hpp"
@@ -439,6 +441,23 @@ AppOptions parse_command_line(int argc, char** argv) {
 
 struct App::Impl {
     int camera_source=0;
+    // A 3DS game's camera, in Azahar for Dualscreen: the device's H.264
+    // pictures, decoded here and handed to the core -- see feed_azahar_camera().
+#if DS_HAVE_VIDEO_CODEC
+    std::unique_ptr<video::VideoDecoder> azahar_camera_decoder;
+#endif
+    // Raised to ask the device for a fresh keyframe after a picture failed.
+    uint32_t azahar_camera_restart=0;
+    bool feed_azahar_camera(const ExternalCameraFrame& frame);
+    void stop_azahar_camera();
+    // The game's keyboard, as Azahar for Dualscreen put it up -- see
+    // service_azahar().
+    struct AzaharKeyboard { ExternalGameDialog dialog; uint32_t button_count=1; };
+    std::vector<AzaharKeyboard> azahar_keyboards_asked;
+    std::optional<AzaharKeyboard> azahar_keyboard;
+    const dualscreen_azahar_api* azahar_keyboard_api=nullptr;
+    void service_azahar();
+    void answer_game_dialog(const ExternalGameDialogAnswer& answer, bool cancelled);
     enum class State {
         Playing,
         Menu,
@@ -620,6 +639,9 @@ struct App::Impl {
     void poll_updates();
     // Where the core Dualscreen keeps for `system` is, or would be.
     std::string managed_core_path(SystemId system) const;
+    // The DS or 3DS core Dualscreen keeps in its cores folder: Azahar for
+    // Dualscreen in place of the buildbot's Azahar when Settings says so.
+    update::ComponentSpec kept_core(SystemId system) const;
     std::unique_ptr<DataManagementScreen> data_screen;
     // What the popup over a paused game says: that it was resumed, or that
     // Data Management restarted it on another save.
@@ -1364,6 +1386,12 @@ struct App::Impl {
     void update_amiibo_browser(const std::vector<UiAction>& actions,
                                const std::vector<PointerEvent>& pointers);
     void send_pending_amiibo();
+    void send_pending_amiibo_3ds();
+    // Azahar for Dualscreen's own calls, while a 3DS game plays here in it;
+    // null otherwise -- see core/dualscreen_azahar.h.
+    const dualscreen_azahar_api* azahar() const;
+    // Its count of the game's saves to the amiibo held, as last seen.
+    uint32_t amiibo_writes_seen = 0;
     void service_gamepad_amiibo();
     // The game's own dialogs, which Cemu hands over to be shown here: one
     // put up waits until nothing else is over the game, and is gone once the
@@ -3926,14 +3954,21 @@ void App::Impl::apply_wii_u_settings(const Settings& previous) {
     }
 }
 
+const dualscreen_azahar_api* App::Impl::azahar() const {
+    if (system != SystemId::ThreeDs || is_companion() || !source) return nullptr;
+    return source->azahar_api();
+}
+
 bool App::Impl::amiibo_available() const {
+    if (azahar() != nullptr) return true;
     return system == SystemId::WiiU && !is_companion() && external_source &&
            external_source->running() && external_source->amiibo_supported();
 }
 
 bool App::Impl::amiibo_in_menu() const {
     if (!amiibo_available()) return false;
-    if (!external_source->amiibo_reading_supported()) return true;
+    // Azahar for Dualscreen always says whether the game is looking.
+    if (azahar() == nullptr && !external_source->amiibo_reading_supported()) return true;
     return amiibo_reading_going == ExternalAmiiboReading::Amiibo;
 }
 
@@ -4185,7 +4220,134 @@ void App::Impl::service_gamepad_amiibo() {
     }
 }
 
+void App::Impl::service_azahar() {
+    const dualscreen_azahar_api* api = azahar();
+    if (api == nullptr) return;
+    // The game's keyboard asks this app, from the next frame on: a new core
+    // is told once.
+    if (azahar_keyboard_api != api) {
+        azahar_keyboard_api = api;
+        api->set_keyboard_callback(
+            [](const dualscreen_azahar_keyboard* keyboard, void* user) {
+                auto* impl = static_cast<App::Impl*>(user);
+                AzaharKeyboard asked;
+                asked.dialog.kind = ExternalGameDialogKind::Keyboard;
+                asked.dialog.serial = keyboard->serial;
+                asked.dialog.title = keyboard->hint != nullptr ? keyboard->hint : "";
+                asked.dialog.max_length = keyboard->max_length;
+                for (uint32_t i = 0; i < keyboard->button_count && i < 3; ++i) {
+                    asked.dialog.buttons.push_back(keyboard->buttons[i] != nullptr ? keyboard->buttons[i] : "");
+                }
+                asked.button_count = std::max<uint32_t>(1, keyboard->button_count);
+                impl->azahar_keyboards_asked.push_back(std::move(asked));
+            },
+            this);
+        log_info("a 3DS game's own keyboard will be shown here");
+    }
+    update_game_dialogs();
+    send_pending_amiibo_3ds();
+}
+
+bool App::Impl::feed_azahar_camera(const ExternalCameraFrame& frame) {
+    const dualscreen_azahar_api* api = azahar();
+    if (api == nullptr) return true;
+#if DS_HAVE_VIDEO_CODEC
+    if (!azahar_camera_decoder) {
+        azahar_camera_decoder = std::make_unique<video::VideoDecoder>();
+        std::string error;
+        if (!azahar_camera_decoder->open(video::DecoderConfig{}, &error)) {
+            log_warn("the camera's pictures can't be decoded here: " + error);
+            azahar_camera_decoder.reset();
+            return true;
+        }
+        log_info("the 3DS camera sees the connected device's camera");
+    }
+    video::DecodedFrame decoded;
+    std::string error;
+    if (!azahar_camera_decoder->decode(frame.bytes.data(), frame.bytes.size(), decoded, &error)) {
+        log_warn("a camera picture didn't decode: " + error);
+        azahar_camera_decoder.reset();
+        ++azahar_camera_restart;
+        return false;
+    }
+    if (decoded.layout != video::DecodedLayout::Xrgb8888 || decoded.width <= 0 || decoded.height <= 0 ||
+        decoded.pixels.size() < static_cast<std::size_t>(decoded.width) * decoded.height) {
+        return true;
+    }
+    // BGRA in memory, as FFmpeg hands it over: RGBA for the core.
+    std::vector<uint8_t> rgba(decoded.pixels.size() * 4);
+    for (std::size_t i = 0; i < decoded.pixels.size(); ++i) {
+        const uint32_t pixel = decoded.pixels[i];
+        rgba[i * 4 + 0] = static_cast<uint8_t>(pixel >> 16);
+        rgba[i * 4 + 1] = static_cast<uint8_t>(pixel >> 8);
+        rgba[i * 4 + 2] = static_cast<uint8_t>(pixel);
+        rgba[i * 4 + 3] = 255;
+    }
+    api->set_camera_frame(rgba.data(), static_cast<uint32_t>(decoded.width), static_cast<uint32_t>(decoded.height),
+                          static_cast<uint32_t>(decoded.width) * 4);
+    return true;
+#else
+    (void)frame;
+    return true;
+#endif
+}
+
+void App::Impl::stop_azahar_camera() {
+#if DS_HAVE_VIDEO_CODEC
+    azahar_camera_decoder.reset();
+#endif
+    if (const dualscreen_azahar_api* api = azahar()) api->set_camera_frame(nullptr, 0, 0, 0);
+}
+
+void App::Impl::send_pending_amiibo_3ds() {
+    const dualscreen_azahar_api* api = azahar();
+    const auto now = std::chrono::steady_clock::now();
+    // What the game was doing when it last ran: looking for a figure, or
+    // reading or writing one, counts as reading amiibo -- a 3DS reads no
+    // other kind of figure.
+    const int reading = api->amiibo_state();
+    amiibo_reading_going = reading == DUALSCREEN_AZAHAR_AMIIBO_NOT_LOOKING ? ExternalAmiiboReading::Nothing
+                                                                         : ExternalAmiiboReading::Amiibo;
+    const bool going = state == State::Playing;
+    if (!pending_amiibo.empty() && going) {
+        // Held to the console at once: Azahar holds it there from when the
+        // game next looks, as it carries on.
+        if (api->load_amiibo(pending_amiibo.c_str()) == 0) {
+            log_warn("amiibo: Azahar says " + path_basename(pending_amiibo) + " is not an amiibo");
+            show_corner_notice("That file isn't an amiibo.");
+            amiibo_scanning = false;
+        } else {
+            log_info("amiibo: holding " + path_basename(pending_amiibo) + " to the 3DS");
+            pending_amiibo_name = path_stem(pending_amiibo);
+            amiibo_sent_at = now;
+            amiibo_writes_seen = api->amiibo_writes();
+        }
+        pending_amiibo.clear();
+    }
+    if (amiibo_scanning && pending_amiibo.empty()) {
+        if (reading == DUALSCREEN_AZAHAR_AMIIBO_IN_USE) {
+            amiibo_scanning = false;
+            log_info("amiibo: scanned");
+        } else if (now - amiibo_sent_at > std::chrono::seconds(12)) {
+            // Never read: not left waiting, to be found long after.
+            amiibo_scanning = false;
+            api->remove_amiibo();
+            log_warn("amiibo: the game didn't read it");
+            show_corner_notice("The game isn't reading amiibo right now.");
+        }
+    }
+    const uint32_t writes = api->amiibo_writes();
+    if (writes != amiibo_writes_seen) {
+        amiibo_writes_seen = writes;
+        log_info("amiibo: the game saved to " + pending_amiibo_name);
+    }
+}
+
 void App::Impl::send_pending_amiibo() {
+    if (azahar() != nullptr) {
+        send_pending_amiibo_3ds();
+        return;
+    }
     if (!external_source || !external_source->running()) {
         pending_amiibo.clear();
         amiibo_scanning = false;
@@ -4764,8 +4926,15 @@ void App::Impl::update_wii_u_pause() {
     if (!external_source || !external_source->running()) {
         wii_u_paused = false;
         menu_waiting_for_pause = false;
-        pending_game_dialog.reset();
-        leave_game_dialog();
+        if (azahar() != nullptr) {
+            service_azahar();
+        } else {
+            pending_game_dialog.reset();
+            azahar_keyboard.reset();
+            azahar_keyboards_asked.clear();
+            azahar_keyboard_api = nullptr;
+            leave_game_dialog();
+        }
         update_cemu_options();
         return;
     }
@@ -4864,11 +5033,45 @@ void App::Impl::update_wii_u_pause() {
     update_cemu_options();
 }
 
+void App::Impl::answer_game_dialog(const ExternalGameDialogAnswer& answer, bool cancelled) {
+    if (const dualscreen_azahar_api* api = azahar()) {
+        if (!azahar_keyboard || azahar_keyboard->dialog.serial != answer.serial) return;
+        // Cancel is the game's left-most button, where it has one; OK its
+        // right-most.
+        const uint32_t count = std::max<uint32_t>(1, azahar_keyboard->button_count);
+        const uint32_t button = cancelled && count > 1 ? 0 : count - 1;
+        const std::string text = cancelled ? azahar_keyboard->dialog.text : answer.text;
+        if (const char* why = api->answer_keyboard(answer.serial, text.c_str(), button)) {
+            // Turned down, as the 3DS's own keyboard would: said, and up again
+            // with what was typed, to be changed.
+            log_info(std::string("the game turned that down: ") + why);
+            show_corner_notice(why);
+            ExternalGameDialog again = azahar_keyboard->dialog;
+            again.text = text;
+            pending_game_dialog = again;
+            return;
+        }
+        azahar_keyboard.reset();
+        return;
+    }
+    if (external_source) external_source->answer_game_dialog(answer);
+}
+
 void App::Impl::update_game_dialogs() {
-    if (!external_source->game_dialogs_supported()) return;
-    external_source->want_game_dialogs(true);
+    if (azahar() != nullptr) {
+        // Azahar for Dualscreen's keyboard, as it put it up: from inside the
+        // core's frame, on this thread.
+        for (AzaharKeyboard& asked : azahar_keyboards_asked) {
+            azahar_keyboard = asked;
+            pending_game_dialog = asked.dialog;
+        }
+        azahar_keyboards_asked.clear();
+    } else {
+        if (!external_source || !external_source->game_dialogs_supported()) return;
+        external_source->want_game_dialogs(true);
+    }
     ExternalGameDialog dialog;
-    while (external_source->take_game_dialog(dialog)) {
+    while (external_source && azahar() == nullptr && external_source->take_game_dialog(dialog)) {
         if (dialog.kind != ExternalGameDialogKind::None) {
             if (state == State::GameDialog && game_dialog_screen.serial() == dialog.serial) {
                 game_dialog_screen.refresh(dialog);
@@ -4896,9 +5099,9 @@ void App::Impl::update_game_dialogs() {
             given.serial = answer.serial;
             given.button = answer.button;
             given.text = answer.text;
-            external_source->answer_game_dialog(given);
             log_info("the game's dialog was answered on " + host_session->companion_name());
             leave_game_dialog();
+            answer_game_dialog(given, false);
         }
     }
     // Shown once nothing else is over the game: a menu up first stays up.
@@ -5346,7 +5549,8 @@ void App::Impl::open_picker(bool embedded, bool from_game) {
                        : (embedded ? amiibo_available() : amiibo_in_menu());
     // Asked for by the game itself, rather than only offered.
     picker_state.amiibo_wanted = from_game && !embedded && picker_state.amiibo_available && !is_companion() &&
-                                 external_source && external_source->amiibo_reading_supported();
+                                 ((external_source && external_source->amiibo_reading_supported()) ||
+                                  azahar() != nullptr);
     if (is_companion()) {
         picker_state.producer_options = companion_session->host_producer_options();
         picker_state.producer_choices = companion_session->host_producer_choices();
@@ -5364,6 +5568,12 @@ void App::Impl::open_picker(bool embedded, bool from_game) {
         // Looked for afresh each time the menu opens, so a file added since
         // is there.
         if (picker_state.amiibo_available) scan_amiibo_folder();
+        for (const std::string& path : amiibo_paths) picker_state.amiibo.push_back(path_stem(path));
+        picker_state.amiibo_folder =
+            settings.amiibo_dir.empty() ? first_amiibo_folder() : settings.amiibo_dir;
+    } else if (azahar() != nullptr && picker_state.amiibo_available) {
+        // A 3DS game in Azahar for Dualscreen: the same amiibo folder.
+        scan_amiibo_folder();
         for (const std::string& path : amiibo_paths) picker_state.amiibo.push_back(path_stem(path));
         picker_state.amiibo_folder =
             settings.amiibo_dir.empty() ? first_amiibo_folder() : settings.amiibo_dir;
@@ -6318,6 +6528,18 @@ std::string App::Impl::managed_core_path(SystemId system) const {
     return std::string();
 }
 
+update::ComponentSpec App::Impl::kept_core(SystemId system) const {
+    const std::string cores = managed_cores_dir(paths);
+    update::ComponentSpec core = update::core_component(core_component_for(system), cores, false,
+                                                        system == SystemId::ThreeDs && settings.azahar_for_dualscreen);
+    // Kept up to date while the one in Dualscreen's cores folder is the one
+    // played with.
+    core.automatic = core.installed != update::kNotInstalled &&
+                     resolve_core_path(options, settings, system) ==
+                         path_join(cores, update::core_library_name(core.asset));
+    return core;
+}
+
 void App::Impl::start_updater(const AppOptions& options) {
     if (!update::desktop_updates_supported() || options.leave_instead_of_launcher) return;
     // Cemu, which Dualscreen downloads when asked in Settings and
@@ -6335,10 +6557,7 @@ void App::Impl::start_updater(const AppOptions& options) {
     const std::string cores = managed_cores_dir(paths);
     bool core_kept = false;
     for (const SystemId system : {SystemId::Ds, SystemId::ThreeDs}) {
-        update::ComponentSpec core = update::core_component(core_component_for(system), cores, false);
-        core.automatic = core.installed != update::kNotInstalled &&
-                         resolve_core_path(options, settings, system) ==
-                             path_join(cores, update::core_library_name(core.asset));
+        const update::ComponentSpec core = kept_core(system);
         core_kept = core_kept || core.automatic;
         components.push_back(core);
     }
@@ -6351,6 +6570,7 @@ void App::Impl::start_updater(const AppOptions& options) {
         if (host_session) host_session->request_companion_update(request);
     });
     settings_screen->set_offers_updates(true);
+    settings_screen->set_offers_azahar_choice(device_plays(SystemId::ThreeDs));
     // Its own staging folder, so its downloads never meet the updater's.
     graphic_packs_downloader = std::make_unique<update::GraphicPacksDownloader>(
         update::make_desktop_backend(path_join(paths.data_dir, "graphic-packs"), cores),
@@ -6472,6 +6692,20 @@ void App::Impl::apply_settings_result(const SettingsScreenResult& result) {
             over_game && !options.game_path.empty() && expand_user_path(options.game_path) == game_path,
             over_game && save_points_available() && resume_in_effect());
         update_prompt.choose();
+        return;
+    }
+    if (result.azahar_changed) {
+        settings.azahar_for_dualscreen = settings_screen->settings().azahar_for_dualscreen;
+        if (!settings.save(paths)) log_warn("could not save settings.json");
+        if (updater) {
+            // The one wanted now, in place of the one kept: offered to
+            // download at once, the one there playing games until it is.
+            const update::ComponentSpec core = kept_core(SystemId::ThreeDs);
+            log_info(std::string("3DS games will be played with ") + core.name +
+                     (core.installed == update::kNotInstalled ? " once it is downloaded" : ""));
+            updater->set_component(core);
+            update_prompt.choose(update::Component::ThreeDsCore);
+        }
         return;
     }
     if (result.open_download) {
@@ -8041,9 +8275,9 @@ void App::Impl::handle_ui(const std::vector<UiAction>& actions,
             const GameDialogResult result = game_dialog_screen.update(
                 actions, pointers, static_cast<float>(output_width), static_cast<float>(output_height));
             if (result.answered) {
-                if (external_source) external_source->answer_game_dialog(result.answer);
                 log_info("the game's dialog was answered");
                 leave_game_dialog();
+                answer_game_dialog(result.answer, result.cancelled);
             }
             break;
         }
@@ -9558,10 +9792,15 @@ int App::run(const AppOptions& options) {
 #endif
                 impl.external_source->send_microphone(remote_microphone,samples,static_cast<std::size_t>(count));
             }
-            if(impl.external_source && impl.external_source->camera_supported()) {
-                const bool wanted=impl.external_source->camera_wanted();
+            // The camera a game looks through: the GamePad's, for Cemu, or a 3DS's,
+            // for Azahar for Dualscreen. Either way the picture is the one on the
+            // device connected -- its own camera, or a browser's for Web Play.
+            const dualscreen_azahar_api* azahar_camera = impl.azahar();
+            const bool cemu_camera = impl.external_source && impl.external_source->camera_supported();
+            if(cemu_camera || azahar_camera) {
+                const bool wanted=cemu_camera ? impl.external_source->camera_wanted() : azahar_camera->camera_wanted()!=0;
                 const bool native=impl.host_session->gamepad_camera_supported();
-                const uint32_t restart=impl.external_source->camera_restart();
+                const uint32_t restart=cemu_camera ? impl.external_source->camera_restart() : impl.azahar_camera_restart;
                 impl.host_session->set_gamepad_camera(wanted && native,restart);
                 int source=wanted && native?1:0;
 #if DS_WEB_PLAY
@@ -9570,22 +9809,30 @@ int App::run(const AppOptions& options) {
                     impl.web_play->set_camera_request(web,restart); if(web) source=2;
                 }
 #endif
-                if(source!=impl.camera_source) { impl.external_source->send_camera(false,{}); impl.camera_source=source; }
+                const auto stop_camera=[&] {
+                    if(cemu_camera) impl.external_source->send_camera(false,{});
+                    else impl.stop_azahar_camera();
+                };
+                if(source!=impl.camera_source) { stop_camera(); impl.camera_source=source; }
                 if(source) {
                     std::vector<ExternalCameraFrame> frames;
                     if(source==1) impl.host_session->take_gamepad_camera(frames);
 #if DS_WEB_PLAY
                     else if(impl.web_play) impl.web_play->take_camera(frames);
 #endif
-                    for(const auto& frame:frames) if(!impl.external_source->send_camera(true,frame)) {
+                    for(const auto& frame:frames) {
+                        const bool taken=cemu_camera ? impl.external_source->send_camera(true,frame)
+                                                     : impl.feed_azahar_camera(frame);
+                        if(taken) continue;
                         if(source==1) impl.host_session->recover_gamepad_camera();
 #if DS_WEB_PLAY
                         else if(impl.web_play) impl.web_play->recover_camera();
 #endif
                         break;
                     }
-                } else impl.external_source->send_camera(false,{});
+                } else stop_camera();
             } else {
+                if(impl.camera_source) impl.stop_azahar_camera();
                 impl.host_session->set_gamepad_camera(false,0); impl.camera_source=0;
 #if DS_WEB_PLAY
                 if(impl.web_play) impl.web_play->set_camera_request(false,0);
