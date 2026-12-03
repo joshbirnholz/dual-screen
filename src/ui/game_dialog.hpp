@@ -19,6 +19,9 @@ struct GameDialogResult {
     // the game puts its own away once it hears.
     bool answered = false;
     ExternalGameDialogAnswer answer;
+    // A keyboard put away with Cancel rather than OK: `answer` then holds the
+    // field as it was given.
+    bool cancelled = false;
 };
 
 // A dialog a game put up -- an error, a question, its keyboard -- shown as a

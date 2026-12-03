@@ -65,6 +65,8 @@ bool parse_buildbot_index(const std::string& text, const std::vector<std::string
     return false;
 }
 
+bool is_core(Component id) { return id == Component::DsCore || id == Component::ThreeDsCore; }
+
 std::string download_url(const ComponentSpec& component, const ReleaseInfo& release) {
     if (component.source == Source::Buildbot) return component.repository + release.asset;
     return release_url(component.repository, component.asset);
@@ -89,12 +91,56 @@ std::string core_version_file(const std::string& cores_dir, const std::string& l
     return path_join(cores_dir, library + ".version");
 }
 
-ComponentSpec core_component(Component id, const std::string& cores_dir, bool in_use) {
+int azahar_fork_build(const std::string& version) {
+    const std::string prefix = kAzaharBuildPrefix;
+    if (version.compare(0, prefix.size(), prefix) != 0) return 0;
+    int build = 0;
+    for (std::size_t at = prefix.size(); at < version.size(); ++at) {
+        if (!std::isdigit(static_cast<unsigned char>(version[at]))) return 0;
+        if (build > 100000000) return 0;
+        build = build * 10 + (version[at] - '0');
+    }
+    return build;
+}
+
+namespace {
+
+std::string read_core_version(const std::string& cores_dir, const std::string& library) {
+    std::vector<uint8_t> bytes;
+    std::string version = read_file(core_version_file(cores_dir, library), bytes, nullptr)
+                              ? std::string(bytes.begin(), bytes.end())
+                              : std::string("unknown");
+    while (!version.empty() && (version.back() == '\n' || version.back() == '\r')) version.pop_back();
+    return version;
+}
+
+}  // namespace
+
+ComponentSpec core_component(Component id, const std::string& cores_dir, bool in_use, bool azahar_fork) {
     ComponentSpec core;
     core.id = id;
     core.source = Source::Buildbot;
     core.repository = kBuildbotNative;
     core.automatic = in_use;
+    if (id == Component::ThreeDsCore && azahar_fork) {
+        core.name = kAzaharForDualscreen;
+        core.source = Source::GitHubNightly;
+        core.repository = kAzaharRepository;
+        core.asset = "azahar_libretro" DS_CORE_SUFFIX ".zip";
+        core.candidates = {core.asset};
+        core.installed = kNotInstalled;
+        const std::string library = core_library_name(core.asset);
+        if (file_exists(path_join(cores_dir, library))) {
+            const std::string version = read_core_version(cores_dir, library);
+            const int build = azahar_fork_build(version);
+            // The buildbot's Azahar there instead: none of this one yet.
+            if (build > 0) {
+                core.installed = build;
+                core.installed_version = version;
+            }
+        }
+        return core;
+    }
     if (id == Component::ThreeDsCore) {
         core.name = "Azahar";
         // Azahar's own first, as core_search_paths() prefers it: the one with
@@ -109,15 +155,11 @@ ComponentSpec core_component(Component id, const std::string& cores_dir, bool in
     for (const std::string& candidate : core.candidates) {
         const std::string library = core_library_name(candidate);
         if (!file_exists(path_join(cores_dir, library))) continue;
+        const std::string version = read_core_version(cores_dir, library);
+        // Azahar for Dualscreen there instead: none of this one yet.
+        if (azahar_fork_build(version) > 0) break;
         core.asset = candidate;
-        std::vector<uint8_t> bytes;
-        core.installed_version = read_file(core_version_file(cores_dir, library), bytes, nullptr)
-                                     ? std::string(bytes.begin(), bytes.end())
-                                     : std::string("unknown");
-        while (!core.installed_version.empty() &&
-               (core.installed_version.back() == '\n' || core.installed_version.back() == '\r')) {
-            core.installed_version.pop_back();
-        }
+        core.installed_version = version;
         core.installed = kLocalBuild;
         if (candidate.rfind("citra", 0) == 0) core.name = "Citra";
         break;
@@ -244,6 +286,13 @@ void Updater::set_automatic(Component id, bool automatic) {
     }
 }
 
+void Updater::set_component(const ComponentSpec& replacement) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (ComponentSpec& component : components_) {
+        if (component.id == replacement.id) component = replacement;
+    }
+}
+
 void Updater::check(bool asked, std::optional<Component> only) {
     if (busy() || !backend_) return;
     set([&](Status& status) {
@@ -291,6 +340,12 @@ void Updater::run_check(bool asked, std::optional<Component> only) {
         } else {
             seen = backend_->fetch(release_url(component.repository, "version.json"), body, cancel_, error) &&
                    parse_release_info(body, release, &error);
+            if (seen && is_core(component.id)) {
+                // A core from a nightly release -- Azahar for Dualscreen:
+                // its file, and the build as its version file will say it.
+                release.asset = component.asset;
+                release.version = kAzaharBuildPrefix + std::to_string(release.build);
+            }
         }
         if (!seen) {
             log_info("updates: could not see " + component.name + "'s newest build: " + error);

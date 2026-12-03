@@ -153,6 +153,11 @@ struct Settings {
     std::string core_path;
     // And the same for 3DS games, which need a different core.
     std::string core_path_3ds;
+    // Which Azahar plays 3DS games, where Dualscreen downloads and updates
+    // it: Azahar as libretro's buildbot builds it (false), or Azahar for
+    // Dualscreen (true), this project's fork, which adds amiibo, the game's
+    // own keyboard and the 3DS cameras. Settings > System > 3DS Emulator.
+    bool azahar_for_dualscreen = false;
 
     // The path this system's core should be loaded from, or empty to search.
     const std::string& core_path_for(SystemId system) const {

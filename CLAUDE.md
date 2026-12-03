@@ -17,6 +17,10 @@ list current -- it is how work carries across sessions.
   `claude/dualscreen-frame-link`) shares `src/core/external_frame_link.{hpp,cpp}`
   with this repo as `src/dualscreen/core/`, and `src/audio/audio_stretch.{hpp,cpp}`
   as `src/dualscreen/audio/`; the two copies stay identical.
+- The Azahar fork (joshbirnholz/azahar-dualscreen, branch `dualscreen`)
+  shares `src/citra_libretro/dualscreen/dualscreen_azahar.h` with this repo as
+  `src/core/dualscreen_azahar.h`; the two stay identical below the copy's
+  opening note.
 
 ## How the app should feel
 

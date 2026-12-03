@@ -173,9 +173,3 @@ numbers can change freely.
   core (a Deck and an Android tablet running the same melonDS DS can trade
   them; the Switch's own melonDS port cannot), so elsewhere it falls back to
   the in-game save, which Save Sync already moves.
-
-## Not possible for now
-
-- **The 3DS keyboard as a Dualscreen popup.** Azahar's libretro core answers a
-  game's keyboard itself with its default stub (`RegisterDefaultApplets`) and
-  never asks the frontend; it would take a fork of the core.

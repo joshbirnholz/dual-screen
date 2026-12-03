@@ -56,6 +56,9 @@ controller or touch, and looks and feels like a console's own menus.
   players, set each player as a Pro Controller, Wii Remote, Wii Remote +
   Nunchuk or Classic Controller, scan amiibo, and turn Cemu's graphics packs
   on and off, all from a controller.
+- **3DS extras with Azahar for Dualscreen.** Choose this project's version of
+  Azahar in Settings to scan amiibo, type in a game's own keyboard with your
+  controller, and use your phone's camera as the 3DS's.
 - **Web Play.** Friends on your network, or on a VPN such as Tailscale, can
   watch and play your Wii U game in a web browser with their own controllers,
   with nothing to install. Whoever holds the GamePad sees its screen.
@@ -120,8 +123,8 @@ it for you.
 
 - **Your games.** Dualscreen comes with no games and downloads none.
 - **The emulators**, on a PC or a Steam Deck: the first time you start a
-  game, Dualscreen offers to download the one it needs (melonDS DS, Azahar,
-  or this project's Cemu). You can also download them from **Settings >
+  game, Dualscreen offers to download the one it needs (melonDS DS, Azahar
+  or this project's Azahar for Dualscreen, or this project's Cemu). You can also download them from **Settings >
   System**. A Switch, an Android device and an iPhone or iPad have the DS
   emulator built in.
 - **System files, if a game needs them.** DS games start without any, but

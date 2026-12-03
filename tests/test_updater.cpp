@@ -632,6 +632,67 @@ void test_finds_the_cores_here() {
     CHECK_STR_EQ(core_library_name("melondsds_libretro.so.zip"), std::string("melondsds_libretro.so"));
 }
 
+// Azahar for Dualscreen: from its own nightly release, told apart from the
+// buildbot's Azahar -- the same file -- by its version file.
+void test_azahar_for_dualscreen() {
+    CHECK_EQ(azahar_fork_build("dualscreen build 7"), 7);
+    CHECK_EQ(azahar_fork_build("2026-10-09 1a2b3c4d"), 0);
+    CHECK_EQ(azahar_fork_build("dualscreen build 7x"), 0);
+    const std::string cores = make_temp_dir();
+    auto touch = [](const std::string& path, const std::string& text) {
+        FILE* file = std::fopen(path.c_str(), "wb");
+        if (file == nullptr) return;
+        std::fputs(text.c_str(), file);
+        std::fclose(file);
+    };
+    // Nothing there.
+    ComponentSpec fork = core_component(Component::ThreeDsCore, cores, true, true);
+    CHECK_STR_EQ(fork.name, std::string(kAzaharForDualscreen));
+    CHECK(fork.source == Source::GitHubNightly);
+    CHECK_STR_EQ(fork.repository, std::string(kAzaharRepository));
+    CHECK_EQ(fork.installed, kNotInstalled);
+    // The buildbot's Azahar there: none of the fork yet, and the other way.
+    touch(ds::path_join(cores, "azahar_libretro" DS_CORE_SUFFIX), "x");
+    touch(core_version_file(cores, "azahar_libretro" DS_CORE_SUFFIX), "2026-10-09 1a2b3c4d\n");
+    CHECK_EQ(core_component(Component::ThreeDsCore, cores, true, true).installed, kNotInstalled);
+    CHECK_EQ(core_component(Component::ThreeDsCore, cores, true, false).installed, kLocalBuild);
+    // The fork there.
+    touch(core_version_file(cores, "azahar_libretro" DS_CORE_SUFFIX), "dualscreen build 12\n");
+    fork = core_component(Component::ThreeDsCore, cores, true, true);
+    CHECK_EQ(fork.installed, 12);
+    CHECK_STR_EQ(fork.installed_version, std::string("dualscreen build 12"));
+    CHECK_EQ(core_component(Component::ThreeDsCore, cores, true, false).installed, kNotInstalled);
+
+    // Checked and installed from its release, its version file saying so.
+    auto backend = std::make_unique<FakeBackend>();
+    FakeBackend* fake = backend.get();
+    fake->staging = make_temp_dir();
+    fake->pages[release_url(kAzaharRepository, "version.json")] = "{\"build\": 15}";
+    Updater updater(std::move(backend), {fork});
+    updater.check(false, Component::ThreeDsCore);
+    updater.wait();
+    Status status = updater.status();
+    CHECK(status.phase == Phase::Checked);
+    CHECK_EQ(static_cast<int>(status.offers.size()), 1);
+    if (status.offers.size() == 1) {
+        CHECK_STR_EQ(status.offers.front().release.version, std::string("dualscreen build 15"));
+        CHECK_STR_EQ(status.offers.front().release.asset, std::string("azahar_libretro" DS_CORE_SUFFIX ".zip"));
+        CHECK_STR_EQ(describe_release(status.offers.front().component, status.offers.front().release),
+                     std::string("build 15"));
+    }
+    updater.install();
+    updater.wait();
+    CHECK(updater.status().phase == Phase::Installed);
+    CHECK_STR_EQ(fake->downloaded.front(), release_url(kAzaharRepository, "azahar_libretro" DS_CORE_SUFFIX ".zip"));
+    for (const ComponentSpec& component : updater.components()) {
+        CHECK_EQ(component.installed, 15);
+        CHECK_STR_EQ(component.installed_version, std::string("dualscreen build 15"));
+    }
+    // Swapped for the buildbot's when Settings says so.
+    updater.set_component(core_component(Component::ThreeDsCore, make_temp_dir(), false));
+    CHECK(updater.components().front().source == Source::Buildbot);
+}
+
 // A zip of two files, one stored and one deflated, the way a zip tool writes
 // them.
 std::vector<uint8_t> make_zip(const std::vector<std::pair<std::string, std::string>>& files) {
@@ -880,6 +941,7 @@ int main() {
     test_cores_are_offered_by_version();
     test_a_core_is_downloaded_when_asked();
     test_finds_the_cores_here();
+    test_azahar_for_dualscreen();
     test_reads_a_core_out_of_its_zip();
     test_reads_the_graphic_packs_release();
     test_finds_cemus_user_folder();
