@@ -7,12 +7,15 @@ uint32_t ClientPeripherals::generation() const { std::lock_guard<std::mutex> loc
 bool ClientPeripherals::wanted(uint32_t flag,uint32_t generation) const {
     std::lock_guard<std::mutex> lock(mutex_); return generation==((flag&net::PeripheralNfc)?nfc_backend_generation_:backend_generation_) && (request_.wanted&flag);
 }
-void ClientPeripherals::request(const net::PeripheralRequestMessage& value) {
-    const uint8_t flags=value.wanted?value.wanted&static_cast<uint8_t>(capabilities()):0;
+void ClientPeripherals::request(const net::PeripheralRequestMessage& value,bool again) {
+    uint8_t flags=value.wanted?value.wanted&static_cast<uint8_t>(capabilities()):0;
+    const bool camera_off=(flags&net::PeripheralCamera) && camera_choice()==kCameraOff;
+    if(camera_off) flags&=static_cast<uint8_t>(~net::PeripheralCamera);
     uint32_t backend=0,nfc=0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if(request_.generation==value.generation && request_.wanted==flags && request_.nfc_generation==value.nfc_generation) return;
+        asked_=value;
+        if(!again && request_.generation==value.generation && request_.wanted==flags && request_.nfc_generation==value.nfc_generation) return;
         const bool sameNfc=(request_.wanted&net::PeripheralNfc) && (flags&net::PeripheralNfc) && request_.nfc_generation==value.nfc_generation;
         if(!++backend_generation_) ++backend_generation_;
         if(!sameNfc && !++nfc_backend_generation_) ++nfc_backend_generation_;
@@ -26,7 +29,25 @@ void ClientPeripherals::request(const net::PeripheralRequestMessage& value) {
         if(!sameNfc) write_={};
     }
     platform::request(flags,backend,nfc);
+    // Turned off here: the host is told there is none, as for a camera
+    // missing, rather than left waiting for pictures.
+    if(camera_off) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        control_.push_back({request_.generation,0,net::PeripheralKind::State,net::PeripheralCamera,{static_cast<uint8_t>(net::PeripheralState::Unavailable)}});
+    }
 }
+void ClientPeripherals::set_camera_choice(const std::string& choice) {
+    net::PeripheralRequestMessage again;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if(camera_choice_==choice) return;
+        camera_choice_=choice;
+        if(!(asked_.wanted&net::PeripheralCamera)) return;
+        again=asked_;
+    }
+    request(again,true);
+}
+std::string ClientPeripherals::camera_choice() const { std::lock_guard<std::mutex> lock(mutex_); return camera_choice_; }
 void ClientPeripherals::stop() {
     uint32_t next=0;
     { std::lock_guard<std::mutex> lock(mutex_); if(!request_.wanted && !write_.id) { control_.clear(); camera_.clear(); microphone_.clear(); return; } next=request_.generation+1; }

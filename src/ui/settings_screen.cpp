@@ -13,6 +13,7 @@
 #include "launch/launch_host.hpp"
 #include "net/launch_service.hpp"
 #endif
+#include "peripheral/client_peripherals.hpp"
 #include "ui/control_guide.hpp"
 #include "ui/touch_keyboard.hpp"
 #include "ui/list_touch.hpp"
@@ -46,6 +47,8 @@ constexpr const char* kPipelineDescription =
 constexpr const char* kThreeDsEmulatorDescription =
     "Azahar for Dualscreen enables more features, such as amiibo, the game's own keyboard and the 3DS cameras.";
 constexpr const char* kAzaharChoices[] = {"Azahar", "Azahar for Dualscreen"};
+constexpr const char* kCameraDescription =
+    "The camera games will see through on this device. Automatic will use the first one connected.";
 #if DS_TOUCH_DEVICE
 constexpr const char* kTouchControlsDescription =
     "Buttons will be shown below the game while the device is held upright in portrait orientation and no "
@@ -205,6 +208,7 @@ std::string SettingsScreen::row_label(Row row) const {
 #endif
         case Row::QuickStart: return "Quick Start";
         case Row::ThreeDsEmulator: return "3DS Emulator";
+        case Row::Camera: return "Camera";
 #if DS_REMOTE_START_HOST
         case Row::RemoteStart: return remote_start_on_ ? "Disable Remote Start" : "Enable Remote Start";
 #endif
@@ -265,6 +269,9 @@ std::string SettingsScreen::row_value(Row row) const {
 #endif
         case Row::QuickStart: return settings_.quick_start ? "On" : "Off";
         case Row::ThreeDsEmulator: return kAzaharChoices[settings_.azahar_for_dualscreen ? 1 : 0];
+        case Row::Camera:
+            if (settings_.camera == peripheral::kCameraOff) return "Off";
+            return settings_.camera.empty() ? "Automatic" : settings_.camera;
 #if DS_REMOTE_START_HOST
         case Row::RemoteStart: return std::string();
 #endif
@@ -388,6 +395,7 @@ std::vector<SettingsScreen::Item> SettingsScreen::group_items(SettingsGroup grou
 #if DS_REMOTE_START_HOST
             add(Row::RemoteStart);
 #endif
+            if (offers_camera_) add(Row::Camera);
             if (offers_data_management_) items.push_back(Item{Item::Kind::DataManagement, Row::Count, "Save Data Management"});
             if (offers_updates_) {
                 // Everything Dualscreen keeps up to date, in one place: the
@@ -571,6 +579,15 @@ std::vector<std::string> SettingsScreen::focused_choices(int& current) const {
             choices.assign(std::begin(kAzaharChoices), std::end(kAzaharChoices));
             current = settings_.azahar_for_dualscreen ? 1 : 0;
             break;
+        case Row::Camera:
+            // Off, Automatic, then each connected now, by name.
+            choices = {"Off", "Automatic"};
+            current = settings_.camera == peripheral::kCameraOff ? 0 : settings_.camera.empty() ? 1 : -1;
+            for (const std::string& name : camera_names_) {
+                if (name == settings_.camera) current = static_cast<int>(choices.size());
+                choices.push_back(name);
+            }
+            break;
         case Row::DsBirthMonth:
             choices.assign(kDsMonths.begin(), kDsMonths.end());
             current = settings_.ds_birth_month - 1;
@@ -658,6 +675,15 @@ void SettingsScreen::choose(int index, SettingsScreenResult& result) {
             settings_.ds_birth_month = index + 1;
             settings_.ds_birth_day = std::clamp(settings_.ds_birth_day, 1, ds_days_in_month(index + 1));
             break;
+        case Row::Camera: {
+            if (index < 0 || index >= 2 + static_cast<int>(camera_names_.size())) return;
+            const std::string chosen = index == 0   ? std::string(peripheral::kCameraOff)
+                                       : index == 1 ? std::string(peripheral::kCameraAutomatic)
+                                                    : camera_names_[static_cast<std::size_t>(index - 2)];
+            if (chosen == settings_.camera) return;
+            settings_.camera = chosen;
+            break;
+        }
         case Row::ThreeDsEmulator: {
             if (index < 0 || index > 1) return;
             const bool fork = index == 1;
@@ -718,6 +744,15 @@ void SettingsScreen::press_row(SettingsScreenResult& result, const Geometry& geo
     // A slider is moved with Left and Right, or a finger along it.
     if (is_slider(row)) return;
     int current = -1;
+    if (row == Row::Camera) {
+        // Asked each time it is opened: cameras come and go. One chosen and
+        // unplugged since is still there to be seen chosen.
+        camera_names_ = peripheral::platform::camera_names();
+        if (!settings_.camera.empty() && settings_.camera != peripheral::kCameraOff &&
+            std::find(camera_names_.begin(), camera_names_.end(), settings_.camera) == camera_names_.end()) {
+            camera_names_.push_back(settings_.camera);
+        }
+    }
     std::vector<std::string> choices = focused_choices(current);
     if (choices.empty()) {
         adjust(result);
@@ -946,6 +981,7 @@ const char* SettingsScreen::row_description(int index) const {
         if (item.row == Row::Vsync) return kVsyncDescription;
         if (item.row == Row::QuickStart) return kQuickStartDescription;
         if (item.row == Row::ThreeDsEmulator) return kThreeDsEmulatorDescription;
+        if (item.row == Row::Camera) return kCameraDescription;
 #if DS_TOUCH_DEVICE
         if (item.row == Row::TouchControls) return kTouchControlsDescription;
 #endif
@@ -1642,6 +1678,7 @@ void SettingsScreen::describe_for_sound(UiSoundView& view) const {
     mix_sound_state(view.rest, settings_.ui_sounds ? 1u : 0u);
     mix_sound_state(view.rest, settings_.discord_status ? 1u : 0u);
     mix_sound_state(view.rest, settings_.azahar_for_dualscreen ? 1u : 0u);
+    mix_sound_state(view.rest, std::hash<std::string>{}(settings_.camera));
     mix_sound_state(view.rest, settings_.web_play ? 1u : 0u);
     mix_sound_state(view.rest, static_cast<uint64_t>(tuning_.cpu_mhz));
     mix_sound_state(view.rest, choice_.is_open() ? 1u : 0u);

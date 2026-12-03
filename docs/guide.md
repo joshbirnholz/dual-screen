@@ -1281,7 +1281,7 @@ listed.
 | General | Controller Icons and Confirm/Cancel (not on a Switch), Touch Controls (Android, iPhone, iPad), Picture in Picture (iPhone, iPad), Streaming Quality and Vsync (on a device that plays games), Sound Effects |
 | DS & 3DS | Nickname, Favorite Color, Birth Month, Birth Day, Run Ahead; then melonDS's own settings where it is built in (CPU Clock While Playing, Each Frame Shown) |
 | Wii U | Default Wii U Screen, Pause Wii U Games in the Quick Menu, Console Language, Wii U TV Audio, Wii U TV Volume, Wii Remote Rumble Strength, Async Shader Compile, Intro Sound, Web Play, Download/Update Graphics Packs; then Notifications (Controller Profiles, Low Controller Battery, Shader Compiling, Friend List) |
-| System | Discord Rich Presence (PC and Steam Deck), Quick Start, Enable Remote Start (Linux, Steam Deck, Windows), Save Data Management; then 3DS Emulator (PC and Steam Deck), Check for Updates, the build of Dualscreen this is, each emulator it keeps, and a Download row for each it does not have yet |
+| System | Discord Rich Presence (PC and Steam Deck), Quick Start, Enable Remote Start (Linux, Steam Deck, Windows), Camera (where the device has one), Save Data Management; then 3DS Emulator (PC and Steam Deck), Check for Updates, the build of Dualscreen this is, each emulator it keeps, and a Download row for each it does not have yet |
 
 **Touch Controls** puts an on-screen pad below the game on a phone or tablet
 held upright with no controller connected: a d-pad, the face and shoulder
@@ -1444,11 +1444,24 @@ are not saved by Dualscreen.
 | --- | --- | --- | --- |
 | iPhone / iPad | Front camera | Built-in or selected audio input | Read and verified write-back on NFC-capable iPhones |
 | Android | Front camera | Audio input | Read and verified write-back with NFC-A hardware |
-| Mac | System-selected camera | Audio input | Unavailable |
-| Windows / Linux / SteamOS | Compatible webcam | Audio input | Unavailable |
+| Mac | The camera chosen in Settings | Audio input | Unavailable |
+| Windows / Linux / SteamOS | The webcam chosen in Settings | Audio input | Unavailable |
 | Apple TV | Camera exposed by the system | Audio input exposed by the system | Unavailable |
 | Web Play | Front camera where browser H.264 encoding is available | Where AudioWorklet capture is available | Unavailable |
 | Switch / Switch 2 companion | Unavailable | Unavailable | Unavailable |
+
+**Settings > System > Camera** says which camera a device sends, on its own
+Settings: **Automatic** (the first one connected, which is the default),
+**Off**, or a camera by its name -- on a PC, a Mac or a Steam Deck, any of
+those connected when the list is opened. A phone always sends its front
+camera, so it offers only Automatic and Off. A camera chosen by name and then
+unplugged leaves the game seeing black until it is plugged back in; with
+Automatic, a camera plugged in is picked up within a few seconds.
+
+When no other device is sending a camera -- no companion connected, or one
+without a camera -- a PC, Mac or Steam Deck playing a camera game uses its own
+camera, as its own Settings says. A companion with a camera comes first, then
+a Web Play browser, then the host's own.
 
 Camera input serves Wii U camera games through the updated Cemu build, and 3DS
 camera games in [Azahar for Dualscreen](#azahar-for-dualscreen). Physical amiibo, likewise, serve Wii U games in

@@ -158,6 +158,11 @@ struct Settings {
     // Dualscreen (true), this project's fork, which adds amiibo, the game's
     // own keyboard and the 3DS cameras. Settings > System > 3DS Emulator.
     bool azahar_for_dualscreen = false;
+    // Which of this device's cameras a game sees through -- a game played
+    // here, or one on the host when this is its companion: "" for the first
+    // one connected, "off" for none, otherwise a camera's name. Settings >
+    // System > Camera.
+    std::string camera;
 
     // The path this system's core should be loaded from, or empty to search.
     const std::string& core_path_for(SystemId system) const {

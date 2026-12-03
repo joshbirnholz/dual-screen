@@ -89,6 +89,7 @@
 #include "ui/menu_entrance.hpp"
 #include "net/companion_session.hpp"
 #include "net/host_session.hpp"
+#include "peripheral/client_peripherals.hpp"
 #include "launch/launch_host.hpp"
 #include "net/save_exchange.hpp"
 #if DS_WEB_PLAY
@@ -440,7 +441,17 @@ AppOptions parse_command_line(int argc, char** argv) {
 // ---------------------------------------------------------------------------
 
 struct App::Impl {
+    // Where a game's camera pictures come from: 0 none, 1 the companion, 2 a
+    // Web Play browser, 3 this device's own camera.
     int camera_source=0;
+    // This device's own, for a game played here with no other device sending
+    // one: captured as a companion's is (peripheral::client()), as chosen in
+    // Settings > System > Camera.
+    bool own_camera_capable=false;
+    uint32_t own_camera_generation=0,own_camera_restart=0;
+    void start_own_camera(uint32_t restart);
+    void stop_own_camera();
+    void take_own_camera(std::vector<ExternalCameraFrame>& frames);
     // A 3DS game's camera, in Azahar for Dualscreen: the device's H.264
     // pictures, decoded here and handed to the core -- see feed_azahar_camera().
 #if DS_HAVE_VIDEO_CODEC
@@ -4353,6 +4364,28 @@ void App::Impl::stop_azahar_camera() {
     if (const dualscreen_azahar_api* api = azahar()) api->set_camera_frame(nullptr, 0, 0, 0);
 }
 
+void App::Impl::start_own_camera(uint32_t restart) {
+    if(own_camera_generation && restart==own_camera_restart) return;
+    if(!++own_camera_generation) ++own_camera_generation;
+    own_camera_restart=restart;
+    peripheral::client().request({own_camera_generation,net::PeripheralCamera,0});
+    log_info("recording this device's camera for the game");
+}
+
+void App::Impl::stop_own_camera() {
+    if(!own_camera_generation) return;
+    own_camera_generation=0;
+    peripheral::client().stop();
+    log_info("stopped recording this device's camera");
+}
+
+void App::Impl::take_own_camera(std::vector<ExternalCameraFrame>& frames) {
+    net::PeripheralDataMessage data;
+    while(peripheral::client().take(data)) {
+        if(data.kind==net::PeripheralKind::Camera) frames.push_back({data.sequence,data.flags!=0,std::move(data.bytes)});
+    }
+}
+
 void App::Impl::send_pending_amiibo_3ds() {
     const dualscreen_azahar_api* api = azahar();
     const auto now = std::chrono::steady_clock::now();
@@ -6778,6 +6811,12 @@ void App::Impl::apply_settings_result(const SettingsScreenResult& result) {
     if (result.settings_changed) {
         const Settings previous = settings;
         settings = settings_screen->settings();
+        if (settings.camera != previous.camera) {
+            log_info(settings.camera == peripheral::kCameraOff ? std::string("no camera will be used here")
+                     : settings.camera.empty() ? std::string("the first camera connected will be used here")
+                                               : "the camera used here will be " + settings.camera);
+            peripheral::client().set_camera_choice(settings.camera);
+        }
         apply_favorite_color_accent(settings.ds_favorite_color);
         ui_sounds.set_enabled(settings.ui_sounds);
         apply_wii_u_settings(previous);
@@ -9077,6 +9116,7 @@ int App::run(const AppOptions& options) {
     }
 
     impl.settings = Settings::load(impl.paths);
+    peripheral::client().set_camera_choice(impl.settings.camera);
     apply_favorite_color_accent(impl.settings.ds_favorite_color);
     impl.adopt_legacy_handedness();
     impl.apply_button_style();
@@ -9240,6 +9280,8 @@ int App::run(const AppOptions& options) {
         [&input = impl.input](UiAction direction) { return input.direction_repeating(direction); });
     impl.apply_system();
     impl.settings_screen.reset(new SettingsScreen(impl.paths));
+    impl.own_camera_capable = (peripheral::client().capabilities() & net::PeripheralCamera) != 0;
+    impl.settings_screen->set_offers_camera(impl.own_camera_capable);
 #if DS_REMOTE_START_HOST
     if (!refresh_service()) log_warn("could not update the Remote Start service");
 #endif
@@ -9864,14 +9906,22 @@ int App::run(const AppOptions& options) {
                     impl.web_play->set_camera_request(web,restart); if(web) source=2;
                 }
 #endif
+                // With no other device to send one, this device's own --
+                // unless it is turned off here.
+                if(wanted && !source && impl.own_camera_capable && impl.settings.camera!=peripheral::kCameraOff) source=3;
                 const auto stop_camera=[&] {
                     if(cemu_camera) impl.external_source->send_camera(false,{});
                     else impl.stop_azahar_camera();
                 };
-                if(source!=impl.camera_source) { stop_camera(); impl.camera_source=source; }
+                if(source!=impl.camera_source) {
+                    stop_camera();
+                    if(impl.camera_source==3) impl.stop_own_camera();
+                    impl.camera_source=source;
+                }
                 if(source) {
                     std::vector<ExternalCameraFrame> frames;
                     if(source==1) impl.host_session->take_gamepad_camera(frames);
+                    else if(source==3) { impl.start_own_camera(restart); impl.take_own_camera(frames); }
 #if DS_WEB_PLAY
                     else if(impl.web_play) impl.web_play->take_camera(frames);
 #endif
@@ -9880,6 +9930,7 @@ int App::run(const AppOptions& options) {
                                                      : impl.feed_azahar_camera(frame);
                         if(taken) continue;
                         if(source==1) impl.host_session->recover_gamepad_camera();
+                        else if(source==3) peripheral::client().recover_camera();
 #if DS_WEB_PLAY
                         else if(impl.web_play) impl.web_play->recover_camera();
 #endif
@@ -9888,6 +9939,7 @@ int App::run(const AppOptions& options) {
                 } else stop_camera();
             } else {
                 if(impl.camera_source) impl.stop_azahar_camera();
+                if(impl.camera_source==3) impl.stop_own_camera();
                 impl.host_session->set_gamepad_camera(false,0); impl.camera_source=0;
 #if DS_WEB_PLAY
                 if(impl.web_play) impl.web_play->set_camera_request(false,0);

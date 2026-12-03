@@ -1,5 +1,6 @@
 #include "peripheral/client_peripherals.hpp"
 #include "peripheral/front_camera.hpp"
+#include <algorithm>
 #include <cmath>
 #if defined(__APPLE__)
 #import <AVFoundation/AVFoundation.h>
@@ -18,6 +19,20 @@ void apple_nfc_write(const net::PeripheralWriteMessage&);
 using ds::peripheral::client;
 using namespace ds::net;
 namespace {
+#if TARGET_OS_OSX
+// Every camera a Mac has: its own, and those plugged in.
+NSArray<AVCaptureDevice*>* macCameras() {
+    NSArray<AVCaptureDeviceType>* types=nil;
+    if(@available(macOS 14.0,*)) types=@[AVCaptureDeviceTypeBuiltInWideAngleCamera,AVCaptureDeviceTypeExternal,AVCaptureDeviceTypeContinuityCamera];
+    else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        types=@[AVCaptureDeviceTypeBuiltInWideAngleCamera,AVCaptureDeviceTypeExternalUnknown];
+#pragma clang diagnostic pop
+    }
+    return [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:types mediaType:AVMediaTypeVideo position:AVCaptureDevicePositionUnspecified].devices;
+}
+#endif
 AVCaptureDevice* frontCamera() {
     AVCaptureDevice* preferred=nil;
     if(@available(iOS 17.0,macOS 13.0,tvOS 17.0,*)) preferred=AVCaptureDevice.systemPreferredCamera;
@@ -34,6 +49,17 @@ AVCaptureDevice* frontCamera() {
     const auto selected=ds::peripheral::select_front_camera(candidates,preferred?preferred.uniqueID.UTF8String:"",device?device.uniqueID.UTF8String:"");
     return selected<devices.count?devices[selected]:nil;
 #else
+#if TARGET_OS_OSX
+    // A Mac's: the one chosen in Settings, by its name, and only that one
+    // while it is chosen -- none, while it is unplugged.
+    const std::string wanted=ds::peripheral::client().camera_choice();
+    if(!wanted.empty() && wanted!=ds::peripheral::kCameraOff) {
+        for(AVCaptureDevice* camera in macCameras()) {
+            if(!camera.suspended && wanted==camera.localizedName.UTF8String) return camera;
+        }
+        return nil;
+    }
+#endif
     if(preferred && !preferred.suspended) return preferred;
     AVCaptureDevice* device=[AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
     return device.suspended?nil:device;
@@ -318,6 +344,16 @@ void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSample
 @end
 extern "C" void ds_peripheral_camera_environment_changed(void) { auto capture=[DSPeripheralCapture shared]; dispatch_async(capture.queue,^{[capture refresh];}); }
 namespace ds::peripheral::platform {
+std::vector<std::string> camera_names() {
+    std::vector<std::string> names;
+#if TARGET_OS_OSX
+    for(AVCaptureDevice* camera in macCameras()) {
+        const std::string name=camera.localizedName.UTF8String?camera.localizedName.UTF8String:"Camera";
+        if(std::find(names.begin(),names.end(),name)==names.end()) names.push_back(name);
+    }
+#endif
+    return names;
+}
 uint32_t capabilities() {
     uint32_t value=apple_nfc_capabilities();
     #if TARGET_OS_IOS

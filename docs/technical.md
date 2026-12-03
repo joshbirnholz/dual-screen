@@ -445,6 +445,15 @@ absent. Through it the app holds an amiibo to the console, answers the game's
 software keyboard, and hands the 3DS cameras the connected device's decoded
 camera pictures.
 
+`camera` is **Settings > System > Camera**: absent or `""` for the first
+camera connected, `"off"` for none, otherwise a camera's name as the system
+gives it (V4L2's card name on Linux, Media Foundation's friendly name on
+Windows, AVFoundation's localized name on a Mac). A companion applies it in
+`peripheral::ClientPeripherals` -- Off answers the host's camera request with
+Unavailable -- and a host playing a camera game with no device sending one
+captures its own through the same class, encoding to H.264 as a companion
+would.
+
 `wii_u_alone` is `"auto"`, `"tv"` or `"gamepad"`, and starts as `"auto"`.
 See [Wii U games](guide.md#wii-u-games). It replaces `wii_u_screen_alone`,
 which is no longer read. Paths (`core_path`, `core_path_3ds`, `wii_u_program`,

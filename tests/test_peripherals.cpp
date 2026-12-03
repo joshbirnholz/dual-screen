@@ -10,10 +10,11 @@
 #include <cstring>
 using namespace ds::net;
 using namespace ds::peripheral;
-namespace { uint32_t backend=0,nfcBackend=0; }
+namespace { uint32_t backend=0,nfcBackend=0; uint8_t asked=0; }
 namespace ds::peripheral::platform {
 uint32_t capabilities() { return 15; }
-void request(uint8_t,uint32_t generation,uint32_t nfc) { backend=generation; nfcBackend=nfc; }
+void request(uint8_t flags,uint32_t generation,uint32_t nfc) { asked=flags; backend=generation; nfcBackend=nfc; }
+std::vector<std::string> camera_names() { return {"Desk Camera"}; }
 void write(const PeripheralWriteMessage&) {}
 void keyframe() {}
 }
@@ -153,6 +154,22 @@ void session_transport() {
     CHECK(pump([&]{return host.read_gamepad_microphone(samples,64,32000)>0;})); CHECK_EQ(samples[0],1234);
     companion.disconnect(); CHECK(!client().wanted(PeripheralMicrophone,backend)); host.stop();
 }
+// Settings > System > Camera: Off keeps the camera from being opened and
+// tells the host there is none; turned back on, it opens again at once.
+void camera_choice() {
+    client().stop();
+    client().set_camera_choice(kCameraOff);
+    client().request({900,PeripheralCamera|PeripheralMicrophone,0});
+    CHECK(!(asked&PeripheralCamera)); CHECK(asked&PeripheralMicrophone);
+    PeripheralDataMessage data; bool told=false;
+    while(client().take(data)) told=told || (data.kind==PeripheralKind::State && data.flags==PeripheralCamera && data.bytes.at(0)==static_cast<uint8_t>(PeripheralState::Unavailable));
+    CHECK(told);
+    const uint32_t before=backend;
+    client().set_camera_choice("Desk Camera");
+    CHECK(asked&PeripheralCamera); CHECK(backend!=before); CHECK(client().camera_choice()=="Desk Camera");
+    client().set_camera_choice(kCameraAutomatic);
+    client().stop();
+}
 void front_policy() {
     std::vector<FrontCameraCandidate> devices={{"rear",false,true,false},{"inner",true,true,false},{"outer",true,true,false}};
     CHECK_EQ(select_front_camera(devices,"rear","inner"),1u);
@@ -164,4 +181,4 @@ void front_policy() {
     CHECK_EQ(select_front_camera(devices,"outer","inner"),2u);
 }
 }
-int main() { codecs(); mailbox(); nfc_io(); front_policy(); session_transport(); return test::finish("companion peripherals"); }
+int main() { codecs(); mailbox(); nfc_io(); front_policy(); camera_choice(); session_transport(); return test::finish("companion peripherals"); }

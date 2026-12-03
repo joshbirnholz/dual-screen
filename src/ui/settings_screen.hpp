@@ -168,6 +168,8 @@ public:
     void set_offers_updates(bool offers) { offers_updates_ = offers; }
     // Whether 3DS Emulator is offered: where Dualscreen downloads the 3DS core.
     void set_offers_azahar_choice(bool offers) { offers_azahar_choice_ = offers; }
+    // Whether Camera is offered: on a device that can send a camera at all.
+    void set_offers_camera(bool offers) { offers_camera_ = offers; }
     void set_updates_value(std::string value) { updates_value_ = std::move(value); }
     // Back from Data Management: the cursor where it was, on its row.
     void return_from_data_management();
@@ -277,6 +279,9 @@ private:
         // Which Azahar plays 3DS games, beside the updates that keep it:
         // Settings::azahar_for_dualscreen. Where Dualscreen keeps the 3DS core.
         ThreeDsEmulator,
+        // Which of this device's cameras a game sees through, or none:
+        // Settings::camera. Where the device has any.
+        Camera,
 #if DS_REMOTE_START_HOST
         // Enable or Disable Remote Start: installing the background service
         // that lets devices start games here, or removing it, each asked
@@ -439,6 +444,10 @@ private:
     std::string graphic_packs_value_;
     bool offers_updates_ = false;
     bool offers_azahar_choice_ = false;
+    bool offers_camera_ = false;
+    // The cameras Camera's choices named when it was last opened, after Off
+    // and Automatic.
+    std::vector<std::string> camera_names_;
     std::string updates_value_;
     std::vector<UpdateLine> update_lines_;
     bool melonds_available_ = false;

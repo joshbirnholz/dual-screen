@@ -23,6 +23,7 @@
 namespace ds::peripheral::platform {
 #if defined(__SWITCH__)
 uint32_t capabilities() { return 0; }
+std::vector<std::string> camera_names() { return {}; }
 void request(uint8_t,uint32_t,uint32_t) {}
 void write(const net::PeripheralWriteMessage&) {}
 void keyframe() {}
@@ -72,14 +73,28 @@ private:
     CameraReply* reply_=nullptr;
 #endif
 };
+// The camera Settings chose, or "" for whichever comes first.
+std::string wanted_camera() {
+    const std::string choice=client().camera_choice();
+    return choice==kCameraOff?std::string():choice;
+}
 #if defined(__linux__)
+// A capture device's name, or "" for a node that captures nothing (a
+// webcam's second node, for its metadata, say).
+std::string v4l2_name(int fd) {
+    v4l2_capability cap{};
+    if(ioctl(fd,VIDIOC_QUERYCAP,&cap)<0 || !((cap.device_caps?cap.device_caps:cap.capabilities)&V4L2_CAP_VIDEO_CAPTURE)) return {};
+    std::string name(reinterpret_cast<const char*>(cap.card),strnlen(reinterpret_cast<const char*>(cap.card),sizeof cap.card));
+    return name.empty()?std::string("Camera"):name;
+}
 bool Camera::open() {
-    for(int i=0;i<16;++i) {
+    const std::string wanted=wanted_camera();
+    for(int i=0;i<64;++i) {
         const std::string path="/dev/video"+std::to_string(i);
         fd_=::open(path.c_str(),O_RDWR|O_NONBLOCK);
         if(fd_<0) continue;
-        v4l2_capability cap{};
-        if(ioctl(fd_,VIDIOC_QUERYCAP,&cap)<0 || !((cap.device_caps?cap.device_caps:cap.capabilities)&V4L2_CAP_VIDEO_CAPTURE)) { close(); continue; }
+        const std::string name=v4l2_name(fd_);
+        if(name.empty() || (!wanted.empty() && name!=wanted)) { close(); continue; }
         v4l2_format format{}; format.type=V4L2_BUF_TYPE_VIDEO_CAPTURE;
         format.fmt.pix.width=640; format.fmt.pix.height=480; format.fmt.pix.pixelformat=V4L2_PIX_FMT_YUYV; format.fmt.pix.field=V4L2_FIELD_ANY;
         if(ioctl(fd_,VIDIOC_S_FMT,&format)<0 || format.fmt.pix.pixelformat!=V4L2_PIX_FMT_YUYV || format.fmt.pix.width<2 || format.fmt.pix.width>1920 || format.fmt.pix.height<2 || format.fmt.pix.height>1080 || format.fmt.pix.width%2) { close(); continue; }
@@ -127,14 +142,26 @@ void Camera::close() {
     fd_=-1;
 }
 #elif defined(_WIN32)
+// A camera's name as Windows shows it, in UTF-8.
+std::string mf_name(IMFActivate* device) {
+    WCHAR* wide=nullptr; UINT32 length=0;
+    if(FAILED(device->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME,&wide,&length)) || !wide) return "Camera";
+    std::string name;
+    const int size=WideCharToMultiByte(CP_UTF8,0,wide,static_cast<int>(length),nullptr,0,nullptr,nullptr);
+    if(size>0) { name.resize(size); WideCharToMultiByte(CP_UTF8,0,wide,static_cast<int>(length),name.data(),size,nullptr,nullptr); }
+    CoTaskMemFree(wide);
+    return name.empty()?std::string("Camera"):name;
+}
 bool Camera::open() {
     IMFAttributes* attributes=nullptr; IMFActivate** devices=nullptr; UINT32 count=0;
     if(FAILED(MFCreateAttributes(&attributes,1))) return false;
     attributes->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
     HRESULT result=MFEnumDeviceSources(attributes,&devices,&count); attributes->Release();
     if(FAILED(result)) return false;
+    const std::string wanted=wanted_camera();
     for(UINT32 i=0;i<count;++i) {
-        if(!source_ && SUCCEEDED(devices[i]->ActivateObject(IID_IMFMediaSource,reinterpret_cast<void**>(&source_)))) {
+        if(!source_ && (wanted.empty() || mf_name(devices[i])==wanted) &&
+           SUCCEEDED(devices[i]->ActivateObject(IID_IMFMediaSource,reinterpret_cast<void**>(&source_)))) {
             IMFAttributes* settings=nullptr; MFCreateAttributes(&settings,2);
             reply_=new CameraReply;
             if(settings) { settings->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,TRUE); settings->SetUnknown(MF_SOURCE_READER_ASYNC_CALLBACK,reply_); }
@@ -197,6 +224,33 @@ bool Camera::open() { return false; }
 bool Camera::next(std::vector<uint32_t>&,int&,int&) { return false; }
 void Camera::close() {}
 #endif
+std::vector<std::string> list_cameras() {
+    std::vector<std::string> names;
+    const auto add=[&](const std::string& name){ if(!name.empty() && std::find(names.begin(),names.end(),name)==names.end()) names.push_back(name); };
+#if defined(__linux__)
+    for(int i=0;i<64;++i) {
+        const int fd=::open(("/dev/video"+std::to_string(i)).c_str(),O_RDWR|O_NONBLOCK);
+        if(fd<0) continue;
+        add(v4l2_name(fd)); ::close(fd);
+    }
+#elif defined(_WIN32)
+    const HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    if(SUCCEEDED(MFStartup(MF_VERSION))) {
+        IMFAttributes* attributes=nullptr; IMFActivate** devices=nullptr; UINT32 count=0;
+        if(SUCCEEDED(MFCreateAttributes(&attributes,1))) {
+            attributes->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
+            if(SUCCEEDED(MFEnumDeviceSources(attributes,&devices,&count))) {
+                for(UINT32 i=0;i<count;++i) { add(mf_name(devices[i])); devices[i]->Release(); }
+                CoTaskMemFree(devices);
+            }
+            attributes->Release();
+        }
+        MFShutdown();
+    }
+    if(SUCCEEDED(com)) CoUninitialize();
+#endif
+    return names;
+}
 class Desktop {
 public:
     Desktop():worker_([this]{run();}) {}
@@ -265,6 +319,7 @@ uint32_t capabilities() {
 #endif
     return flags;
 }
+std::vector<std::string> camera_names() { return list_cameras(); }
 void request(uint8_t flags,uint32_t generation,uint32_t) { desktop().request(flags,generation); }
 void keyframe() { desktop().key=true; }
 void write(const net::PeripheralWriteMessage& value) { if(value.id) client().write_result(value.id,DSWN_WRITE_FAILED,value.local_epoch); }

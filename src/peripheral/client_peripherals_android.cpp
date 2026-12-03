@@ -45,6 +45,8 @@ void write(JNIEnv* env,jobject owner,uint32_t id,uint64_t expectedEpoch,const st
 }
 }
 namespace ds::peripheral::platform {
+// The front camera, always: there is no choosing one by name.
+std::vector<std::string> camera_names() { return {}; }
 uint32_t capabilities() {
     uint32_t flags=0; activity([&](JNIEnv* env,jobject owner,jclass type){
         auto method=env->GetMethodID(type,"peripheralCapabilities","()I"); if(method) flags=env->CallIntMethod(owner,method);
