@@ -236,7 +236,8 @@ void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSample
 #if TARGET_OS_IOS
         options|=AVAudioSessionCategoryOptionDefaultToSpeaker;
 #endif
-        if(@available(iOS 17.0,tvOS 17.0,*)) options|=AVAudioSessionCategoryOptionAllowBluetoothHFP;
+        // AllowBluetooth, renamed AllowBluetoothHFP in newer SDKs; the value is the same in both.
+        options|=static_cast<AVAudioSessionCategoryOptions>(0x4);
         [sound setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeDefault options:options error:nil];
         [sound setActive:YES error:nil];
     } else if(!(flags&PeripheralMicrophone) && self.previousAudioCategory) {
