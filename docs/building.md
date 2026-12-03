@@ -320,3 +320,21 @@ package that has not finished uploading. Increment `wup/companion/app.cfg`'s
 version whenever the native app changes; desktop-only build numbers do not
 force GamePad reinstalls. Native update tests use the host's SHA-256 API
 (CommonCrypto on macOS, OpenSSL/libcrypto on Linux).
+
+## Companion capture and NFC
+
+Apple builds link AVFoundation, AVFAudio, CoreImage and VideoToolbox, with
+camera/microphone purpose strings in each bundle. The iOS target also links
+CoreNFC and sets `apple/Client.entitlements`. Enable **NFC Tag Reading** for the
+app identifier and use a provisioning profile containing that entitlement when
+signing a device build. Simulator builds can check compilation and packaging,
+but cannot validate NFC or a physical front-camera change. Sideloaded builds
+need an entitlement-compatible signing profile too.
+
+Android declares optional camera, microphone and NFC hardware, so devices
+without them remain installable. Camera/microphone permissions are requested
+when capture is needed. NFC uses reader mode rather than NDEF intent handling.
+Desktop webcam capture uses V4L2 on Linux and Media Foundation on Windows;
+microphone capture uses SDL. A usable H.264 encoder is required for desktop
+camera support. Browser capture requires HTTPS and the browser's WebCodecs
+H.264 encoder / AudioWorklet support.

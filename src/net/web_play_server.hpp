@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <string>
@@ -11,6 +12,7 @@
 #include "input/raw_pad_state.hpp"
 #include "layout/screen_id.hpp"
 #include "net/transport.hpp"
+#include "net/peripheral_protocol.hpp"
 #include "net/web_tls.hpp"
 
 namespace ds::net {
@@ -69,6 +71,7 @@ enum class WebMessage : uint8_t {
     // rad/s and acceleration in m/s^2, x y z each, f32, in the frame the phone
     // was built in, lying face up reading +g on z.
     Motion = 18,
+    Peripherals = 19,
 };
 
 // What a browser holding the GamePad asked to see: the GamePad's screen, the
@@ -100,6 +103,7 @@ inline bool is_web_pad_id(uint32_t id) { return id >= kWebPadIdBase && id < kWeb
 // One browser, as the app sees it.
 struct WebViewer {
     uint32_t id = 0;
+    uint32_t peripheral_capabilities = 0;
     // What they typed when they opened the page.
     std::string name;
     std::string address;
@@ -156,6 +160,8 @@ public:
 
     // Which screen a browser is sent; the television until told otherwise.
     void set_viewer_screen(uint32_t viewer, ScreenId screen);
+    void set_peripheral_request(uint32_t viewer,const PeripheralRequestMessage& request);
+    bool take_peripheral_data(uint32_t viewer,PeripheralDataMessage& out);
     // Whether anyone is watching this screen.
     bool screen_watched(ScreenId screen) const;
     // Whether anyone is listening to it: the GamePad's sound goes to whoever

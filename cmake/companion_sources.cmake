@@ -25,6 +25,11 @@ set(DUALSCREEN_COMPANION_SOURCES
     src/video/mediacodec_decoder.cpp
     src/video/video_decoder.cpp
     src/video/video_encoder.cpp
+    src/peripheral/amiibo_io.cpp
+    src/peripheral/client_peripherals.cpp
+    src/peripheral/client_peripherals_desktop.cpp
+    src/peripheral/client_peripherals_android.cpp
+    src/net/peripheral_protocol.cpp
     src/core/save_points.cpp
     src/core/system.cpp
     src/input/button_mapping.cpp
@@ -113,6 +118,7 @@ set(DUALSCREEN_LOCAL_PLAY_SOURCES
     src/input/retro_keymap.cpp
     src/net/gamepad_stream.cpp
     src/net/host_session.cpp
+    src/net/host_peripherals.cpp
     src/net/save_exchange.cpp
     src/launch/game_catalog.cpp
     src/launch/steam_shortcuts.cpp

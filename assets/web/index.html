@@ -214,6 +214,7 @@ function connect() {
     else onBinary(event.data);
   };
   socket.onclose = () => {
+    stopPeripheralCapture();
     socket = null;
     joined = false;
     if (wantJoined) {
@@ -231,13 +232,20 @@ function connect() {
 function send(data) {
   if (socket && socket.readyState === WebSocket.OPEN) socket.send(data);
 }
-function sendHello() {
-  send(JSON.stringify({ type: "hello", name: myName }));
+async function sendHello() {
+  const current = socket;
+  const capabilities = await browserPeripheralCapabilities();
+  if (!current || socket !== current || current.readyState !== WebSocket.OPEN) return;
+  send(JSON.stringify({ type: "hello", name: myName, peripherals: capabilities }));
   send(JSON.stringify({ type: "view", view }));
 }
 
 function onText(message) {
   switch (message.type) {
+    case "peripherals":
+      peripheralRequest = { generation: message.generation >>> 0, wanted: message.wanted & 3 };
+      reconcilePeripheralCapture();
+      break;
     case "info":
       info = message;
       $("gameTitle").textContent = message.game || "Dualscreen";
@@ -1035,6 +1043,7 @@ $("fullscreenRow").addEventListener("click", () => {
 });
 $("leaveRow").addEventListener("click", () => {
   wantJoined = false;
+  stopPeripheralCapture();
   closeMenu();
   if (socket) socket.close();
   if (audio) { try { audio.close(); } catch (e) {} audio = null; audioNode = null; audioRate = 0; }
@@ -1046,6 +1055,129 @@ $("leaveRow").addEventListener("click", () => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !$("menu").classList.contains("hidden")) closeMenu();
+});
+
+// Camera and microphone return to the host only while requested by the game.
+// Web NFC exposes NDEF records, not the raw NTAG commands amiibo requires.
+const cameraEncoderConfig = { codec: "avc1.42E01E", width: 640, height: 480,
+  bitrate: 1500000, framerate: 30, latencyMode: "realtime", avc: { format: "annexb" } };
+let peripheralRequest = { generation: 0, wanted: 0 }, peripheralRun = 0;
+let cameraStream = null, cameraVideo = null, cameraEncoder = null, cameraTimer = 0;
+let micStream = null, micSource = null, micNode = null, micMute = null, micContext = null, micOwnContext = false;
+let cameraSerial = 0, forceCameraKey = true;
+const microphoneModules = new WeakMap();
+async function browserPeripheralCapabilities() {
+  if (!isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 0;
+  let flags = typeof AudioWorkletNode === "function" ? 2 : 0;
+  if (typeof VideoEncoder === "function") {
+    try { if ((await VideoEncoder.isConfigSupported(cameraEncoderConfig)).supported) flags |= 1; } catch (_) {}
+  }
+  return flags;
+}
+function sendPeripheral(kind, flags, serial, payload) {
+  if (!joined || !socket || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128 * 1024) return false;
+  const bytes = new Uint8Array(11 + payload.byteLength), view = new DataView(bytes.buffer);
+  bytes[0] = 19; view.setUint32(1, peripheralRequest.generation, true); bytes[5] = kind; bytes[6] = flags;
+  view.setUint32(7, serial >>> 0, true); bytes.set(new Uint8Array(payload.buffer || payload, payload.byteOffset || 0, payload.byteLength), 11);
+  socket.send(bytes); return true;
+}
+function peripheralState(capability, state) { sendPeripheral(4, capability, 0, new Uint8Array([state])); }
+function stopPeripheralCapture(clearRequest = true) {
+  ++peripheralRun; clearTimeout(cameraTimer);
+  if (cameraStream) for (const track of cameraStream.getTracks()) { track.onended = null; track.stop(); }
+  if (micStream) for (const track of micStream.getTracks()) track.stop();
+  if (cameraEncoder) try { cameraEncoder.close(); } catch (_) {}
+  if (cameraVideo) { cameraVideo.pause(); cameraVideo.srcObject = null; cameraVideo.remove(); }
+  if (micSource) micSource.disconnect(); if (micNode) micNode.disconnect(); if (micMute) micMute.disconnect();
+  if (micContext && micOwnContext) micContext.close().catch(() => {});
+  cameraStream = cameraVideo = cameraEncoder = micStream = micSource = micNode = micMute = micContext = null;
+  micOwnContext = false; cameraSerial = 0; forceCameraKey = true;
+  if (clearRequest) peripheralRequest = { generation: 0, wanted: 0 };
+}
+async function startCameraCapture(run) {
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "user" }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30, max: 30 } }, audio: false });
+    if (run !== peripheralRun) { stream.getTracks().forEach((track) => track.stop()); return; }
+    const video = document.createElement("video"); video.muted = true; video.playsInline = true; video.autoplay = true;
+    video.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
+    document.body.appendChild(video); video.srcObject = stream;
+    cameraStream = stream; cameraVideo = video;
+    await video.play(); if (run !== peripheralRun) return;
+    const canvas = document.createElement("canvas"); canvas.width = 640; canvas.height = 480;
+    const context = canvas.getContext("2d", { alpha: false }); let submitted = 0;
+    const encoder = new VideoEncoder({ output(chunk) {
+      if (run !== peripheralRun) return;
+      const serial = cameraSerial++; const bytes = new Uint8Array(chunk.byteLength); chunk.copyTo(bytes);
+      if (bytes.byteLength > 100000 || !sendPeripheral(1, chunk.type === "key" ? 1 : 0, serial, bytes)) forceCameraKey = true;
+    }, error() { if (run === peripheralRun) { stream.getTracks().forEach((track) => track.stop()); peripheralState(1, 4); } } });
+    encoder.configure(cameraEncoderConfig); cameraEncoder = encoder; peripheralState(1, 1);
+    for (const track of stream.getVideoTracks()) track.onended = () => {
+      if (run === peripheralRun && peripheralRequest.wanted & 1) reconcilePeripheralCapture();
+    };
+    const capture = () => {
+      if (run !== peripheralRun || document.hidden) return;
+      if (video.readyState >= 2 && encoder.state === "configured" && encoder.encodeQueueSize < 2 && socket && socket.bufferedAmount < 128 * 1024) {
+        const scale = Math.max(640 / video.videoWidth, 480 / video.videoHeight);
+        const w = video.videoWidth * scale, h = video.videoHeight * scale;
+        context.drawImage(video, (640 - w) / 2, (480 - h) / 2, w, h);
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(performance.now() * 1000) });
+        encoder.encode(frame, { keyFrame: forceCameraKey || submitted++ % 30 === 0 }); forceCameraKey = false; frame.close();
+      }
+      cameraTimer = setTimeout(capture, 1000 / 30);
+    };
+    capture();
+  } catch (error) {
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+    if (run === peripheralRun) peripheralState(1, error.name === "NotAllowedError" ? 2 : 4);
+  }
+}
+const micWorklet = `class Capture extends AudioWorkletProcessor {
+  constructor() { super(); this.samples = new Int16Array(640); this.at = 0; this.phase = 0; }
+  process(inputs) {
+    const source = inputs[0] && inputs[0][0]; if (!source) return true;
+    for (const sample of source) {
+      this.phase += 32000;
+      while (this.phase >= sampleRate) {
+        this.phase -= sampleRate; this.samples[this.at++] = Math.round(Math.max(-1, Math.min(1, sample)) * 32767);
+        if (this.at === 640) { this.port.postMessage(this.samples.buffer, [this.samples.buffer]); this.samples = new Int16Array(640); this.at = 0; }
+      }
+    } return true;
+  }
+} registerProcessor("dualscreen-microphone", Capture);`;
+async function startMicrophoneCapture(run) {
+  let stream = null, context = null, own = false;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: { channelCount: 1, echoCancellation: true } });
+    if (run !== peripheralRun) { stream.getTracks().forEach((track) => track.stop()); return; }
+    context = audio || new AudioContext({ latencyHint: "interactive" }); own = context !== audio;
+    if (!microphoneModules.has(context)) {
+      const url = URL.createObjectURL(new Blob([micWorklet], { type: "application/javascript" }));
+      const loading = context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      microphoneModules.set(context, loading);
+    }
+    await microphoneModules.get(context);
+    if (run !== peripheralRun) { stream.getTracks().forEach((track) => track.stop()); if (own) context.close(); return; }
+    micStream = stream; micContext = context; micOwnContext = own;
+    micSource = context.createMediaStreamSource(stream); micNode = new AudioWorkletNode(context, "dualscreen-microphone");
+    micMute = context.createGain(); micMute.gain.value = 0; micSource.connect(micNode).connect(micMute).connect(context.destination);
+    micNode.port.onmessage = (event) => { if (run === peripheralRun) sendPeripheral(2, 0, 0, event.data); };
+    await context.resume(); peripheralState(2, context.state === "running" ? 1 : 3);
+  } catch (error) {
+    if (stream) stream.getTracks().forEach((track) => track.stop()); if (context && own) context.close().catch(() => {});
+    if (run === peripheralRun) peripheralState(2, error.name === "NotAllowedError" ? 2 : 4);
+  }
+}
+async function reconcilePeripheralCapture() {
+  stopPeripheralCapture(false); const run = peripheralRun;
+  if (document.hidden || !joined || !peripheralRequest.generation || !socket) return;
+  if (peripheralRequest.wanted & 1) await startCameraCapture(run);
+  if (run === peripheralRun && peripheralRequest.wanted & 2) await startMicrophoneCapture(run);
+}
+document.addEventListener("visibilitychange", () => reconcilePeripheralCapture());
+window.addEventListener("pagehide", () => stopPeripheralCapture());
+if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", () => {
+  if (peripheralRequest.wanted) reconcilePeripheralCapture();
 });
 
 connect();

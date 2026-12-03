@@ -20,7 +20,7 @@
 #
 # See apple/README.md for what has been run on real hardware and what has not.
 cmake_minimum_required(VERSION 3.20)
-project(dualscreen_companion LANGUAGES C CXX)
+project(dualscreen_companion LANGUAGES C CXX OBJC OBJCXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -127,6 +127,7 @@ dualscreen_embed_asset(ui_icons.png kUiIconsPng BEZEL_SOURCES)
 dualscreen_embed_asset(ui_sounds.bin kUiSounds BEZEL_SOURCES)
 
 include(${DUALSCREEN_ROOT}/cmake/companion_sources.cmake)
+include(${DUALSCREEN_ROOT}/cmake/peripherals.cmake)
 include(${DUALSCREEN_ROOT}/cmake/build_stamp.cmake)
 
 set(DUALSCREEN_APP_NAME "Dualscreen Companion")
@@ -635,6 +636,10 @@ set_target_properties(dualscreen_companion PROPERTIES
     MACOSX_BUNDLE_ICON_FILE "${DUALSCREEN_ICON_FILE}"
     MACOSX_BUNDLE_INFO_PLIST "${DUALSCREEN_PLIST}"
 )
+dualscreen_link_peripherals(dualscreen_companion)
+if(DUALSCREEN_PLATFORM STREQUAL "ios")
+    set_target_properties(dualscreen_companion PROPERTIES XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/Client.entitlements")
+endif()
 
 if(DUALSCREEN_EMBEDDED)
     # Xcode signs a device build, and it needs the identifier on the target as

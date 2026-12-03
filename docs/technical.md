@@ -659,3 +659,53 @@ Receiver capability 11 and private module ABI 5 add NFC. H feedback-request bit 
 Receiver 12 / private ABI 6 accepts `W` version 1, transaction ID and two 532-byte snapshots; `Z` reports status with the same ID, and `X` cancels. Retransmitted requests are idempotent. The worker matches UID and current pages, authenticates once with NTAG215 PWD_AUTH, writes only changed pages 4–12 and 32–129, verifies each page and then the entire snapshot. It never writes identity, model/salt, lock, configuration or password pages. Any failed or ambiguous authentication blocks further authentication for the app session. See the [NXP NTAG215 command specification](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf) and [UID-derived amiibo password description](https://github.com/tobywf/pyamiibo/blob/master/docs/amiibo.rst).
 
 External feature 8192 marks actual physical scans with an optional trailing ScanAmiibo byte. Cemu sends control 35 (serial, path, before/after snapshots), then waits for control 36's verified result while servicing the serialized link independently of GPU frames. Virtual file scans preserve their original behavior. The host validates the scan path and baseline, atomically saves a CRC-protected pending journal before writing, and retains it on failure. Recovery requires every current page to equal its old or intended value; unknown/torn data is refused. Cemu gets success only after whole-tag read-back verification. Older feature/capability combinations stay read-only.
+
+### Native and browser companion peripherals
+
+The optional four-byte `Hello.peripheral_capabilities` extension advertises
+camera, microphone, raw NFC read and verified NFC write. Old Hello payloads
+remain valid. Protocol messages 33–35 carry requests, return data and physical
+write jobs over the existing reliable stream; clients without capabilities
+receive no requests. Camera payloads are Annex B H.264, normalized to 640×480
+for Cemu's existing decoder and bounded to its 100,000-byte slot. Microphone
+payloads are mono signed 16-bit little-endian PCM at 32 kHz. Mailboxes and
+socket backlogs are bounded; camera overflow waits for a new keyframe.
+
+AVFoundation/VideoToolbox own Apple capture on a serial queue. Camera discovery
+never chooses a rear iPhone/iPad camera. Preferred-device notifications,
+connection/interruption events and a periodic default-device check refresh the
+front-camera choice; rotation is applied before aspect-fill normalization.
+Android uses Camera2, ImageReader, MediaCodec and AudioRecord on workers.
+Windows uses an asynchronous Media Foundation reader; Linux reads V4L2 YUYV
+webcams. Both desktop paths use the existing H.264 encoder and SDL audio
+capture. Missing or unplugged desktop cameras are retried while requested.
+
+Every native request gets a fresh local callback token, distinct from the
+host's wire generation. This rejects old OS callbacks even if a new host reuses
+an earlier wire generation. NFC has its own token and wire generation, so
+changing camera or microphone requests leaves a physical save intact. Write
+jobs also carry a local epoch to reject delayed results after cancellation or
+ID reuse. Backgrounding, disconnecting and stopping clear pending media.
+
+CoreNFC MiFare and Android NfcA exchanges share `peripheral/amiibo_io.cpp`.
+Only standard NTAG215 amiibo layouts and matching seven-byte UIDs are accepted.
+Before writing, the complete tag must match the original/intended pages. The
+worker authenticates once, writes changed eligible pages in the existing
+GamePad order, verifies each page immediately and then reads the entire dump
+back. Authentication failure latches for the client process. The host retains
+its existing physical-save journal and Cemu acknowledgment behavior.
+
+Web Play advertises only camera/microphone capabilities. Its assigned GamePad
+viewer returns binary message 19 using the shared payload decoder. Other
+viewers, stale generations, oversized packets and unrequested inputs are
+rejected. WebCodecs emits Annex B video from a VGA canvas; an AudioWorklet
+converts capture to 32 kHz PCM. Visibility/device-change events reconcile the
+capture graph. Web NFC is NDEF-oriented and cannot issue amiibo raw commands.
+
+`test_peripherals` covers bounded queues, interruption, callback token reuse,
+NFC independence, write epochs, front-camera selection, malformed messages,
+protected pages, wrong UID, authentication failure, interrupted write recovery
+and read-back corruption. `test_web_play` covers role and generation gating.
+Physical capture, fold transitions and phone NFC still require device tests;
+SDK compilation and simulated raw-tag tests do not validate RF or camera
+hardware behavior.

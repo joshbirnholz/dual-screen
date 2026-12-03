@@ -8,6 +8,13 @@ numbers can change freely.
 
 ## Next up
 
+- **Companion peripheral hardware checks.** Camera/microphone backends are implemented
+  for Apple, Android, Windows/Linux and eligible Web Play browsers, with physical
+  amiibo read/write on NFC-capable iPhones and Android. Validate phone camera and
+  microphone capture in Nintendo Land, background/reconnect, front-camera handoff
+  across iPhone Duo transitions, webcam hotplug, browser role changes and physical
+  NFC read/write/recovery. Source and protocol tests do not replace these checks.
+
 - **Wii U GamePad companion (receiver only).** The v0.7 integration passes
   real-game testing on wired SteamOS: video, touch, controls, audio and HOME
   work well. The v0.8 build adds the normal host picker/game icons, app icon,
@@ -134,10 +141,9 @@ numbers can change freely.
   for save data syncing even when Dualscreen isn't open, making automatic
   save file syncing more useful.
 
-- **Microphone, on every platform.** Captured through SDL (Linux, Android,
-  iOS) and the Switch's audio input; fed to melonDS DS and Azahar through
-  libretro's microphone interface, and to Cemu as the GamePad's (needs the
-  fork). A connected device can send its own. Game Options: **Microphone:
+- **Microphone source selection.** Companion capture now feeds compatible
+  libretro cores and updated Cemu builds. Add local-host capture and investigate
+  audio capture APIs on Switch hardware. Game Options: **Microphone:
   This Device / *device name* / Blow Only / Off** -- Blow Only plays breath
   noise while a button is held.
 
