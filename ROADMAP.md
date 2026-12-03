@@ -91,6 +91,10 @@ numbers can change freely.
   restart replaces an in-flight old frame with the new keyframe. Matching
   desktop/module ABI 7 logs actual GamePad delivery/decoder and camera status.
   Verify first camera startup, reconnect, and video with/without capture on hardware.
+  A v0.8.25 retest has improved video but no complete camera picture on host
+  build 301, which lacks the new host snapshots. v0.8.26 saves a camera report
+  on normal exit for diagnosis with that existing host; retrieve
+  `/dualscreen-camera-report.txt` from the Homebrew Menu FTP server.
   The updater bootstraps missing network time, retries transient failures and
   records a quiet idle-Home report. Verify these fixes on hardware; an older
   installation that never offers updates needs v0.8.16 installed once manually.

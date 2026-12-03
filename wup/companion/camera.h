@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <stdlib.h>
+#include <stdio.h>
 #include "../camera_wire.h"
 // The camera through the GamePad's hardware encoder, sent in 1024-byte parts.
 //
@@ -29,12 +30,18 @@ static uint8_t camera_sending_run;
 static int camera_open;
 static int camera_requested,camera_open_result,camera_read_result;
 static uint32_t camera_captured,camera_fragments;
+static uint32_t camera_open_attempts,camera_read_calls,camera_encoder_starts;
+static uint32_t camera_send_refused,camera_room_waits,camera_dropped;
+static int camera_last_nonzero_read;
 static void dswc_camera_set(int enabled) {
     if(enabled && !camera_requested) {
         camera_open_result=camera_read_result=0; camera_captured=camera_fragments=0;
+        camera_open_attempts=camera_read_calls=camera_encoder_starts=0;
+        camera_send_refused=camera_room_waits=camera_dropped=0; camera_last_nonzero_read=0;
     }
     camera_requested=enabled;
     if(enabled && !camera_open) {
+        ++camera_open_attempts;
         camera_bytes=malloc(DSWC_CAMERA_CAPTURE_MAX); camera_spare=malloc(DSWC_CAMERA_CAPTURE_MAX);
         camera_open_result=camera_bytes && camera_spare?wup_camera_encode_open():-1000;
         if(camera_bytes && camera_spare && camera_open_result==0) {
@@ -58,10 +65,12 @@ static void dswc_camera_tick(int (*send)(const void*,unsigned,void*),void* conte
     for(int reads=0;reads<8;++reads) {
         uint8_t *captured=camera_size?camera_spare:camera_bytes;
         int n=wup_camera_encode_read(captured,DSWC_CAMERA_CAPTURE_MAX);
+        ++camera_read_calls; camera_encoder_starts=wup_camera_encode_starts();
         camera_read_result=n;
+        if(n) camera_last_nonzero_read=n;
         if(n<=0) break;
         ++camera_captured;
-        const unsigned run=wup_camera_encode_starts();
+        const unsigned run=camera_encoder_starts;
         if(run!=camera_run) {
             // A decoder fault can restart the encoder without a host K packet.
             // Keep the new keyframe, even if the old run still has parts queued.
@@ -71,18 +80,19 @@ static void dswc_camera_tick(int (*send)(const void*,unsigned,void*),void* conte
             camera_size=camera_sent=0; camera_run=run; camera_frame=0;
         }
         const uint32_t number=camera_frame++;
-        if(camera_size || n>(int)DSWC_CAMERA_CAPTURE_MAX) continue; // dropped: the host sees the skipped number
+        if(camera_size || n>(int)DSWC_CAMERA_CAPTURE_MAX) { ++camera_dropped; continue; }
         camera_sending_frame=number; camera_sending_run=(uint8_t)run;
         camera_size=(unsigned)n; camera_sent=0;
     }
-    for(int parts=0;parts<4 && camera_sent<camera_size && wup_net_tx_room()>DSWC_CAMERA_ROOM;++parts) {
+    for(int parts=0;parts<4 && camera_sent<camera_size;++parts) {
+        if(wup_net_tx_room()<=DSWC_CAMERA_ROOM) { ++camera_room_waits; break; }
         uint8_t packet[8+DSWP_CAMERA_FRAGMENT]={'C',camera_sending_run,
             (uint8_t)(camera_sent/DSWP_CAMERA_FRAGMENT),
             (uint8_t)((camera_size+DSWP_CAMERA_FRAGMENT-1)/DSWP_CAMERA_FRAGMENT)};
         dswp_put32(packet+4,camera_sending_frame);
         unsigned n=camera_size-camera_sent; if(n>DSWP_CAMERA_FRAGMENT) n=DSWP_CAMERA_FRAGMENT;
         memcpy(packet+8,camera_bytes+camera_sent,n);
-        if(send(packet,n+8,context)<0) break;                       // again next tick
+        if(send(packet,n+8,context)<0) { ++camera_send_refused; break; } // again next tick
         ++camera_fragments; camera_sent+=n;
     }
     if(camera_size && camera_sent==camera_size) camera_size=camera_sent=0;
@@ -92,4 +102,21 @@ static void dswc_camera_tick(int (*send)(const void*,unsigned,void*),void* conte
 static void dswc_camera_restart(void) {
     if(!camera_open) return;
     wup_camera_encode_restart(); camera_size=camera_sent=0;
+}
+#ifndef DSWC_CAMERA_REPORT_PATH
+#define DSWC_CAMERA_REPORT_PATH "/dualscreen-camera-report.txt"
+#endif
+// Called only after the session and background workers have stopped. No flash
+// writes or filesystem polling happen while the game is streaming.
+static int dswc_camera_write_report(unsigned kernel) {
+    FILE *report=fopen(DSWC_CAMERA_REPORT_PATH,"w");
+    if(!report) return 0;
+    int result=fprintf(report,"Dualscreen GamePad camera report v0.8.26\n"
+        "kernel=%u\nopen_attempts=%u\nopen_result=%d\nread_calls=%u\nlast_read=%d\nlast_nonzero_read=%d\n"
+        "encoder_starts=%u\ncaptured=%u\nfragments_sent=%u\nsend_refused=%u\nradio_waits=%u\ndropped=%u\n"
+        "capture_buffer_bytes=%u\nallocation_failure_code=-1000\n",
+        kernel,camera_open_attempts,camera_open_result,camera_read_calls,camera_read_result,camera_last_nonzero_read,
+        camera_encoder_starts,camera_captured,camera_fragments,camera_send_refused,camera_room_waits,camera_dropped,
+        (unsigned)DSWC_CAMERA_CAPTURE_MAX);
+    int closed=fclose(report); return result>=0 && closed==0;
 }

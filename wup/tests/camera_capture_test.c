@@ -15,6 +15,7 @@ static int wup_camera_encode_read(void *out,int capacity) {
     memset(out,capture_byte,size); return (int)size;
 }
 static void dswp_put32(uint8_t *p,uint32_t v) { for(int i=0;i<4;++i) p[i]=(uint8_t)(v>>(8*i)); }
+#define DSWC_CAMERA_REPORT_PATH "build/tests/camera-report.txt"
 #include "../companion/camera.h"
 #include "../host/stream_telemetry.h"
 static int send_packet(const void *bytes,unsigned n,void *context) {
@@ -81,5 +82,12 @@ int main(void) {
     dswc_camera_status(send_status,0);
     assert(camera_status.opened && camera_status.captured==reads && camera_status.sent==sends);
     dswc_camera_set(0); dswc_camera_set(0); assert(closes==1 && !camera_bytes && !camera_spare && !camera_open);
+    assert(dswc_camera_write_report(9));
+    FILE *report=fopen(DSWC_CAMERA_REPORT_PATH,"r"); assert(report);
+    char text[1024]={0}; assert(fread(text,1,sizeof text-1,report)>0); assert(!fclose(report));
+    assert(strstr(text,"v0.8.26\n") && strstr(text,"kernel=9\n") && strstr(text,"open_attempts=2\n"));
+    assert(strstr(text,"open_result=0\n") && strstr(text,"encoder_starts=5\n"));
+    assert(strstr(text,"send_refused=1\n") && strstr(text,"capture_buffer_bytes=50688\n"));
+    assert(!remove(DSWC_CAMERA_REPORT_PATH));
     puts("GamePad camera capture: on-demand lifecycle, constant draining, radio room, resent parts and restarts passed");
 }
