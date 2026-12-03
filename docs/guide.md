@@ -1360,6 +1360,25 @@ bumping an edge. They play on the PC and on the GamePad, and not at all when
 
 ![The GamePad keyboard](images/gamepad-keyboard-preview.png)
 
+### The GamePad TV remote
+
+On the GamePad app's Home screen, press the GamePad's **TV** button to use it as
+a remote for your TV, as the Wii U's own TV remote did. Point the GamePad's top
+edge at the TV and tap the keys: **Power**, **Input**, **Mute**, **Menu**, the
+arrows and **OK**, **Back**, **Home**, volume and channel. Volume, channel and
+the arrows repeat while held. **123** opens a number pad. The remote is touch
+only; **TV**, **B** or the close button puts Home back.
+
+Tap the brand at the top to choose your TV: Hisense, Insignia, LG, Roku,
+Samsung (the default), Sony, TCL, Toshiba or Vizio. The GamePad remembers the
+choice. Keys your brand's codes don't include are dimmed.
+
+The TV remote needs **Homebrew Menu 2.5.0 or later** on the GamePad (its
+infrared support). With an older one, the remote says to update the Homebrew
+Menu. It works only on Home, not while a game is streaming.
+
+![The GamePad TV remote](images/gamepad-tv-remote.png)
+
 ### Physical amiibo on the GamePad
 
 GamePad v0.8.18 and updated desktop host/Cemu builds can read and save physical amiibo for Wii U games in Cemu. This requires **kernel 6 / Homebrew Menu 2.x with NFC support**. App self-updates update Dualscreen itself; update the GamePad Homebrew Menu separately if NFC support is missing. Older kernels continue streaming and show a notice when an amiibo scan needs the newer reader.

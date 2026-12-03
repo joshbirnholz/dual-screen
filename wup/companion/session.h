@@ -5,6 +5,7 @@
 #include "icon.h"
 #include "picker_fonts.h"
 #include "guide_symbols.h"
+#include "tv_remote.h"
 #include <sys/ioctl.h>
 #include <errno.h>
 #define DSWC_HOSTS 6
@@ -105,6 +106,7 @@ static void dswc_home_paint(void) {
     dswc_guide("OK");
 }
 static void dswc_draw(void) {
+    if(tv_page!=DSTV_OFF) return;   // (the TV remote draws itself)
     if(remote_page!=DSWR_OFF) dswr_draw();
     else { dswc_home_paint(); gfx_present_all(); }
 }
@@ -216,6 +218,12 @@ static int dswc_poll(uint32_t now, unsigned pressed, int video_active) {
         dswc_draw(); return 1;
     }
     if (!video_active && control<0) {
+        // The TV button opens the TV remote over Home; while it is open it
+        // takes every button and touch, and Home keeps finding hosts behind it.
+        if(tv_page==DSTV_OFF && remote_page==DSWR_OFF && (pressed&WUP_TV)) { dstv_open(); remote_handled=1; }
+        else if(tv_page!=DSTV_OFF) { if(!dstv_poll(now,pressed)) changed=1; remote_handled=1; }
+        if(remote_handled) pressed=0;
+        else {
         pressed|=dswc_touch_guide(remote_page==DSWR_WAIT?0:"OK");
         if(remote_page==DSWR_OFF && (pressed&WUP_B)) {
             if(home_focused) { home_focused=0; dswc_draw(); return 1; }
@@ -226,6 +234,7 @@ static int dswc_poll(uint32_t now, unsigned pressed, int video_active) {
         remote_handled=was_remote || remote_page!=DSWR_OFF;
         if(!remote_handled) { int had_focus=home_focused; remote_handled=dswr_home_input(pressed); if(remote_handled || had_focus!=home_focused) changed=1; }
         if(remote_handled) pressed=0;
+        }
         for (int batch=0;browser>=0 && batch<16;++batch) {
             uint8_t p[1500]; struct sockaddr_in from; socklen_t size=sizeof from;
             int n=recvfrom(browser,p,sizeof p,MSG_DONTWAIT,(struct sockaddr *)&from,&size);

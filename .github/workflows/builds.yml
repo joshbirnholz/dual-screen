@@ -276,7 +276,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ravensclawx/wup-homebrew
-          ref: a2c1047342f11fa1ba4c516b7511e217f1e18ce9
+          ref: d74e60bfa010a9ebf6c5566281ddf2331c61060e
           path: .wup-sdk
           persist-credentials: false
       - name: Tools
@@ -293,7 +293,7 @@ jobs:
           path: |
             .wup-sdk/libwup/build/sdk
             .wup-sdk/libwup/third_party
-          key: wup-sdk-linux-llvm19-a2c1047-py312-v3-nfc
+          key: wup-sdk-linux-llvm19-d74e60b-py312-v4-ir
       - name: Receiver checks
         run: sh wup/test.sh
       - name: Build homebrew apps

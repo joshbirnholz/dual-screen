@@ -171,5 +171,8 @@ included GamePad patch. Desktop release packages include the encoder licence.
 The GamePad apps are built against libwup at the pinned revision in CI; no
 Nintendo firmware is distributed. The GamePad EEPROM SPI/DMA reader is
 derived from that SDK's `kernel/src/spi.c` and reference flash tool's
-`wup/uic.c`, also GPL-3.0-or-later. Inter font data in `wup/` is SIL OFL 1.1;
+`wup/uic.c`, also GPL-3.0-or-later. The GamePad TV remote
+(`wup/companion/tv_remote.h` and its icon script) is adapted from that SDK's
+`menu/app/remote.c` and `menu/tools/mkremoteicons.py`, GPL-3.0-or-later; its TV
+codes come from IRDB (probonopd/irdb) and Flipper-IRDB (Lucaslhm/Flipper-IRDB). Inter font data in `wup/` is SIL OFL 1.1;
 see `wup/FONT-LICENSE.txt`.
