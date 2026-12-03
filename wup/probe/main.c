@@ -108,8 +108,27 @@ static void disconnect_peer(void) {
     // Return through libwup and the kernel's normal app teardown. HOME never
     // stops/reopens video, and we do not redraw the decoder's shared memory.
 }
+#ifdef DSWP_NORMAL_CLIENT
+// The TV remote in a game: video is closed so the GamePad can draw the remote;
+// the stream goes on (sound, input, frames read and dropped). When it closes,
+// video reopens and frames are dropped until the host's keyframe arrives.
+static int tv_in_game,tv_resume,tv_gate;
+static void tv_game_open(void) {
+    if (video_open) { wup_video_close(); video_open=0; }
+    wup_rumble(0); motor_on=0; tv_in_game=1; dstv_open();
+}
+static void tv_game_close(void) {
+    tv_in_game=0; tv_gate=1;
+    if (start_video()<0) { disconnect_peer(); return; }
+    tv_resume=1;
+}
+#endif
 static int feed(const void *p, unsigned n, int key, void *ctx) {
     (void)ctx;
+#ifdef DSWP_NORMAL_CLIENT
+    if (!video_open) return 0;
+    if (tv_resume) { if (!key) return 0; tv_resume=0; }
+#endif
     if (!key && wup_video_waiting()>=3) return 1;
     int result=dswp_video_submit(wup_video_frame,p,n,key);
     if (result<0) { ++decoder_rejects; if(dswp_decoder_failed(&decoder_guard,millis())) decoder_failed=1; decoder_telemetry(0); }
@@ -164,7 +183,11 @@ static void packet(const uint8_t *p, unsigned n, const struct sockaddr_in *from,
     }
     else if (audio_open && n>8 && p[0]=='A' && (n-8)%16==0) {
         dswp_audio_push(&audio,dswp_u32(p+4),(const int16_t *)(p+8),(n-8)/4,now);
-    } else if (!menu && n==4 && p[0]=='R' && p[1]<=1) {
+    } else if (!menu && n==4 && p[0]=='R' && p[1]<=1
+#ifdef DSWP_NORMAL_CLIENT
+               && !tv_in_game
+#endif
+               ) {
         wup_rumble(p[1]); motor_on=p[1]; rumble_at=now;
     }
 }
@@ -240,6 +263,12 @@ int main(void) {
 #endif
         if (!connected) { if (pressed&WUP_B) break; }
         else {
+#ifdef DSWP_NORMAL_CLIENT
+            // The TV button opens the TV remote over the game, as on a Wii U.
+            if (rx.frames && !tv_in_game && (pressed&WUP_TV)) tv_game_open();
+            else if (tv_in_game && !dstv_poll(now,pressed)) tv_game_close();
+            if (tv_gate) { int tx,ty; if (!(buttons&~(WUP_HOME|WUP_TV)) && !wup_touch(&tx,&ty)) tv_gate=0; }
+#endif
 #ifndef DSWP_NORMAL_CLIENT
             unsigned actions=0;
             if (pressed&WUP_HOME) actions|=DSWP_MENU_HOME;
@@ -268,8 +297,12 @@ int main(void) {
         if (connected) {
             if (now-seen_at>2000) disconnect_peer();
             else {
-                if (video_open) {
-                    int need=wup_video_need_key();
+                if (video_open
+#ifdef DSWP_NORMAL_CLIENT
+                    || tv_in_game
+#endif
+                    ) {
+                    int need=video_open && wup_video_need_key();
                     if (need && !decoder_needed_key) ++decoder_restarts;
                     decoder_needed_key=need;
                     int empty=wup_audio_queued()==0;
@@ -297,10 +330,19 @@ int main(void) {
                     uint8_t in[136]={'I',0}; in[5]=6;
 #endif
                     in[6]=(uint8_t)menu; in[7]=(uint8_t)dswp_menu_visual(&menu_ui);
-                    in[1]=(uint8_t)((rx.need_key || wup_video_need_key()) | (wup_video_waiting()<<1));
+                    in[1]=(uint8_t)((rx.need_key || (video_open && wup_video_need_key())) | ((video_open?wup_video_waiting():0)<<1));
+#ifdef DSWP_NORMAL_CLIENT
+                    if (tv_resume) in[1]|=1;
+#endif
                     unsigned since=wup_us_since_vblank(); in[2]=(uint8_t)since; in[3]=(uint8_t)(since>>8);
                     const volatile uint8_t *report=wup_input_report();
                     for (unsigned i=0;i<128;++i) in[8+i]=report[i];
+#ifdef DSWP_NORMAL_CLIENT
+                    // The TV remote's buttons and touches are not the game's
+                    // (nor the host menu's), until they are all let go.
+                    if (tv_in_game || tv_gate) { memset(in+10,0,2); memset(in+44,0,40); in[88]=0;
+                        for (int i=0;i<4;++i) { in[14+2*i]=0; in[15+2*i]=8; } }
+#endif
                     // HOME controls the streamed menu. While it is open no
                     // game button/touch is sent to the test sender.
 #ifndef DSWP_NORMAL_CLIENT

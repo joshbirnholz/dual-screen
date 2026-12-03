@@ -26,6 +26,10 @@ typedef uint16_t px_t;
 #define WUP_X 16u
 #define WUP_HOME 0x200u
 #define WUP_TV 0x40000u
+#define WUP_PLUS 0x1000u
+#define WUP_MINUS 0x2000u
+static unsigned test_buttons;
+static unsigned wup_buttons(void) { return test_buttons; }
 static struct { unsigned version; } wupk_stub={8};
 #define WUPK (&wupk_stub)
 static int wup_ir_send_samsung(uint8_t a,uint8_t c) {(void)a;(void)c;return 0;}
