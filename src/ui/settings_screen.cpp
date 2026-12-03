@@ -732,6 +732,10 @@ void SettingsScreen::set_gamepad_brightness(std::optional<int> percent) {
     gamepad_brightness_=percent;
     if(open_) refresh_items();
 }
+// The GamePad's brightness has five levels, 20% to 100%, like the Wii U and
+// the Homebrew Menu; a level the pad reports in between shows at the nearest.
+static int gamepad_brightness_level(int percent) { return std::clamp((percent + 10) / 20, 1, 5); }
+
 bool SettingsScreen::is_slider(Row row) {
     if(row==Row::GamePadBrightness) return true;
 #if DS_PLAYS_WII_U
@@ -743,7 +747,7 @@ bool SettingsScreen::is_slider(Row row) {
 }
 
 int SettingsScreen::slider_value(Row row) const {
-    if(row==Row::GamePadBrightness) return gamepad_brightness_.value_or(70)-5;
+    if(row==Row::GamePadBrightness) return gamepad_brightness_level(gamepad_brightness_.value_or(80))-1;
 #if DS_PLAYS_WII_U
     if (row == Row::WiiUTvVolume) return std::clamp(settings_.wii_u_tv_volume, 0, 100);
 #endif
@@ -751,13 +755,13 @@ int SettingsScreen::slider_value(Row row) const {
     return 0;
 }
 
-int SettingsScreen::slider_steps(Row row) const { return row==Row::GamePadBrightness?96:is_slider(row)?101:0; }
+int SettingsScreen::slider_steps(Row row) const { return row==Row::GamePadBrightness?5:is_slider(row)?101:0; }
 
 void SettingsScreen::set_slider(Row row, int value, SettingsScreenResult& result) {
     value = std::clamp(value, 0, std::max(0, slider_steps(row) - 1));
     if (value == slider_value(row)) return;
     if(row==Row::GamePadBrightness) {
-        if(gamepad_brightness_) { gamepad_brightness_=value+5; result.gamepad_brightness=value+5; refresh_items(); }
+        if(gamepad_brightness_) { gamepad_brightness_=(value+1)*20; result.gamepad_brightness=(value+1)*20; refresh_items(); }
         return;
     }
 #if DS_PLAYS_WII_U
@@ -781,7 +785,7 @@ void SettingsScreen::slider_step(int direction, SettingsScreenResult& result) {
     slider_step_direction_ = direction;
     slider_step_last_ = now;
     const float held_for = std::chrono::duration<float>(now - slider_held_since_).count();
-    const int by = held_for < 1.0f ? 1 : held_for < 1.75f ? 2 : 5;
+    const int by = steps <= 11 || held_for < 1.0f ? 1 : held_for < 1.75f ? 2 : 5;
     const int current = slider_value(row);
     const int next = direction > 0 ? (current / by + 1) * by : ((current + by - 1) / by - 1) * by;
     set_slider(row, next, result);
