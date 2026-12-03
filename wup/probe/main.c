@@ -90,6 +90,9 @@ static int start_video(void) {
     return 0;
 }
 static void decoder_telemetry(unsigned aborting) {
+    // The decoder's registers are read only while it is open: closed (the
+    // TV remote in a game), reading them faults the GamePad (a red screen).
+    if (!video_open) return;
     uint8_t packet[DSWP_DECODER_TELEMETRY_SIZE];
     const uint32_t values[]={rx.frames,decoder_rejects,*WUPK->report_seq,
         *(volatile uint32_t *)0xf0008c70u,*(volatile uint32_t *)0xf00084b0u,
@@ -114,6 +117,9 @@ static void disconnect_peer(void) {
 // video reopens and frames are dropped until the host's keyframe arrives.
 static int tv_in_game,tv_resume,tv_gate;
 static void tv_game_open(void) {
+    // The camera's encoder runs beside the decoder: off first, as wupstream's
+    // own receiver does. The host's next hello turns it on again.
+    dswc_camera_set(0);
     if (video_open) { wup_video_close(); video_open=0; }
     wup_rumble(0); motor_on=0; tv_in_game=1; dstv_open();
 }
@@ -155,7 +161,7 @@ static void packet(const uint8_t *p, unsigned n, const struct sockaddr_in *from,
 #ifdef DSWP_NORMAL_CLIENT
     if (is_hello) {
         dswn_set((p[3]&4)!=0);
-        dswc_camera_set((p[3]&2)!=0);
+        if (!tv_in_game) dswc_camera_set((p[3]&2)!=0);
         if ((p[3]&1) && !microphone_open) microphone_open=wup_mic_open()==0;
         else if (!(p[3]&1) && microphone_open) { wup_mic_close(); microphone_open=0; }
     }
@@ -375,7 +381,7 @@ int main(void) {
             send_peer(calibration,sizeof calibration,0);
 #endif
             uint32_t values[]={rx.frames,rx.lost,rx.repairs,decoder_rejects,decoder_restarts,
-                (uint32_t)wup_video_waiting(),max_loop_ms,audio.missing,audio.overruns,
+                (uint32_t)(video_open?wup_video_waiting():0),max_loop_ms,audio.missing,audio.overruns,
                 audio_underruns,(uint32_t)wup_audio_queued(),max_video_gap_ms,(uint32_t)menu};
             for (unsigned i=0;i<13;++i) dswp_put32(status+4+i*4,values[i]);
             dswp_put32(status+56,WUPK->version);

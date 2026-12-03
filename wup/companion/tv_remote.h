@@ -47,7 +47,8 @@ enum { DSTV_OFF,DSTV_FACE,DSTV_NUMBERS,DSTV_BRAND_LIST,DSTV_OLD_MENU };
 static int tv_page=DSTV_OFF,tv_brand=-1,tv_focus,tv_pointer;
 static int tv_held=-1,tv_held_down,tv_was_touch;   // key or tile under a finger (TK_* or tile index), still on it
 static uint32_t tv_held_at,tv_repeat_at,tv_button_at,tv_button_repeat_at;
-static int tv_button=-1;                           // TK_VOLU/TK_VOLD while + or - is held
+static int tv_button=-1;
+static int tv_save_pending;                         // a brand chosen in a game: saved back on Home (no flash during a stream)                           // TK_VOLU/TK_VOLD while + or - is held
 
 static int dstv_has(int k) { return k>=TK_CODES || dstv_brands[tv_brand].code[k]>=0; }
 static void dstv_load(void) {
@@ -276,7 +277,7 @@ static void dstv_tap(int target) {
     else if(target==TK_CHIP) { tv_page=DSTV_BRAND_LIST; tv_focus=tv_brand; }
     else if(target==TK_NUM) tv_page=DSTV_NUMBERS;
     else if(target==TK_PAD_CLOSE) tv_page=DSTV_FACE;
-    else if(target>=100) { tv_brand=target-100; dstv_save(); tv_page=DSTV_FACE; }
+    else if(target>=100) { tv_brand=target-100; tv_save_pending=1; tv_page=DSTV_FACE; }
 }
 // Runs while the remote is open, instead of Home. Returns 0 once it closes.
 static int dstv_poll(uint32_t now,unsigned pressed) {

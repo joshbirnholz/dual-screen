@@ -123,6 +123,7 @@ static void dswc_drop(const char *before,const char *after) {
     dswc_reset_control(notice);
 }
 static void dswc_init(void) {
+    dstv_load();                    // (the TV remote's brand read now, never from flash during a stream)
     dswr_init();
     browser=socket(AF_INET,SOCK_DGRAM,0);
     struct sockaddr_in a={0}; a.sin_family=AF_INET; a.sin_port=htons(DSWC_DISCOVERY_PORT);
@@ -218,6 +219,7 @@ static int dswc_poll(uint32_t now, unsigned pressed, int video_active) {
         dswc_draw(); return 1;
     }
     if (!video_active && control<0) {
+        if(tv_save_pending) { tv_save_pending=0; dstv_save(); }
         // The TV button opens the TV remote over Home; while it is open it
         // takes every button and touch, and Home keeps finding hosts behind it.
         if(tv_page==DSTV_OFF && remote_page==DSWR_OFF && (pressed&WUP_TV)) { dstv_open(); remote_handled=1; }
