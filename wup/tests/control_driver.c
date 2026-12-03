@@ -204,6 +204,18 @@ static int tv_test(void) {
     remove(DSTV_STORE); printf("TV remote: ok\n"); return 0;
 }
 int main(int argc,char **argv) {
+    if(argc==2 && !strcmp(argv[1],"--scratch-test")) {
+        memset(remote_json,0x5c,sizeof remote_json);
+        dswc_camera_owns_scratch=1;
+        int previous_page=remote_page;
+        dswr_begin(DSWR_LIST,0,0);
+        assert(remote_fd==-1 && remote_page==previous_page && remote_op==0);
+        remote_fd=123; // No socket operation is allowed while capture owns it.
+        assert(dswr_network(0)==0 && remote_fd==123);
+        assert((unsigned char)remote_json[0]==0x5c && (unsigned char)remote_json[DSWR_JSON]==0x5c);
+        remote_fd=-1; dswc_camera_owns_scratch=0;
+        puts("GamePad shared scratch: Home RPC cannot start or write during capture"); return 0;
+    }
     if(argc==2 && !strcmp(argv[1],"--tv-test")) return tv_test();
     if(argc==3 && !strcmp(argv[1],"--popup-preview")) {
         preview=calloc(854*480,sizeof *preview); assert(preview);

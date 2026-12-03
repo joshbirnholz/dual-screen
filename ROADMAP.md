@@ -95,6 +95,12 @@ numbers can change freely.
   build 301, which lacks the new host snapshots. v0.8.26 saves a camera report
   on normal exit for diagnosis with that existing host; retrieve
   `/dualscreen-camera-report.txt` from the Homebrew Menu FTP server.
+  Both v0.8.26 reports identify capture-buffer allocation failure (-1000),
+  including 82 failed attempts after reconnect, with no sensor reads. v0.8.27
+  reuses Home's inactive 128 KiB reply arena for camera buffers, removing
+  101,376 bytes of capture heap allocation without increasing static storage.
+  Home RPC is cancelled on join and guarded from using the arena during capture.
+  Software ownership/reopen checks pass; verify camera startup on hardware.
   The updater bootstraps missing network time, retries transient failures and
   records a quiet idle-Home report. Verify these fixes on hardware; an older
   installation that never offers updates needs v0.8.16 installed once manually.

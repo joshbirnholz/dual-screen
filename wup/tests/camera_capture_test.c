@@ -42,9 +42,11 @@ int main(void) {
     ending[2]=2; assert(!dswp_stream_status_packet(&stream,ending,sizeof ending));
     dswc_camera_tick(send_packet,&sends); assert(!sends);
     open_error=-1; dswc_camera_set(1); assert(!camera_open && !camera_bytes && !camera_spare);
+    assert(!dswc_camera_owns_scratch);
     dswc_camera_status(send_status,0);
     assert(camera_status.reported && camera_status.requested && !camera_status.opened && camera_status.open_result==-1);
     open_error=0; dswc_camera_set(1); dswc_camera_set(1); assert(opens==2 && camera_open);
+    assert(dswc_camera_owns_scratch && camera_bytes==dswc_session_scratch.camera[0] && camera_spare==dswc_session_scratch.camera[1]);
     // A 9000-byte frame: 9 parts, at most 4 a tick.
     available=1; dswc_camera_tick(send_packet,&sends); assert(sends==4 && last_frame==0 && last_run==1);
     // The encoder is drained even while a frame is going out: the frame that
@@ -82,12 +84,22 @@ int main(void) {
     dswc_camera_status(send_status,0);
     assert(camera_status.opened && camera_status.captured==reads && camera_status.sent==sends);
     dswc_camera_set(0); dswc_camera_set(0); assert(closes==1 && !camera_bytes && !camera_spare && !camera_open);
+    assert(!dswc_camera_owns_scratch);
+    memset(dswc_session_scratch.home_reply,0x42,sizeof dswc_session_scratch.home_reply);
     assert(dswc_camera_write_report(9));
     FILE *report=fopen(DSWC_CAMERA_REPORT_PATH,"r"); assert(report);
     char text[1024]={0}; assert(fread(text,1,sizeof text-1,report)>0); assert(!fclose(report));
-    assert(strstr(text,"v0.8.26\n") && strstr(text,"kernel=9\n") && strstr(text,"open_attempts=2\n"));
+    assert(strstr(text,"v0.8.27\n") && strstr(text,"kernel=9\n") && strstr(text,"open_attempts=2\n"));
     assert(strstr(text,"open_result=0\n") && strstr(text,"encoder_starts=5\n"));
     assert(strstr(text,"send_refused=1\n") && strstr(text,"capture_buffer_bytes=50688\n"));
+    assert(strstr(text,"storage=shared_home_reply\n"));
     assert(!remove(DSWC_CAMERA_REPORT_PATH));
+    // Home may overwrite the whole arena after close; reopening must reset
+    // the buffer pointers and capture state, including after earlier swaps.
+    dswc_camera_set(1);
+    assert(camera_bytes==dswc_session_scratch.camera[0] && camera_spare==dswc_session_scratch.camera[1]);
+    size=10; available=1; dswc_camera_tick(send_packet,&sends);
+    assert(last_frame==0 && !camera_size && dswc_camera_owns_scratch);
+    dswc_camera_set(0); assert(closes==2 && !dswc_camera_owns_scratch);
     puts("GamePad camera capture: on-demand lifecycle, constant draining, radio room, resent parts and restarts passed");
 }

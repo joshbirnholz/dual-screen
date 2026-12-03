@@ -216,6 +216,8 @@ Camera images now reach Nintendo Land on hardware, but a subsequent GamePad disc
 
 Version 0.8.26 also works with host build 301 for camera diagnosis: after a normal disconnect/exit, the GamePad saves `/dualscreen-camera-report.txt`. Reproduce the camera issue, disconnect back to the Homebrew Menu, then retrieve that file through the menu's FTP server. The report contains allocation/open results, encoder starts, captured frames, radio waits and refused sends for the last capture request; it contains no pictures. It is overwritten on normal exit and is not saved after a crash or power-off. Camera-report writes happen after streaming and background workers stop.
 
+Two v0.8.26 reports confirmed camera-buffer allocation failure before the sensor opened. Version 0.8.27 shares the camera buffers with Home's inactive reply storage, so camera startup no longer needs those heap allocations. It works with host build 301 and keeps the saved report. Camera startup and crash behavior still need a hardware retest.
+
 The hardware encoder supplies 640×480 video while the GamePad continues receiving its game screen. Bounded, nonblocking camera sends run after the existing video/audio/input service. The PC reassembles complete frames and requests a fresh independent frame after packet loss; decoding runs on Cemu’s own camera worker, outside its renderer and control loop.
 
 Remote Start joins the paired computer by its address and available screen, just like the normal companion. The game’s emulator-reported title may differ from its library name. Failed initial connection attempts remain eligible for retry for up to two minutes. Start/Replace alerts use a centered button row and the usual bottom-right A/B symbol guide.

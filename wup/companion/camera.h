@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "../camera_wire.h"
+#include "session_scratch.h"
 // The camera through the GamePad's hardware encoder, sent in 1024-byte parts.
 //
 // The kernel's encoder writes into a ring and expects to be read constantly:
@@ -19,10 +20,6 @@
 // crowded out input and video repair requests and lost pieces of nearly every
 // frame, so the host never assembled a whole picture.
 #define DSWC_CAMERA_ROOM 6
-// The pinned SDK's cam_enc_frame walks at most ENC_END - ENC_RING bytes
-// (0x291600 - 0x285000), including unit headers. Bare data cannot exceed it.
-// Two wire-maximum (64 KiB) buffers consumed almost the entire app heap.
-#define DSWC_CAMERA_CAPTURE_MAX 50688u
 static uint8_t *camera_bytes,*camera_spare;
 static unsigned camera_size,camera_sent,camera_run=~0u;
 static uint32_t camera_frame,camera_sending_frame;
@@ -42,14 +39,15 @@ static void dswc_camera_set(int enabled) {
     camera_requested=enabled;
     if(enabled && !camera_open) {
         ++camera_open_attempts;
-        camera_bytes=malloc(DSWC_CAMERA_CAPTURE_MAX); camera_spare=malloc(DSWC_CAMERA_CAPTURE_MAX);
-        camera_open_result=camera_bytes && camera_spare?wup_camera_encode_open():-1000;
-        if(camera_bytes && camera_spare && camera_open_result==0) {
+        camera_bytes=dswc_session_scratch.camera[0]; camera_spare=dswc_session_scratch.camera[1];
+        dswc_camera_owns_scratch=1;
+        camera_open_result=wup_camera_encode_open();
+        if(camera_open_result==0) {
             camera_open=1; camera_run=~0u; camera_frame=0; camera_size=camera_sent=0;
-        } else { free(camera_bytes); free(camera_spare); camera_bytes=camera_spare=0; }
+        } else { camera_bytes=camera_spare=0; dswc_camera_owns_scratch=0; }
     } else if(!enabled && camera_open) {
         wup_camera_encode_close(); camera_open=0;
-        free(camera_bytes); free(camera_spare); camera_bytes=camera_spare=0; camera_size=camera_sent=0;
+        camera_bytes=camera_spare=0; camera_size=camera_sent=0; dswc_camera_owns_scratch=0;
     }
 }
 static void dswc_camera_status(void (*send)(const void*,unsigned,void*),void *context) {
@@ -111,10 +109,10 @@ static void dswc_camera_restart(void) {
 static int dswc_camera_write_report(unsigned kernel) {
     FILE *report=fopen(DSWC_CAMERA_REPORT_PATH,"w");
     if(!report) return 0;
-    int result=fprintf(report,"Dualscreen GamePad camera report v0.8.26\n"
+    int result=fprintf(report,"Dualscreen GamePad camera report v0.8.27\n"
         "kernel=%u\nopen_attempts=%u\nopen_result=%d\nread_calls=%u\nlast_read=%d\nlast_nonzero_read=%d\n"
         "encoder_starts=%u\ncaptured=%u\nfragments_sent=%u\nsend_refused=%u\nradio_waits=%u\ndropped=%u\n"
-        "capture_buffer_bytes=%u\nallocation_failure_code=-1000\n",
+        "capture_buffer_bytes=%u\nstorage=shared_home_reply\n",
         kernel,camera_open_attempts,camera_open_result,camera_read_calls,camera_read_result,camera_last_nonzero_read,
         camera_encoder_starts,camera_captured,camera_fragments,camera_send_refused,camera_room_waits,camera_dropped,
         (unsigned)DSWC_CAMERA_CAPTURE_MAX);
