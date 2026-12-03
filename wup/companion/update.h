@@ -71,22 +71,28 @@ static int dswu_probe_body(void *arg,const uint8_t *data,size_t n,long long tota
 }
 static void *dswu_probe(void *arg) {
     (void)arg;
-    // An older menu may launch an app before its own SNTP reply arrives.
-    // Bootstrap real network time, rather than disabling certificate checks.
+    // An older menu may launch an app before its own SNTP reply arrives, and
+    // some networks block NTP entirely. Bootstrap real network time (SNTP,
+    // then a plain HTTP Date header) rather than disabling certificate checks.
     if(!wup_time_known()) {
         wup_net_time();
         for(int i=0;i<100 && !wup_time_known() && !__atomic_load_n(&update_stop,__ATOMIC_RELAXED);++i) wup_sleep(100);
     }
+    int sntp_known=wup_time_known();
     wup_https_opts options={0}; options.timeout_ms=15000; options.idle=dswu_background_idle;
     int status=0,found=0;
-    unsigned report_size=(unsigned)snprintf(update_report,sizeof update_report,"version=%s clock-known=%d epoch=%lld\n",update_current,wup_time_known(),(long long)time(0));
+    unsigned report_size=(unsigned)snprintf(update_report,sizeof update_report,"version=%s clock-known=%d epoch=%lld\n",update_current,sntp_known,(long long)time(0));
     for(int attempt=0;attempt<3 && !__atomic_load_n(&update_stop,__ATOMIC_RELAXED);++attempt) {
+        if(!wup_time_known()) {
+            int known=wup_https_time();
+            if(report_size<sizeof update_report) report_size+=(unsigned)snprintf(update_report+report_size,sizeof update_report-report_size,"http-date=%d epoch=%lld\n",known,(long long)time(0));
+        }
         dswu_json json={0};
         status=wup_https_get(DSWU_RELEASE "dualscreen-gamepad.json",&options,dswu_probe_body,&json);
         int valid=status==200 && dswu_manifest_parse(json.text,json.size,&update_found);
         found=valid && dswu_newer(update_found.version,update_current);
         if(report_size<sizeof update_report) report_size+=(unsigned)snprintf(update_report+report_size,sizeof update_report-report_size,"attempt=%d status=%d tls-error=%d bytes=%u valid=%d offered=%d\n",attempt+1,status,wup_https_tls_error(),json.size,valid,found);
-        if(status==200 || status==WUP_HTTPS_ENOTIME) break;
+        if(status==200) break;
         for(int pause=0;pause<10*(attempt+1) && !__atomic_load_n(&update_stop,__ATOMIC_RELAXED);++pause) wup_sleep(100);
     }
     if(status!=200) printf("GamePad update check failed: status=%d\n",status);

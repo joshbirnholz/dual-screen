@@ -19,7 +19,9 @@ GamePad checks the nightly release over HTTPS in the background and offers **OK*
 when a newer GamePad version is available. Home opens immediately; only an available update opens a prompt, while Home
 is idle. Failed or offline checks stay silent. Downloads and installation run
 only after choosing Update, before connecting to a host. From v0.8.16, the background worker requests network time when no clock was
-handed over by the Homebrew Menu, then retries transient connection failures.
+handed over by the Homebrew Menu, then retries transient connection failures. From v0.8.23, when the network blocks
+NTP it takes the time from a plain HTTP Date header instead (as the Homebrew Menu does), so the check no longer gives up
+with no clock (`status=-2` in the log).
 Certificate verification stays enabled. Checks record their clock/HTTP/TLS result
 in `/apps/dualscreen-update.log` when Home is idle; the network worker does not write
 flash during a game stream. If an older app never offers an update, install

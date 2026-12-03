@@ -23,9 +23,10 @@ static char manifest[512];
 static unsigned draws;
 static pthread_mutex_t probe_lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t probe_condition=PTHREAD_COND_INITIALIZER;
-static int probe_block,probe_entered,probe_failure,probe_transient,clock_known=1,clock_requests;
+static int probe_block,probe_entered,probe_failure,probe_transient,clock_known=1,clock_requests,sntp_blocked,http_date_requests;
 static int wup_time_known(void) { return clock_known; }
-static void wup_net_time(void) { ++clock_requests; clock_known=1; }
+static void wup_net_time(void) { ++clock_requests; if(!sntp_blocked) clock_known=1; }
+int wup_https_time(void) { ++http_date_requests; clock_known=1; return 1; }
 int wup_https_tls_error(void) { return 0; }
 static int phase,button_tick,cancel_download,truncate_download,write_failure,rename_failure,calls;
 static const char *wup_app_path(void) { return "/apps/dualscreen.wup"; }
@@ -53,7 +54,7 @@ int wup_https_get(const char *url,const wup_https_opts *options,wup_https_body_f
         pthread_mutex_lock(&probe_lock); probe_entered=1; pthread_cond_signal(&probe_condition);
         while(probe_block) pthread_cond_wait(&probe_condition,&probe_lock);
         pthread_mutex_unlock(&probe_lock);
-        if(probe_failure) return WUP_HTTPS_ENOTIME;
+        if(probe_failure || !clock_known) return WUP_HTTPS_ENOTIME;
         if(probe_transient>0) { --probe_transient; return -7; }
         phase=1; result=body(arg,(const uint8_t *)manifest,strlen(manifest),(long long)strlen(manifest));
     }
@@ -114,7 +115,11 @@ int main(void) {
     rename_failure=0; prepare(0,0,"0.8.13"); probe_failure=1;
     strcpy(session_notice,"unchanged"); assert(!check_update() && !draws && !strcmp(session_notice,"unchanged")); kept_old();
     prepare(0,0,"0.8.16"); clock_known=0; probe_transient=1;
-    assert(check_update()==1 && clock_requests==1 && calls==3); // clock bootstrap, failed check, retry, download
+    assert(check_update()==1 && clock_requests==1 && !http_date_requests && calls==3); // clock bootstrap, failed check, retry, download
+    // NTP blocked: the clock comes from an HTTP Date header instead of giving up.
+    prepare(0,0,"0.8.17"); clock_known=0; sntp_blocked=1;
+    assert(check_update()==1 && http_date_requests==1 && calls==2);
+    sntp_blocked=0;
     // Shutdown signals an in-flight check without waiting for its timeout.
     prepare(0,0,"0.8.13");
     pthread_mutex_lock(&probe_lock); probe_block=1; pthread_mutex_unlock(&probe_lock);
@@ -126,5 +131,5 @@ int main(void) {
     dswu_manifest parsed; assert(!dswu_manifest_parse("{}",2,&parsed));
     assert(!dswu_manifest_parse("{\"size\":9999999999}",19,&parsed));
     remove(wup_app_path()); remove("/apps/dualscreen-update.log"); assert(!rmdir(directory));
-    puts("GamePad update: verified install, no repeat, cancellation, corruption, wrong app, truncation and storage failures passed");
+    puts("GamePad update: verified install, no repeat, cancellation, blocked NTP, corruption, wrong app, truncation and storage failures passed");
 }
