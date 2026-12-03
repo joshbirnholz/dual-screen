@@ -1329,7 +1329,10 @@ things added that only Dualscreen can ask for:
   is held to the console when the game carries on, and taken away again ten
   seconds after the game is done with it, as a figure is tapped. A game that
   saves to an amiibo saves into its file. Azahar reads amiibo with the keys
-  in the system files from your own console.
+  in the system files from your own console. A real figure can be tapped on a
+  companion with an NFC reader (the GamePad, an iPhone or an Android phone)
+  while the game is looking, as for a Wii U game, and what the game saves is
+  written back to the figure the same way.
 - **The game's own keyboard**, when it asks for a name or a message: the
   popup a DS nickname is typed in, as a Wii U game's keyboard is, instead of
   Azahar filling in the console's user name by itself. Cancel and OK are the
@@ -1448,7 +1451,8 @@ are not saved by Dualscreen.
 | Switch / Switch 2 companion | Unavailable | Unavailable | Unavailable |
 
 Camera input serves Wii U camera games through the updated Cemu build, and 3DS
-camera games in [Azahar for Dualscreen](#azahar-for-dualscreen). Companion microphone input serves compatible libretro cores and the
+camera games in [Azahar for Dualscreen](#azahar-for-dualscreen). Physical amiibo, likewise, serve Wii U games in
+Cemu and 3DS games in Azahar for Dualscreen. Companion microphone input serves compatible libretro cores and the
 updated Cemu build. A native companion takes priority over a Web Play device;
 only the browser assigned the GamePad screen can provide capture. Browsers
 require HTTPS, a trusted certificate and permission to use each device.

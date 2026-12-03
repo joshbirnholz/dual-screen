@@ -706,6 +706,10 @@ struct App::Impl {
     uint32_t next_physical_amiibo_write=0;
     std::string physical_amiibo_path;
     std::vector<uint8_t> physical_amiibo_before;
+    // A 3DS game's: the file Azahar for Dualscreen holds to the console now,
+    // and how many saves to it have been seen -- see service_gamepad_amiibo().
+    std::string azahar_amiibo_path;
+    uint32_t azahar_physical_writes=0;
     std::chrono::steady_clock::time_point amiibo_sent_at;
     // The host's, drawn here while this device is its companion -- see
     // render_mirrored_controllers().
@@ -4137,11 +4141,24 @@ void App::Impl::show_steam_keyboard(bool typing) {
     SDL_SetHint("SDL_ENABLE_SCREEN_KEYBOARD", "0");
 }
 
+namespace {
+// The copy of a companion's scan that Azahar for Dualscreen is given: the same
+// figure, beside it, in the length Azahar reads.
+std::string azahar_copy_path(const std::string& path) {
+    return path.empty() ? std::string() : path + ".3ds";
+}
+}  // namespace
+
 void App::Impl::service_gamepad_amiibo() {
     if(!host_session) return;
-    const bool connected=host_session->companion_nfc_supported() && external_source && external_source->running();
-    const bool reading=connected && external_source->amiibo_supported() && external_source->amiibo_reading()==ExternalAmiiboReading::Amiibo &&
-        state==State::Playing && !wii_u_paused && !menu_waiting_for_pause;
+    // A Wii U game's in Cemu, or a 3DS game's in Azahar for Dualscreen.
+    const dualscreen_azahar_api* azahar_api=azahar();
+    const bool connected=host_session->companion_nfc_supported() &&
+        (azahar_api || (external_source && external_source->running()));
+    const bool reading=connected && state==State::Playing &&
+        (azahar_api ? azahar_api->amiibo_state()==DUALSCREEN_AZAHAR_AMIIBO_LOOKING
+                    : external_source->amiibo_supported() && external_source->amiibo_reading()==ExternalAmiiboReading::Amiibo &&
+                          !wii_u_paused && !menu_waiting_for_pause);
     const auto now=std::chrono::steady_clock::now();
     const auto begin_write=[&](ExternalAmiiboWrite write,uint32_t reply,const std::string& journal) {
         uint32_t backend=++next_physical_amiibo_write; if(!backend) backend=++next_physical_amiibo_write;
@@ -4160,6 +4177,28 @@ void App::Impl::service_gamepad_amiibo() {
             } else begin_write(request,request.serial,journal);
         }
     }
+    // Azahar writes a game's save into the file it holds, as a figure would
+    // be written. When that file is a companion's scan, the save goes on to
+    // the figure itself, as Cemu's does. Azahar's file is 540 bytes; the
+    // figure's first 532 of them are what is written.
+    if(azahar_api && !physical_amiibo_write) {
+        const uint32_t writes=azahar_api->amiibo_writes();
+        if(writes!=azahar_physical_writes) {
+            azahar_physical_writes=writes;
+            std::vector<uint8_t> data; std::string journal,error;
+            if(!azahar_amiibo_path.empty() && azahar_amiibo_path==azahar_copy_path(physical_amiibo_path) &&
+               connected && host_session->gamepad_nfc_write_supported() &&
+               physical_amiibo_before.size()==532 && dswn_standard(physical_amiibo_before.data()) &&
+               read_file(azahar_amiibo_path,data,&error) && data.size()>=532) {
+                std::vector<uint8_t> after(data.begin(),data.begin()+532);
+                if(after!=physical_amiibo_before) {
+                    if(net::save_gamepad_write_journal(paths.data_dir,physical_amiibo_before,after,journal,&error))
+                        begin_write(ExternalAmiiboWrite{0,physical_amiibo_path,physical_amiibo_before,std::move(after)},0,journal);
+                    else if(!error.empty()) { log_warn(error); show_corner_notice(error); }
+                }
+            }
+        }
+    }
     if(physical_amiibo_write) {
         const int status=host_session->gamepad_nfc_write_status();
         const bool verified=status==DSWN_WRITE_VERIFIED;
@@ -4172,7 +4211,7 @@ void App::Impl::service_gamepad_amiibo() {
                 std::remove(job.journal.c_str());
                 if(job.write.path==physical_amiibo_path) physical_amiibo_before=job.write.after;
                 log_info("amiibo: the physical save was read back and verified"); show_corner_notice("Amiibo save complete.");
-                if(!job.reply && reading) {
+                if(!job.reply && reading && !azahar_api) {
                     std::string path,error;
                     if(net::save_gamepad_amiibo(paths.data_dir,job.write.after,path,&error)) {
                         physical_amiibo_path=path; physical_amiibo_before=job.write.after;
@@ -4211,8 +4250,23 @@ void App::Impl::service_gamepad_amiibo() {
             std::string path;
             if(net::save_gamepad_amiibo(paths.data_dir,tag,path,&error)) {
                 physical_amiibo_path=path; physical_amiibo_before=tag;
-                const bool physical=external_source->amiibo_write_supported() && host_session->gamepad_nfc_write_supported() && dswn_standard(tag.data());
-                external_source->scan_amiibo(path,physical); amiibo_scanning=true;
+                if(azahar_api) {
+                    // Azahar reads 540 bytes: the figure's 532, then the
+                    // password pages no reader gives back, as zeros.
+                    std::vector<uint8_t> padded=tag; padded.resize(540,0);
+                    const std::string copy=azahar_copy_path(path);
+                    if(!write_file_atomically(copy,padded.data(),padded.size(),&error) || azahar_api->load_amiibo(copy.c_str())==0) {
+                        if(error.empty()) error="That figure isn't an amiibo.";
+                        log_warn(error); show_corner_notice(error);
+                        return;
+                    }
+                    azahar_amiibo_path=copy; azahar_physical_writes=azahar_api->amiibo_writes();
+                    amiibo_writes_seen=azahar_physical_writes;
+                } else {
+                    const bool physical=external_source->amiibo_write_supported() && host_session->gamepad_nfc_write_supported() && dswn_standard(tag.data());
+                    external_source->scan_amiibo(path,physical);
+                }
+                amiibo_scanning=true;
                 amiibo_sent_at=now; pending_amiibo_name="Companion scan";
                 log_info("amiibo: holding the companion's physical NFC scan to the game");
             } else { log_warn(error); show_corner_notice(error); }
@@ -4318,6 +4372,7 @@ void App::Impl::send_pending_amiibo_3ds() {
             amiibo_scanning = false;
         } else {
             log_info("amiibo: holding " + path_basename(pending_amiibo) + " to the 3DS");
+            azahar_amiibo_path = pending_amiibo;
             pending_amiibo_name = path_stem(pending_amiibo);
             amiibo_sent_at = now;
             amiibo_writes_seen = api->amiibo_writes();

@@ -57,7 +57,8 @@ controller or touch, and looks and feels like a console's own menus.
   Nunchuk or Classic Controller, scan amiibo, and turn Cemu's graphics packs
   on and off, all from a controller.
 - **3DS extras with Azahar for Dualscreen.** Choose this project's version of
-  Azahar in Settings to scan amiibo, type in a game's own keyboard with your
+  Azahar in Settings to scan amiibo (from files, or real figures tapped on a
+  companion), type in a game's own keyboard with your
   controller, and use your phone's camera as the 3DS's.
 - **Web Play.** Friends on your network, or on a VPN such as Tailscale, can
   watch and play your Wii U game in a web browser with their own controllers,
