@@ -254,6 +254,55 @@ void test_a_chosen_order_holds_while_pads_come_and_go() {
     CHECK(got[0] == PadSlot::player_number(2));
 }
 
+// A controller of this device's playing the GamePad shown on the companion
+// goes to sleep and is switched back on: it is the GamePad again, not Player
+// 1 -- whether it comes back as itself or, as SDL has it after a reconnect,
+// as a new controller -- and the GamePad waits for it meanwhile.
+void test_the_gamepads_controller_back_from_sleep_is_the_gamepad_again() {
+    const std::vector<KnownPad> both{pad(true, 0, 5), pad(false, 0, 3)};
+    PadLineup lineup = ds::line_up_pads(both, PadOrder(), /*gamepad_here=*/false);
+    CHECK(ds::put_in_slot(lineup, 0, PadSlot::gamepad()));
+    PadOrder order = ds::order_of(both, lineup, false);
+
+    // Asleep: the GamePad empty, kept for it, and nobody moves up into it.
+    const std::vector<KnownPad> asleep{pad(false, 0, 3)};
+    PadLineup gone = ds::line_up_pads(asleep, order, false);
+    CHECK_EQ(gone.gamepad, -1);
+    CHECK(gone.gamepad_gone == "this#5");
+    order = ds::order_of(asleep, gone, false);
+    CHECK(order.gamepad_gone == "this#5");
+    // Kept frame after frame.
+    order = ds::order_of(asleep, ds::line_up_pads(asleep, order, false), false);
+    CHECK(order.gamepad_gone == "this#5");
+
+    // Back as itself.
+    std::vector<PadSlot> got = slots(both, order, false);
+    CHECK_MSG(got[0] == PadSlot::gamepad(), ds::pad_slot_name(got[0]));
+    // Back as a new controller of this device's.
+    const std::vector<KnownPad> renamed{pad(true, 0, 9), pad(false, 0, 3)};
+    got = slots(renamed, order, false);
+    CHECK_MSG(got[0] == PadSlot::gamepad(), ds::pad_slot_name(got[0]));
+    // Itself first, beside another arriving.
+    const std::vector<KnownPad> two{pad(true, 0, 9), pad(true, 1, 5), pad(false, 0, 3)};
+    got = slots(two, order, false);
+    CHECK(got[1] == PadSlot::gamepad());
+    CHECK(got[0] != PadSlot::gamepad());
+    // Once it is back, nothing is kept for anyone.
+    const PadLineup returned = ds::line_up_pads(both, order, false);
+    CHECK(returned.gamepad_gone.empty());
+
+    // A GamePad emptied by hand is not waited for.
+    PadLineup by_hand = ds::line_up_pads(both, ds::order_of(both, lineup, false), false);
+    CHECK(ds::take_out_of_play(by_hand, 0));
+    CHECK(by_hand.gamepad_gone.empty());
+    const PadOrder skipped = ds::order_of(both, by_hand, false);
+    got = slots(renamed, skipped, false);
+    CHECK(got[0] != PadSlot::gamepad());
+    // Nor is one whose screen went over to this device and back.
+    const PadOrder moved = ds::order_of(asleep, ds::line_up_pads(asleep, ds::order_of(both, lineup, false), true), true);
+    CHECK(moved.gamepad_gone.empty());
+}
+
 // A controller arriving becomes a player only where it may -- on a Wii U,
 // a player the game has a type for -- and otherwise waits, not used.
 void test_a_controller_joins_only_a_player_it_may_be() {
@@ -940,6 +989,7 @@ int main() {
     test_an_empty_gamepad_is_taken_rather_than_traded();
     test_a_wii_u_moves_only_among_its_players();
     test_a_chosen_order_holds_while_pads_come_and_go();
+    test_the_gamepads_controller_back_from_sleep_is_the_gamepad_again();
     test_a_controller_joins_only_a_player_it_may_be();
     test_each_slot_gets_its_own_pads_presses();
     test_the_controllers_screen_moves_a_pad_like_steam_does();

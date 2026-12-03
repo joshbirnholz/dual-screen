@@ -1196,6 +1196,10 @@ closes: a controller is recognised for as long as it stays connected. As on
 a Wii U, one leaving leaves its place empty -- Players 1 and 3 can play with
 no Player 2, and a GamePad whose device has gone has no controller -- and
 nobody moves up into it: a controller arriving takes the first empty place.
+The GamePad's controller going to sleep or being switched off leaves the
+GamePad waiting for it: switched back on, it is the GamePad again, even with
+the GamePad's screen on the other device. Any controller on its device takes
+the GamePad if that one does not come back, until something is moved by hand.
 
 A player's rumble goes to its controller, on whichever device it is on. A
 companion older than this needs updating to have its controllers counted one

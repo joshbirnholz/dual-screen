@@ -125,6 +125,11 @@ PadLineup line_up_pads(const std::vector<KnownPad>& pads, const PadOrder& order,
                 lineup.gamepad = find(order.gamepad);
             }
         }
+        // The GamePad's controller gone, and its screen where it was: the
+        // GamePad is kept for it -- see PadLineup::gamepad_gone.
+        if (lineup.gamepad < 0 && !order.no_gamepad && !screen_moved) {
+            lineup.gamepad_gone = !order.gamepad.empty() ? order.gamepad : order.gamepad_gone;
+        }
         // A player whose controller has gone leaves its place empty: nobody
         // moves up into it.
         for (const std::string& identity : order.players) lineup.players.push_back(find(identity));
@@ -135,14 +140,29 @@ PadLineup line_up_pads(const std::vector<KnownPad>& pads, const PadOrder& order,
     }
 
     // Whatever is not placed yet -- everything, with nothing chosen -- takes
-    // its default place: an empty GamePad, from the device holding it, or
-    // the first empty player.
+    // its default place: an empty GamePad, from the device holding it or the
+    // device of the controller that was it, or the first empty player. The
+    // controller that was the GamePad, back, is it again before any other.
     cap_players(lineup);
+    const std::string& gone = lineup.gamepad_gone;
+    if (lineup.gamepad < 0 && !gone.empty()) {
+        for (const int index : natural) {
+            if (placed[static_cast<std::size_t>(index)] ||
+                pad_identity(pads[static_cast<std::size_t>(index)]) != gone) {
+                continue;
+            }
+            placed[static_cast<std::size_t>(index)] = true;
+            lineup.gamepad = index;
+        }
+    }
+    const bool gone_here = gone.rfind("this#", 0) == 0;
+    const bool gone_there = gone.rfind("companion#", 0) == 0;
     for (const int index : natural) {
         if (placed[static_cast<std::size_t>(index)]) continue;
         placed[static_cast<std::size_t>(index)] = true;
+        const bool here = pads[static_cast<std::size_t>(index)].on_this_device;
         if (lineup.gamepad < 0 && !order.no_gamepad &&
-            pads[static_cast<std::size_t>(index)].on_this_device == gamepad_here) {
+            (here == gamepad_here || (here && gone_here) || (!here && gone_there))) {
             lineup.gamepad = index;
             continue;
         }
@@ -157,6 +177,7 @@ PadLineup line_up_pads(const std::vector<KnownPad>& pads, const PadOrder& order,
         }
     }
     cap_players(lineup);
+    if (lineup.gamepad >= 0) lineup.gamepad_gone.clear();
     return lineup;
 }
 
@@ -166,6 +187,7 @@ PadOrder order_of(const std::vector<KnownPad>& pads, const PadLineup& lineup, bo
     order.gamepad_here = gamepad_here;
     const auto identity = [&](int index) { return pad_identity(pads[static_cast<std::size_t>(index)]); };
     if (lineup.gamepad >= 0) order.gamepad = identity(lineup.gamepad);
+    else order.gamepad_gone = lineup.gamepad_gone;
     for (const int index : lineup.players) order.players.push_back(index >= 0 ? identity(index) : std::string());
     for (const int index : lineup.unused) order.unused.push_back(identity(index));
     return order;
@@ -173,6 +195,7 @@ PadOrder order_of(const std::vector<KnownPad>& pads, const PadLineup& lineup, bo
 
 bool move_among_players(PadLineup& lineup, int pad, int direction) {
     if (direction == 0) return false;
+    lineup.gamepad_gone.clear();
     std::vector<int>& players = lineup.players;
     // The GamePad and Player 1 trade places, or one takes the other's empty
     // place.
@@ -199,6 +222,7 @@ bool move_among_players(PadLineup& lineup, int pad, int direction) {
 
 bool add_player(PadLineup& lineup, int pad) {
     if (pad < 0) return false;
+    lineup.gamepad_gone.clear();
     std::vector<int>& players = lineup.players;
     const auto in_players = std::find(players.begin(), players.end(), pad);
     if (in_players != players.end()) return false;
@@ -211,6 +235,7 @@ bool add_player(PadLineup& lineup, int pad) {
 
 bool move_in_lineup(PadLineup& lineup, int pad, int direction) {
     if (direction == 0) return false;
+    lineup.gamepad_gone.clear();
     std::vector<int>& players = lineup.players;
     std::vector<int>& unused = lineup.unused;
 
@@ -294,6 +319,7 @@ int* place_of(PadLineup& lineup, int pad) {
 }  // namespace
 
 bool put_in_slot(PadLineup& lineup, int pad, PadSlot slot) {
+    lineup.gamepad_gone.clear();
     int* from = place_of(lineup, pad);
     if (from == nullptr) return false;
     int* to = nullptr;
@@ -324,6 +350,7 @@ bool put_in_slot(PadLineup& lineup, int pad, PadSlot slot) {
 
 bool take_out_of_play(PadLineup& lineup, int pad) {
     if (pad < 0) return false;
+    lineup.gamepad_gone.clear();
     if (lineup.gamepad == pad) {
         lineup.gamepad = -1;
     } else {
@@ -337,6 +364,8 @@ bool take_out_of_play(PadLineup& lineup, int pad) {
 }
 
 void unassign_all(PadLineup& lineup, bool keep_gamepad) {
+    // Moved by hand: the GamePad is nobody's to come back to.
+    lineup.gamepad_gone.clear();
     std::vector<int> out;
     if (!keep_gamepad && lineup.gamepad >= 0) out.push_back(lineup.gamepad);
     if (!keep_gamepad) lineup.gamepad = -1;
@@ -362,6 +391,7 @@ bool assign_player(PadLineup& lineup, int pad, int player) {
 
 void remove_player(PadLineup& lineup, int player) {
     if (player < 0 || player >= static_cast<int>(lineup.players.size())) return;
+    lineup.gamepad_gone.clear();
     const int pad = lineup.players[static_cast<std::size_t>(player)];
     lineup.players.erase(lineup.players.begin() + player);
     if (pad >= 0) lineup.unused.insert(lineup.unused.begin(), pad);

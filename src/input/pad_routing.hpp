@@ -201,6 +201,11 @@ struct PadLineup {
     std::vector<int> players;
     // Everything past Player 8, and anything moved down there.
     std::vector<int> unused;
+    // The controller that was the GamePad and has gone -- switched off, gone
+    // to sleep -- with the GamePad left empty for it, as pad_identity() has
+    // it; empty otherwise. The GamePad waits for a controller on that device,
+    // that one first. Anything moved by hand lets it go.
+    std::string gamepad_gone;
 };
 
 // A line the player has rearranged, held by pad_identity() so it survives
@@ -216,6 +221,8 @@ struct PadOrder {
     std::string gamepad;  // empty for none
     std::vector<std::string> players;
     std::vector<std::string> unused;
+    // As PadLineup::gamepad_gone.
+    std::string gamepad_gone;
     // Which players a controller arriving may become, by number from 0 --
     // on a Wii U, those the game has a type for already -- the rest going to
     // Not used instead. Empty for any. Kept whether or not anything has
@@ -239,7 +246,10 @@ struct PadOrder {
 // With a chosen order, each pad keeps its place; a pad that has gone leaves
 // its place empty, nobody moving up into it; and a pad that has arrived since
 // takes the first empty place among the players, or the end -- or an empty
-// GamePad, when it is on the device holding it. The GamePad's pad can be on
+// GamePad, when it is on the device holding it, or on the device of the
+// controller that was the GamePad and went (see PadLineup::gamepad_gone),
+// that one first: a controller that goes to sleep and is switched back on
+// is the GamePad again, wherever its screen is. The GamePad's pad can be on
 // either device, and stays it until the GamePad's screen goes over to the
 // other device: then one on the device it left gives way to the other
 // device's first.
