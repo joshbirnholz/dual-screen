@@ -37,6 +37,7 @@ build/tests/menu-render-test
 
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror \
     tests/control_driver.c -lz -o build/tests/control-driver
+build/tests/control-driver --scratch-test
 build/tests/control-driver --tv-test
 
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \

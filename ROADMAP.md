@@ -83,7 +83,29 @@ numbers can change freely.
   Hardware retest (Mario Chase) still showed no camera feed. v0.8.19 drains the
   encoder every tick (a paused read glued frames together), keeps 6 radio queue
   places free and resends refused parts instead of skipping them, which lost
-  pieces of nearly every frame. Verify Mario Chase on hardware.
+  pieces of nearly every frame. Hardware now confirms camera images reach
+  Nintendo Land/Cemu (host 301, Cemu 61). Earlier runs showed GamePad
+  disconnects and degraded streaming while Cemu continued; v0.8.27 retest below.
+  v0.8.25 is based on v0.8.24 and its pinned SDK: camera buffers use the
+  encoder-ring bound to leave about 29 KiB more heap free; an implicit encoder
+  restart replaces an in-flight old frame with the new keyframe. Matching
+  desktop/module ABI 7 logs actual GamePad delivery/decoder and camera status.
+  Verify first camera startup, reconnect, and video with/without capture on hardware.
+  A v0.8.25 retest has improved video but no complete camera picture on host
+  build 301, which lacks the new host snapshots. v0.8.26 saved a camera report
+  on normal exit (dropped again in v0.8.28).
+  Both v0.8.26 reports identify capture-buffer allocation failure (-1000),
+  including 82 failed attempts after reconnect, with no sensor reads. v0.8.27
+  reuses Home's inactive 128 KiB reply arena for camera buffers, removing
+  101,376 bytes of capture heap allocation without increasing static storage.
+  Home RPC is cancelled on join and guarded from using the arena during capture.
+  Software ownership/reopen checks pass. v0.8.27 is hardware verified on
+  kernel 9 with host 301/Cemu 61: smooth game video and camera, no crashes or
+  unexpected disconnects in the reported session. The camera opened on its
+  first attempt and captured 9,205 frames; 55,241 fragments were submitted
+  with no refused sends, radio waits or app-side dropped frames. Cemu received
+  its first camera image about 198 ms after CAMOpen and closed capture normally
+  after about 154 seconds. Preserve this validated streaming/capture path.
   The updater bootstraps missing network time, retries transient failures and
   records a quiet idle-Home report. Verify these fixes on hardware; an older
   installation that never offers updates needs v0.8.16 installed once manually.

@@ -2,6 +2,7 @@
 #pragma once
 #include <stdlib.h>
 #include "../camera_wire.h"
+#include "session_scratch.h"
 // The camera through the GamePad's hardware encoder, sent in 1024-byte parts.
 //
 // The kernel's encoder writes into a ring and expects to be read constantly:
@@ -23,39 +24,68 @@ static unsigned camera_size,camera_sent,camera_run=~0u;
 static uint32_t camera_frame,camera_sending_frame;
 static uint8_t camera_sending_run;
 static int camera_open;
+static int camera_requested,camera_open_result,camera_read_result;
+static uint32_t camera_captured,camera_fragments;
+static uint32_t camera_encoder_starts;
 static void dswc_camera_set(int enabled) {
+    if(enabled && !camera_requested) {
+        camera_open_result=camera_read_result=0; camera_captured=camera_fragments=0;
+        camera_encoder_starts=0;
+    }
+    camera_requested=enabled;
     if(enabled && !camera_open) {
-        camera_bytes=malloc(DSWP_CAMERA_MAX); camera_spare=malloc(DSWP_CAMERA_MAX);
-        if(camera_bytes && camera_spare && wup_camera_encode_open()==0) {
+        camera_bytes=dswc_session_scratch.camera[0]; camera_spare=dswc_session_scratch.camera[1];
+        dswc_camera_owns_scratch=1;
+        camera_open_result=wup_camera_encode_open();
+        if(camera_open_result==0) {
             camera_open=1; camera_run=~0u; camera_frame=0; camera_size=camera_sent=0;
-        } else { free(camera_bytes); free(camera_spare); camera_bytes=camera_spare=0; }
+        } else { camera_bytes=camera_spare=0; dswc_camera_owns_scratch=0; }
     } else if(!enabled && camera_open) {
         wup_camera_encode_close(); camera_open=0;
-        free(camera_bytes); free(camera_spare); camera_bytes=camera_spare=0; camera_size=camera_sent=0;
+        camera_bytes=camera_spare=0; camera_size=camera_sent=0; dswc_camera_owns_scratch=0;
     }
+}
+static void dswc_camera_status(void (*send)(const void*,unsigned,void*),void *context) {
+    uint8_t packet[DSWP_CAMERA_STATUS_SIZE]={'c',1,(uint8_t)camera_requested,(uint8_t)camera_open};
+    const uint32_t values[]={(uint32_t)camera_open_result,(uint32_t)camera_read_result,
+        camera_open?wup_camera_encode_starts():0,camera_captured,camera_fragments,0,0};
+    for(unsigned i=0;i<7;++i) dswp_put32(packet+4+i*4,values[i]);
+    send(packet,sizeof packet,context);
 }
 // send: 0 when the socket took the packet, < 0 when it had no room.
 static void dswc_camera_tick(int (*send)(const void*,unsigned,void*),void* context) {
     if(!camera_open) return;
     for(int reads=0;reads<8;++reads) {
-        int n=wup_camera_encode_read(camera_size?camera_spare:camera_bytes,DSWP_CAMERA_MAX);
+        uint8_t *captured=camera_size?camera_spare:camera_bytes;
+        int n=wup_camera_encode_read(captured,DSWC_CAMERA_CAPTURE_MAX);
+        camera_encoder_starts=wup_camera_encode_starts();
+        camera_read_result=n;
         if(n<=0) break;
-        const unsigned run=wup_camera_encode_starts();
-        if(run!=camera_run) { camera_run=run; camera_frame=0; }   // a new start: numbered from 0, a keyframe
+        ++camera_captured;
+        const unsigned run=camera_encoder_starts;
+        if(run!=camera_run) {
+            // A decoder fault can restart the encoder without a host K packet.
+            // Keep the new keyframe, even if the old run still has parts queued.
+            if(captured==camera_spare) {
+                camera_spare=camera_bytes; camera_bytes=captured;
+            }
+            camera_size=camera_sent=0; camera_run=run; camera_frame=0;
+        }
         const uint32_t number=camera_frame++;
-        if(camera_size || n>(int)DSWP_CAMERA_MAX) continue;      // dropped: the host sees the skipped number
+        if(camera_size || n>(int)DSWC_CAMERA_CAPTURE_MAX) continue;
         camera_sending_frame=number; camera_sending_run=(uint8_t)run;
         camera_size=(unsigned)n; camera_sent=0;
     }
-    for(int parts=0;parts<4 && camera_sent<camera_size && wup_net_tx_room()>DSWC_CAMERA_ROOM;++parts) {
+    for(int parts=0;parts<4 && camera_sent<camera_size;++parts) {
+        if(wup_net_tx_room()<=DSWC_CAMERA_ROOM) break;
         uint8_t packet[8+DSWP_CAMERA_FRAGMENT]={'C',camera_sending_run,
             (uint8_t)(camera_sent/DSWP_CAMERA_FRAGMENT),
             (uint8_t)((camera_size+DSWP_CAMERA_FRAGMENT-1)/DSWP_CAMERA_FRAGMENT)};
         dswp_put32(packet+4,camera_sending_frame);
         unsigned n=camera_size-camera_sent; if(n>DSWP_CAMERA_FRAGMENT) n=DSWP_CAMERA_FRAGMENT;
         memcpy(packet+8,camera_bytes+camera_sent,n);
-        if(send(packet,n+8,context)<0) break;                       // again next tick
-        camera_sent+=n;
+        if(send(packet,n+8,context)<0) break; // again next tick
+        ++camera_fragments; camera_sent+=n;
     }
     if(camera_size && camera_sent==camera_size) camera_size=camera_sent=0;
 }

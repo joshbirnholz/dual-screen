@@ -1,4 +1,5 @@
 #include "../../host/camera_stream.h"
+#include "../../host/stream_telemetry.h"
 #include "../../nfc_wire.h"
 #include "../../nfc_write.h"
 /* libwupstream: the PC side of wupstream's stream (protocol: pad/stream/stream.c). Video is x264 with the GamePad patch
@@ -36,6 +37,8 @@ static void nap(void) { struct timespec t = { 0, 1000000 }; nanosleep(&t, 0); }
 
 struct wupstream {
     dswp_camera_rx camera;
+    dswp_camera_status camera_status;
+    dswp_stream_status stream_status;
     int camera_on; double camera_restart_at;
     int nfc_on,nfc_state,nfc_pending,nfc_have_delivered;
     uint32_t nfc_sequence,nfc_delivered;
@@ -93,6 +96,7 @@ static void pump(wupstream *w) {                               /* what the pad s
     int n;
     while ((n = recvfrom(w->sock, (char *)b, sizeof b, 0, (struct sockaddr *)&from, &fl)) > 0) {
         if (from.sin_addr.s_addr != w->pad.sin_addr.s_addr || from.sin_port != w->pad.sin_port) continue;
+        dswp_stream_status_packet(&w->stream_status,b,(unsigned)n);
         if (((n==56 && b[1]==2) || (n==76 && b[1]==3) || (n==84 && b[1]==4) || (n==60 && (b[1]==5 || b[1]==6 || b[1]==7 || b[1]==8))) && b[0]=='D' && !b[2] && !b[3] && getenv("WUPSTREAM_DEBUG")) {
             uint32_t v[13]; for(int i=0;i<13;++i) v[i]=get32(b+4+i*4);
             fprintf(stderr,"GamePad live: frames=%u recovery=%u repair=%u decode-reject=%u decoder-stop=%u video-queue=%u loop-gap=%ums audio-missing=%u audio-overrun=%u audio-empty=%u audio-queue=%ums video-gap=%ums menu=%u\n",
@@ -135,7 +139,9 @@ static void pump(wupstream *w) {                               /* what the pad s
                 }
             }
         }
-        if (w->camera_on && b[0]=='C') dswp_camera_packet(&w->camera,b,(unsigned)n);
+        if(n==60 && b[0]=='D' && b[1]>=5 && b[1]<=8 && !b[2] && !b[3]) w->camera_status.kernel=get32(b+56);
+        if(b[0]=='c') dswp_camera_status_packet(&w->camera_status,b,(unsigned)n);
+        if (w->camera_on && b[0]=='C') { ++w->camera_status.received; dswp_camera_packet(&w->camera,b,(unsigned)n); }
         if (b[0] == 'M' && n > 8 && n <= 968 && !(n & 1) && w->mic) for (int i = 8; i + 1 < n; i += 2) {   /* the microphone: 16-bit mono, 48 kHz */
             w->micbuf[w->mic_w] = (int16_t)(b[i] | b[i + 1] << 8); w->mic_w = (w->mic_w + 1) % 48000;
             if (w->mic_n < 48000) w->mic_n++;
@@ -473,7 +479,19 @@ void wupstream_backlight(wupstream *w, int level, int keep) {
 int wupstream_camera(wupstream *w,uint8_t *frame,int max) {
     pthread_mutex_lock(&w->mu);
     int n=0;
-    if(max==-1) {
+    if(max==-4) {
+        if(frame) {
+            w->stream_status.receiver=(uint32_t)w->receiver_version;
+            w->stream_status.video_send_gap_us=(uint32_t)fmin(w->max_video_gap*1000000,UINT32_MAX);
+            w->stream_status.audio_send_gap_us=(uint32_t)fmin(w->max_audio_gap*1000000,UINT32_MAX);
+            memcpy(frame,&w->stream_status,sizeof w->stream_status); n=sizeof w->stream_status;
+        }
+    } else if(max==-3) {
+        if(frame) {
+            w->camera_status.receiver=(uint32_t)w->receiver_version; w->camera_status.queued=w->camera.queued;
+            memcpy(frame,&w->camera_status,sizeof w->camera_status); n=sizeof w->camera_status;
+        }
+    } else if(max==-1) {
         w->camera_on=0; dswp_camera_reset(&w->camera); w->last_hello=0;
     } else if(w->receiver_version>=DSWP_CAMERA_RECEIVER) {
         if(!w->camera_on) { w->camera_on=1; dswp_camera_reset(&w->camera); w->last_hello=0; }

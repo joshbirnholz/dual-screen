@@ -5,7 +5,7 @@
 #include "../third_party/wupstream/wupstream.h"
 #include "../nfc_wire.h"
 #include "../nfc_write.h"
-#define DSWP_MODULE_ABI 6u
+#define DSWP_MODULE_ABI 7u
 typedef struct {
     uint32_t abi, size;
     wupstream *(*open)(const char *, int, int);

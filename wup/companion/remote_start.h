@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "json.h"
+#include "session_scratch.h"
 #include <stdlib.h>
 #ifndef DSWC_REMOTE_STORE
 #define DSWC_REMOTE_STORE "/dualscreen-remote-start.dat"
@@ -8,7 +9,6 @@
 #define DSWR_HOSTS 6
 #define DSWR_GAMES 32
 #define DSWR_ID 512
-#define DSWR_JSON 131072
 enum { DSWR_OFF,DSWR_WAIT,DSWR_ERROR,DSWR_REPLACE,DSWR_START,DSWR_WHICH };
 enum { DSWR_LIST=1,DSWR_LAUNCH,DSWR_ICON };
 typedef struct {
@@ -52,7 +52,8 @@ static int remote_icon_game;
 static uint32_t remote_wake_deadline;
 static uint8_t remote_header[8];
 static unsigned remote_header_have,remote_size,remote_have,remote_sent,remote_send_size;
-static char remote_json[DSWR_JSON+1],remote_request[2048],remote_note[192];
+#define remote_json dswc_session_scratch.home_reply
+static char remote_request[2048],remote_note[192];
 static dsj_token remote_tokens[4096];
 static int remote_store_dirty;
 static int remote_popup_focus=1,remote_popup_held=-1;
@@ -200,6 +201,7 @@ static int dswr_discovery(uint32_t now) {
     return changed;
 }
 static void dswr_begin(int op,uint32_t now,int replace) {
+    if(dswc_camera_owns_scratch) return;
     dswr_cancel(); if(op!=DSWR_ICON) remote_wake_deadline=0; dswr_host *h=&remote_hosts[remote_host];
     if(!h->token[0]) { dswr_error_named("Join a game on "," from this GamePad once, with Remote Start enabled there."); return; }
     char token[200],game[DSWR_ID*2+4];
@@ -316,6 +318,7 @@ static void dswr_reply(uint32_t now,int op) {
     }
 }
 static int dswr_network(uint32_t now) {
+    if(dswc_camera_owns_scratch) return 0;
     if(remote_fd<0) return 0;
     if((int32_t)(now-remote_deadline)>=0) { int op=remote_op; dswr_cancel(); if(op!=DSWR_ICON || home_rpc) dswr_error_named(""," did not answer."); return 1; }
     if(remote_connecting) {
