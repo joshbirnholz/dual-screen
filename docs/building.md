@@ -9,12 +9,65 @@ builds only join.
 ## Nightly builds
 
 Every push to the dev branch is built for SteamOS, Windows, the Switch, the
-Switch 2 and Android by `.github/workflows/builds.yml`, and they are published
-together as the **nightly** pre-release on the repository's Releases page,
-replaced each time, with a `version.json` saying which build and commit it is.
-The build number is that workflow's run number ("Nightly build N"). Android's
-signing key comes from the repository's secrets; see
-[android/README.md](../android/README.md).
+Switch 2, Android and the Wii U GamePad by `.github/workflows/builds.yml`, and
+they are published together as the **nightly** pre-release on the repository's
+Releases page, replaced each time, with a `version.json` saying which build,
+channel and commit it is. The build number is that workflow's run number
+("Nightly build N"). Android's signing key comes from the repository's
+secrets; see [android/README.md](../android/README.md).
+
+## Release builds
+
+A Release is made by hand: **Actions > Builds > Run workflow**, on the dev
+branch, with **channel** set to `release`. The same workflow builds every
+platform as a Release build and publishes it as the **release** release,
+the repository's latest, replaced each time ("Release build N"; the number
+comes from the same run counter, so it never repeats a nightly's). Beside its
+files go the newest Cemu and Azahar for Dualscreen builds from those forks'
+nightlies, with their `version.json`s as `cemu-version.json` and
+`azahar-version.json`: a Release keeps the emulator builds it was made with.
+
+## Update channels
+
+**Settings > System > Update Channel** chooses where Dualscreen updates from:
+**Release** (the default) or **Nightly**. It is `update_channel` in
+settings.json (`"release"` or `"nightly"`).
+
+| | Release | Nightly |
+| --- | --- | --- |
+| Dualscreen | the `release` release | the `nightly` release |
+| Cemu, Azahar for Dualscreen | the copies kept in Dualscreen's `release` release | each fork's own `nightly` release |
+| melonDS DS, Azahar | libretro's buildbot | libretro's buildbot |
+| Wii U GamePad app | the channel it was built for | the channel it was built for |
+
+Each build knows which channel it was made for. Changing the channel checks
+at once and offers the other channel's newest build in place of this one,
+even when its number is lower; after that only newer builds are offered. On
+Release, Cemu and Azahar for Dualscreen are offered the Release's copy
+whenever the one here is a different build, older too, so the set stays the
+one tested together. The GamePad app has no settings of its own, so it keeps
+updating from the channel of the `.wup` installed on it; install the other
+channel's `.wup` once to change it.
+
+### Holding a feature back from Release
+
+A build's channel is `DUALSCREEN_CHANNEL` (`nightly` or `release`; `nightly`
+when unset, so a build made by hand has everything). A feature that is not
+ready for Release is declared in CMake with
+
+    dualscreen_feature(WEB_PLAY "Serve the Web Play page" nightly)
+
+which makes the option `DUALSCREEN_WEB_PLAY`: on in a Nightly build, forced
+off in a Release one. The code checks the definition the option sets (Web
+Play's is `DS_WEB_PLAY`), leaving out the feature and its settings row. When
+it is ready, change `nightly` to `release`. Held back now:
+
+| Feature | Option |
+| --- | --- |
+| Web Play | `DUALSCREEN_WEB_PLAY` |
+
+`switch/Makefile` and `wup/build-apps.sh` see the same `DUALSCREEN_CHANNEL`,
+for a feature of their own (the Switch build defines `DS_BUILD_RELEASE`).
 
 `.github/workflows/ios.yml` builds the iPhone and iPad app on a macOS runner,
 leaving an unsigned `.ipa` as an artifact, and plays a test DS program in the
@@ -22,8 +75,9 @@ simulator. It is not part of the nightly release.
 
 ## Updates
 
-A build from there knows its own number, and updates itself from the next ones
-(`src/update/`). At start it looks at the nightly's `version.json`; when there
+A build from there knows its own number and channel, and updates itself from
+the next ones (`src/update/`). At start it looks at the chosen channel's
+`version.json` (see [Update channels](#update-channels)); when there
 is a newer build, the main menu offers it -- **Update** downloads and installs
 it, **Not Now** leaves it, and that build is not offered at start again.
 **Settings > System** is the one place for everything Dualscreen keeps up to

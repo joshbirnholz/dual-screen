@@ -33,7 +33,7 @@ controller or touch, and looks and feels like a console's own menus.
   Wii U games, including verified save write-back to the same figure with updated
   GamePad, host and Cemu builds. Press the GamePad's TV button, in a game or on
   Home, for a TV remote that works with most TV brands. The GamePad app offers
-  its own updates after a background check after a one-time installation of v0.8.13. Download its homebrew app from the [nightly release](https://github.com/joshbirnholz/dual-screen/releases/tag/nightly); SteamOS and Windows hosts include support. See [GamePad setup](wup/README.md).
+  its own updates after a background check after a one-time installation of v0.8.13. Download its homebrew app from the [release](https://github.com/joshbirnholz/dual-screen/releases/tag/release) or the [nightly](https://github.com/joshbirnholz/dual-screen/releases/tag/nightly); SteamOS and Windows hosts include support. See [GamePad setup](wup/README.md).
 - **Companion camera, microphone and amiibo.** Supported phones, computers and
   Web Play browsers can supply camera and microphone input, and a PC can use
   its own webcam when no other device sends one; choose the camera, or turn it
@@ -62,13 +62,16 @@ controller or touch, and looks and feels like a console's own menus.
   Azahar in Settings to scan amiibo (from files, or real figures tapped on a
   companion), type in a game's own keyboard with your
   controller, and use your phone's camera as the 3DS's.
-- **Web Play.** Friends on your network, or on a VPN such as Tailscale, can
-  watch and play your Wii U game in a web browser with their own controllers,
-  with nothing to install. Whoever holds the GamePad sees its screen.
+- **Web Play** (Nightly builds only, for now). Friends on your network, or on
+  a VPN such as Tailscale, can watch and play your Wii U game in a web browser
+  with their own controllers, with nothing to install. Whoever holds the
+  GamePad sees its screen.
 - **Touch Controls** on a phone or tablet with no controller: an on-screen
   pad below the game while you hold it upright.
 - **Keeps itself up to date.** Dualscreen updates itself, and on a PC or a
-  Steam Deck it downloads and updates the emulators it needs too.
+  Steam Deck it downloads and updates the emulators it needs too. Choose
+  **Release** builds, the default, or **Nightly** builds, which get new
+  features first.
 - Plus: run-ahead to hide a game's own input lag, 3DS render scale up to 18x,
   rumble, gyro (Steam Deck, phones, Switch, controllers), 3DS custom texture
   packs, an LCD filter for DS games, screen smoothing, and Discord Rich
@@ -106,10 +109,12 @@ Wii U games need a PC or a Steam Deck, since that is where Cemu runs.
 
 ## Installing
 
-Every build is published as the
-[**nightly** release](https://github.com/joshbirnholz/dual-screen/releases/tag/nightly).
-Once installed, Dualscreen tells you when there is a newer build and installs
-it for you.
+Download the newest
+[**release**](https://github.com/joshbirnholz/dual-screen/releases/tag/release),
+or the [**nightly**](https://github.com/joshbirnholz/dual-screen/releases/tag/nightly)
+build for the newest features first. Once installed, Dualscreen tells you when
+there is a newer build and installs it for you. **Settings > System > Update
+Channel** chooses which of the two it updates from.
 
 - **Steam Deck / SteamOS**: unpack `dualscreen-steamos.tar.gz` anywhere you
   can write to, and add `dualscreen` to Steam as a non-Steam game.
@@ -167,9 +172,9 @@ The device in your hands can be the GamePad and your TV the television, or
 the other way round. See the [guide](docs/guide.md#wii-u-games) for setting
 up controllers and players.
 
-**Playing Wii U games in a browser.** Turn on **Settings > Wii U > Web Play**
-and open the address it shows on another device. See
-[Web Play](docs/web-play.md).
+**Playing Wii U games in a browser.** In a Nightly build, turn on
+**Settings > Wii U > Web Play** and open the address it shows on another
+device. See [Web Play](docs/web-play.md).
 
 **Syncing saves.** Open **Settings > System > Save Data Management**, or
 **Save Sync** in a game's quick menu, to move a save between devices on your

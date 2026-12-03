@@ -8,17 +8,17 @@ Version 0.8 uses the normal companion picker layout, discovers and assembles gam
 
 The private encoder module builds for desktop Linux, macOS and Windows (MinGW). SteamOS and Windows nightly downloads include it; Android, iOS and Switch host encoding remains unfinished. A host without the module refuses the connection with an explanation. This is not yet the promised support for every hosting platform. The old hardware-test app and sender remain separate for comparisons.
 
-## Install from the nightly release
+## Install
 
 Update the SteamOS or Windows host through **Settings → System → Check for Updates**. Its download includes the GamePad encoder module, so a separate source build is not needed.
 
-Download [the GamePad companion](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad.wup) and copy it to `/apps/dualscreen.wup` with the Homebrew Menu's FTP server. Motion initializes automatically from the GamePad's factory values at each launch. No separate setup app or calibration file is required. [Motion Setup](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad-motion-setup.wup) is an optional troubleshooting utility. No firmware is bundled or replaced.
+Download the GamePad companion from the [release](https://github.com/joshbirnholz/dual-screen/releases/download/release/dualscreen-gamepad.wup) or the [nightly](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad.wup) and copy it to `/apps/dualscreen.wup` with the Homebrew Menu's FTP server. Motion initializes automatically from the GamePad's factory values at each launch. No separate setup app or calibration file is required. [Motion Setup](https://github.com/joshbirnholz/dual-screen/releases/download/nightly/dualscreen-gamepad-motion-setup.wup) is an optional troubleshooting utility. No firmware is bundled or replaced.
 
 Install v0.8.13 or later manually once to enable self-updates. On later launches the
-GamePad checks the nightly release over HTTPS in the background and offers **OK** (update) or **Back**
+GamePad checks the release it came from (Release or Nightly; from v0.8.29) over HTTPS in the background and offers **OK** (update) or **Back**
 when a newer GamePad version is available. Home opens immediately; only an available update opens a prompt, while Home
 is idle. Failed or offline checks stay silent. Downloads and installation run
-only after choosing Update, before connecting to a host. From v0.8.16, the background worker requests network time when no clock was
+only after choosing Update, before connecting to a host. To change channel, install the other release's `.wup` once by hand. From v0.8.16, the background worker requests network time when no clock was
 handed over by the Homebrew Menu, then retries transient connection failures. From v0.8.23, when the network blocks
 NTP it takes the time from a plain HTTP Date header instead (as the Homebrew Menu does), so the check no longer gives up
 with no clock (`status=-2` in the log).

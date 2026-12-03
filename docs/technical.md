@@ -394,6 +394,7 @@ cores, Cemu and the log) is in `%LOCALAPPDATA%\dualscreen`.
   "core_path": "",
   "core_path_3ds": "",
   "azahar_for_dualscreen": false,
+  "update_channel": "release",
   "default_bilinear_filtering": false,
   "default_render_scale": 1,
   "audio_target": "both",
@@ -434,6 +435,9 @@ happens again soon after, up to two minutes), so that the picture suffers
 rather than the game. The game log's `speed:` lines count frames shown late,
 how long drawing a frame took, and, locked to the display, refreshes left to
 a waiting frame and frames that waited for a buffer.
+
+`update_channel` is **Settings > System > Update Channel**: `"release"` (the
+default) or `"nightly"`; see [Update channels](building.md#update-channels).
 
 `azahar_for_dualscreen` is **Settings > System > 3DS Emulator**: false for the
 buildbot's Azahar, true for [Azahar for Dualscreen](guide.md#azahar-for-dualscreen),

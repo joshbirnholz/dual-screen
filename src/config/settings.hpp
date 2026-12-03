@@ -158,6 +158,11 @@ struct Settings {
     // Dualscreen (true), this project's fork, which adds amiibo, the game's
     // own keyboard and the 3DS cameras. Settings > System > 3DS Emulator.
     bool azahar_for_dualscreen = false;
+    // Which channel Dualscreen updates from: Release (false), the default, or
+    // Nightly (true), a build of every change. settings.json's
+    // "update_channel": "release" or "nightly". Settings > System > Update
+    // Channel; see update/updater.hpp.
+    bool nightly_updates = false;
     // Which of this device's cameras a game sees through -- a game played
     // here, or one on the host when this is its companion: "" for the first
     // one connected, "off" for none, otherwise a camera's name. Settings >

@@ -21,6 +21,8 @@
 if(NOT DEFINED DUALSCREEN_ROOT)
     message(FATAL_ERROR "build_stamp.cmake needs DUALSCREEN_ROOT set")
 endif()
+# And which channel it is for: DUALSCREEN_CHANNEL.
+include(${DUALSCREEN_ROOT}/cmake/channel.cmake)
 
 execute_process(
     COMMAND git -C "${DUALSCREEN_ROOT}" rev-parse --short HEAD
@@ -60,10 +62,16 @@ if(NOT DUALSCREEN_BUILD_NUMBER MATCHES "^[0-9]+$")
     message(FATAL_ERROR "DUALSCREEN_BUILD_NUMBER is \"${DUALSCREEN_BUILD_NUMBER}\", not a number")
 endif()
 if(NOT DUALSCREEN_BUILD_NUMBER EQUAL 0)
-    message(STATUS "nightly build ${DUALSCREEN_BUILD_NUMBER}")
+    message(STATUS "${DUALSCREEN_CHANNEL} build ${DUALSCREEN_BUILD_NUMBER}")
+endif()
+
+if(DUALSCREEN_CHANNEL STREQUAL "release")
+    set(DUALSCREEN_RELEASE_BUILD 1)
+else()
+    set(DUALSCREEN_RELEASE_BUILD 0)
 endif()
 
 function(dualscreen_stamp_build source)
     set_source_files_properties("${source}" PROPERTIES
-        COMPILE_DEFINITIONS "DS_BUILD_STAMP=\"${DUALSCREEN_BUILD_STAMP}\";DS_BUILD_NUMBER=${DUALSCREEN_BUILD_NUMBER}")
+        COMPILE_DEFINITIONS "DS_BUILD_STAMP=\"${DUALSCREEN_BUILD_STAMP}\";DS_BUILD_NUMBER=${DUALSCREEN_BUILD_NUMBER};DS_BUILD_RELEASE=${DUALSCREEN_RELEASE_BUILD}")
 endfunction()

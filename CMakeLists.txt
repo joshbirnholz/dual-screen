@@ -20,6 +20,10 @@ option(DUALSCREEN_WERROR "Treat warnings as errors" OFF)
 # break that. Leaves the binary needing only SDL2, libc and libm.
 option(DUALSCREEN_PORTABLE "Statically link the C++ runtime" ON)
 
+# Nightly or Release, and the features held back from Release -- see
+# cmake/channel.cmake.
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/channel.cmake)
+
 find_package(SDL2 REQUIRED)
 find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
@@ -91,7 +95,8 @@ endif()
 # page read gamepads and decode video over HTTPS, so the server speaks TLS
 # itself, with mbedTLS: small, built from source here the same on Linux and
 # Windows, and nothing the system has to provide.
-option(DUALSCREEN_WEB_PLAY "Serve the Web Play page (needs mbedTLS, fetched)" ON)
+# Nightly only, for now.
+dualscreen_feature(WEB_PLAY "Serve the Web Play page (needs mbedTLS, fetched)" nightly)
 if(DUALSCREEN_WEB_PLAY)
     include(FetchContent)
     # FetchContent_Populate() is how a dependency is added EXCLUDE_FROM_ALL on

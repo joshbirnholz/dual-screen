@@ -4,7 +4,16 @@
 #include <pthread.h>
 #include <time.h>
 #include "update_format.h"
-#define DSWU_RELEASE "https://github.com/joshbirnholz/dual-screen/releases/download/nightly/"
+// Which channel's release this app updates from: the one it was built for.
+// wup/build-apps.sh writes update_channel.h for a Release build; without it,
+// as in a build made by hand, it is Nightly. See cmake/channel.cmake.
+#if __has_include("update_channel.h")
+#include "update_channel.h"
+#endif
+#ifndef DSWU_CHANNEL
+#define DSWU_CHANNEL "nightly"
+#endif
+#define DSWU_RELEASE "https://github.com/joshbirnholz/dual-screen/releases/download/" DSWU_CHANNEL "/"
 static const char *update_title,*update_detail,*update_action;
 static unsigned update_bytes,update_total,update_draw_at;
 static int update_cancel;

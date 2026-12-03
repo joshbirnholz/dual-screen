@@ -17,6 +17,7 @@
 #include "update/graphic_packs.hpp"
 #include "update/updater.hpp"
 #include "update/zip_extract.hpp"
+#include "util/build_stamp.hpp"
 
 #include <zlib.h>
 
@@ -95,6 +96,16 @@ ComponentSpec spec(Component id, const std::string& name, const std::string& rep
     return component;
 }
 
+// components_for(), as a Nightly build's: the tests are the same whichever
+// channel they were built for (CI's Release build runs them too).
+std::vector<ComponentSpec> nightly_components(const std::string& platform_asset, int dualscreen_build,
+                                              bool keeps_cemu, int cemu_installed, bool cemu_in_use = true) {
+    std::vector<ComponentSpec> components =
+        components_for(platform_asset, dualscreen_build, keeps_cemu, cemu_installed, cemu_in_use);
+    for (ComponentSpec& component : components) component.installed_channel = Channel::Nightly;
+    return components;
+}
+
 ReleaseInfo release_numbered(int build) {
     ReleaseInfo release;
     release.build = build;
@@ -148,12 +159,93 @@ void test_what_is_worth_offering() {
     CHECK(worth_offering(missing, newest, true));
 }
 
+// Release and Nightly: where each looks, and what changing between them offers.
+void test_release_and_nightly_channels() {
+    CHECK_STR_EQ(release_url(kDualscreenRepository, "version.json", Channel::Release),
+                 std::string("https://github.com/joshbirnholz/dual-screen/releases/download/release/version.json"));
+    CHECK(parse_channel("nightly") == Channel::Nightly);
+    CHECK(parse_channel("release") == Channel::Release);
+    CHECK(parse_channel("") == Channel::Release);
+    CHECK(built_channel() == (ds::release_build() ? Channel::Release : Channel::Nightly));
+
+    ReleaseInfo info;
+    CHECK(parse_release_info(R"({"build": 50, "channel": "release"})", info, nullptr));
+    CHECK(info.channel == Channel::Release);
+    CHECK(parse_release_info(R"({"build": 51})", info, nullptr));
+    CHECK(info.channel == Channel::Nightly);
+
+    // Cemu and Azahar for Dualscreen come from Dualscreen's own release on
+    // Release, and from their own nightlies on Nightly.
+    const ComponentSpec cemu = spec(Component::Cemu, "Cemu", kCemuRepository, kCemuAsset, 40);
+    CHECK_STR_EQ(version_url(cemu, Channel::Nightly), release_url(kCemuRepository, "version.json"));
+    CHECK_STR_EQ(version_url(cemu, Channel::Release),
+                 release_url(kDualscreenRepository, kCemuReleaseVersion, Channel::Release));
+    CHECK_STR_EQ(download_url(cemu, release_numbered(41), Channel::Release),
+                 release_url(kDualscreenRepository, kCemuAsset, Channel::Release));
+    const ComponentSpec fork = core_component(Component::ThreeDsCore, make_temp_dir(), true, true);
+    CHECK_STR_EQ(version_url(fork, Channel::Release),
+                 release_url(kDualscreenRepository, kAzaharReleaseVersion, Channel::Release));
+    const ComponentSpec buildbot = core_component(Component::DsCore, make_temp_dir(), true);
+    CHECK_STR_EQ(download_url(buildbot, ReleaseInfo{0, Channel::Nightly, "", "", "", "x.zip"}, Channel::Release),
+                 std::string(kBuildbotNative) + "x.zip");
+
+    // On Release, Cemu is offered the release's build whenever it differs:
+    // older too. On Nightly, only a newer one.
+    CHECK(worth_offering(cemu, release_numbered(38), false, Channel::Release));
+    CHECK(!worth_offering(cemu, release_numbered(40), true, Channel::Release));
+    CHECK(!worth_offering(cemu, release_numbered(38), true, Channel::Nightly));
+
+    // A Nightly build with Release chosen is offered the release, older or
+    // not; a Release build is offered only newer releases.
+    ComponentSpec nightly = spec(Component::Dualscreen, "Dualscreen", kDualscreenRepository, "x", 320);
+    nightly.installed_channel = Channel::Nightly;
+    ReleaseInfo release = release_numbered(310);
+    release.channel = Channel::Release;
+    CHECK(worth_offering(nightly, release, false, Channel::Release));
+    CHECK_STR_EQ(describe_release(nightly, release), std::string("Release build 310"));
+    ComponentSpec released = nightly;
+    released.installed = 310;
+    released.installed_channel = Channel::Release;
+    CHECK(!worth_offering(released, release, true, Channel::Release));
+    release.build = 330;
+    CHECK(worth_offering(released, release, false, Channel::Release));
+    CHECK_STR_EQ(describe_release(released, release), std::string("build 330"));
+    // And back: a Release build with Nightly chosen is offered the nightly.
+    ReleaseInfo night = release_numbered(300);
+    CHECK(worth_offering(released, night, false, Channel::Nightly));
+
+    // A check on Release looks at the release, and installs from it.
+    auto backend = std::make_unique<FakeBackend>();
+    FakeBackend* fake = backend.get();
+    fake->staging = make_temp_dir();
+    fake->pages[release_url(kDualscreenRepository, "version.json", Channel::Release)] =
+        R"({"build": 9, "channel": "release"})";
+    // A Nightly build, whichever channel this test was built for.
+    Updater updater(std::move(backend), nightly_components("dualscreen-steamos.tar.gz", 12, false, kNotInstalled));
+    updater.set_channel(Channel::Release);
+    updater.check(false);
+    updater.wait();
+    Status status = updater.status();
+    CHECK(status.phase == Phase::Checked);
+    CHECK_EQ(static_cast<int>(status.offers.size()), 1);
+    updater.install();
+    updater.wait();
+    CHECK(updater.status().phase == Phase::Installed);
+    CHECK_STR_EQ(fake->downloaded.front(),
+                 release_url(kDualscreenRepository, "dualscreen-steamos.tar.gz", Channel::Release));
+    CHECK(updater.components().front().installed_channel == Channel::Release);
+    // Installed, the same release is not offered again.
+    updater.check(false);
+    updater.wait();
+    CHECK(updater.status().offers.empty());
+}
+
 void test_a_check_finds_a_newer_build_and_installs_it() {
     auto backend = std::make_unique<FakeBackend>();
     FakeBackend* fake = backend.get();
     fake->staging = make_temp_dir();
     fake->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater updater(std::move(backend), components_for("dualscreen-steamos.tar.gz", 12, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("dualscreen-steamos.tar.gz", 12, false, kNotInstalled));
 
     updater.check(false);
     updater.wait();
@@ -179,7 +271,7 @@ void test_a_check_finds_a_newer_build_and_installs_it() {
 void test_up_to_date_offers_nothing() {
     auto backend = std::make_unique<FakeBackend>();
     backend->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater updater(std::move(backend), components_for("Dualscreen.nro", 15, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("Dualscreen.nro", 15, false, kNotInstalled));
     updater.check(true);
     updater.wait();
     const Status status = updater.status();
@@ -194,7 +286,7 @@ void test_up_to_date_offers_nothing() {
 // Without a network the check fails and says why; nothing is offered.
 void test_a_check_that_cannot_reach_github_fails() {
     auto backend = std::make_unique<FakeBackend>();
-    Updater updater(std::move(backend), components_for("Dualscreen.nro", 12, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("Dualscreen.nro", 12, false, kNotInstalled));
     updater.check(false);
     updater.wait();
     const Status status = updater.status();
@@ -211,7 +303,7 @@ void test_cemu_is_offered_beside_dualscreen() {
     fake->staging = make_temp_dir();
     fake->pages[kDualscreenVersion] = R"({"build": 15})";
     fake->pages[kCemuVersion] = R"({"build": 4})";
-    Updater updater(std::move(backend), components_for("dualscreen-steamos.tar.gz", 12, true, 3));
+    Updater updater(std::move(backend), nightly_components("dualscreen-steamos.tar.gz", 12, true, 3));
     updater.check(false);
     updater.wait();
     CHECK_EQ(static_cast<int>(updater.status().offers.size()), 2);
@@ -222,7 +314,7 @@ void test_cemu_is_offered_beside_dualscreen() {
 
     auto unreachable = std::make_unique<FakeBackend>();
     unreachable->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater partly(std::move(unreachable), components_for("dualscreen-steamos.tar.gz", 12, true, 3));
+    Updater partly(std::move(unreachable), nightly_components("dualscreen-steamos.tar.gz", 12, true, 3));
     partly.check(false);
     partly.wait();
     CHECK(partly.status().phase == Phase::Checked);
@@ -233,7 +325,7 @@ void test_cemu_is_offered_beside_dualscreen() {
     cemu_only->staging = make_temp_dir();
     cemu_only->pages[kDualscreenVersion] = R"({"build": 12})";
     cemu_only->pages[kCemuVersion] = R"({"build": 4})";
-    Updater cemu(std::move(cemu_only), components_for("dualscreen-steamos.tar.gz", 12, true, 3));
+    Updater cemu(std::move(cemu_only), nightly_components("dualscreen-steamos.tar.gz", 12, true, 3));
     cemu.check(false);
     cemu.wait();
     cemu.install();
@@ -248,7 +340,7 @@ void test_check_for_updates_covers_every_emulator_kept() {
     auto backend = std::make_unique<FakeBackend>();
     backend->pages[kDualscreenVersion] = R"({"build": 15})";
     backend->pages[kCemuVersion] = R"({"build": 4})";
-    Updater updater(std::move(backend), components_for("dualscreen-steamos.tar.gz", 12, true, 3, false));
+    Updater updater(std::move(backend), nightly_components("dualscreen-steamos.tar.gz", 12, true, 3, false));
     updater.check(false);
     updater.wait();
     CHECK_EQ(static_cast<int>(updater.status().offers.size()), 1);
@@ -264,7 +356,7 @@ void test_failures_leave_what_is_installed() {
     fake->staging = make_temp_dir();
     fake->pages[kDualscreenVersion] = R"({"build": 15})";
     fake->fail_download = true;
-    Updater updater(std::move(backend), components_for("Dualscreen.nro", 12, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("Dualscreen.nro", 12, false, kNotInstalled));
     updater.check(false);
     updater.wait();
     updater.install();
@@ -278,7 +370,7 @@ void test_failures_leave_what_is_installed() {
     read_only->staging = make_temp_dir();
     read_only->pages[kDualscreenVersion] = R"({"build": 15})";
     read_only->fail_install = true;
-    Updater stuck(std::move(read_only), components_for("Dualscreen.nro", 12, false, kNotInstalled));
+    Updater stuck(std::move(read_only), nightly_components("Dualscreen.nro", 12, false, kNotInstalled));
     stuck.check(false);
     stuck.wait();
     stuck.install();
@@ -293,7 +385,7 @@ void test_a_system_installer_is_not_a_restart() {
     backend->staging = make_temp_dir();
     backend->restarts = false;
     backend->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater updater(std::move(backend), components_for("dualscreen-android.apk", 12, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("dualscreen-android.apk", 12, false, kNotInstalled));
     updater.check(false);
     updater.wait();
     updater.install();
@@ -333,7 +425,7 @@ void test_the_prompt_offers_and_installs() {
     auto backend = std::make_unique<FakeBackend>();
     backend->staging = make_temp_dir();
     backend->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater updater(std::move(backend), components_for("dualscreen-steamos.tar.gz", 12, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("dualscreen-steamos.tar.gz", 12, false, kNotInstalled));
     ds::UpdatePrompt prompt;
     prompt.set_updater(&updater);
     prompt.check_at_start();
@@ -358,7 +450,7 @@ void test_an_update_over_a_game_asks_again() {
     auto backend = std::make_unique<FakeBackend>();
     backend->staging = make_temp_dir();
     backend->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater updater(std::move(backend), components_for("dualscreen-steamos.tar.gz", 12, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("dualscreen-steamos.tar.gz", 12, false, kNotInstalled));
     ds::UpdatePrompt prompt;
     prompt.set_updater(&updater);
     prompt.set_game_playing(true, true, false);
@@ -392,7 +484,7 @@ void test_not_now_is_remembered() {
         auto backend = std::make_unique<FakeBackend>();
         backend->staging = staging;
         backend->pages[kDualscreenVersion] = "{\"build\": " + std::to_string(newest) + "}";
-        Updater updater(std::move(backend), components_for("Dualscreen.nro", 12, false, kNotInstalled));
+        Updater updater(std::move(backend), nightly_components("Dualscreen.nro", 12, false, kNotInstalled));
         ds::UpdatePrompt prompt;
         prompt.set_updater(&updater);
         prompt.set_declined_file(declined);
@@ -418,7 +510,7 @@ void test_not_now_is_remembered() {
 void test_up_to_date_is_said_when_asked() {
     auto backend = std::make_unique<FakeBackend>();
     backend->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater updater(std::move(backend), components_for("Dualscreen.nro", 15, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("Dualscreen.nro", 15, false, kNotInstalled));
     ds::UpdatePrompt prompt;
     prompt.set_updater(&updater);
     prompt.choose();
@@ -436,7 +528,7 @@ void test_the_connected_device_is_offered_its_update() {
     auto backend = std::make_unique<FakeBackend>();
     backend->staging = make_temp_dir();
     backend->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater updater(std::move(backend), components_for("dualscreen-steamos.tar.gz", 12, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("dualscreen-steamos.tar.gz", 12, false, kNotInstalled));
     ds::UpdatePrompt prompt;
     prompt.set_updater(&updater);
     std::vector<ds::net::UpdateRequest> asked;
@@ -472,7 +564,7 @@ void test_only_the_connected_device_has_an_update() {
     FakeBackend* fake = backend.get();
     backend->staging = make_temp_dir();
     backend->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater updater(std::move(backend), components_for("dualscreen-steamos.tar.gz", 15, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("dualscreen-steamos.tar.gz", 15, false, kNotInstalled));
     ds::UpdatePrompt prompt;
     prompt.set_updater(&updater);
     std::vector<ds::net::UpdateRequest> asked;
@@ -511,7 +603,7 @@ void test_the_host_asks_the_companion() {
     FakeBackend* fake = backend.get();
     backend->staging = make_temp_dir();
     backend->pages[kDualscreenVersion] = R"({"build": 15})";
-    Updater updater(std::move(backend), components_for("Dualscreen.nro", 12, false, kNotInstalled));
+    Updater updater(std::move(backend), nightly_components("Dualscreen.nro", 12, false, kNotInstalled));
     ds::UpdatePrompt prompt;
     prompt.set_updater(&updater);
     prompt.host_requests(ds::net::UpdateRequest::Check);
@@ -579,7 +671,7 @@ void test_a_core_is_downloaded_when_asked() {
     FakeBackend* fake = backend.get();
     fake->staging = make_temp_dir();
     fake->pages[buildbot_index_url(kBuildbotNative)] = "2026-10-09 1a2b3c4d citra_libretro" DS_CORE_SUFFIX ".zip\n";
-    std::vector<ComponentSpec> components = components_for("dualscreen-steamos.tar.gz", 12, true, kNotInstalled, false);
+    std::vector<ComponentSpec> components = nightly_components("dualscreen-steamos.tar.gz", 12, true, kNotInstalled, false);
     components.push_back(core_component(Component::ThreeDsCore, make_temp_dir(), false));
     Updater updater(std::move(backend), components);
     // Not here: Check for Updates does not look at it.
@@ -922,6 +1014,7 @@ int main() {
     test_reads_version_json();
     test_release_urls_are_the_rolling_nightly();
     test_what_is_worth_offering();
+    test_release_and_nightly_channels();
     test_a_check_finds_a_newer_build_and_installs_it();
     test_up_to_date_offers_nothing();
     test_a_check_that_cannot_reach_github_fails();

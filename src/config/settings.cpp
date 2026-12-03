@@ -259,6 +259,7 @@ Settings Settings::load(const AppPaths& paths) {
     settings.quick_start = get_or<bool>(document, "quick_start", settings.quick_start);
     settings.azahar_for_dualscreen =
         get_or<bool>(document, "azahar_for_dualscreen", settings.azahar_for_dualscreen);
+    settings.nightly_updates = get_or<std::string>(document, "update_channel", "release") == "nightly";
     settings.camera = get_or<std::string>(document, "camera", settings.camera);
     settings.touch_controls = get_or<bool>(document, "touch_controls", settings.touch_controls);
     settings.picture_in_picture =
@@ -284,6 +285,7 @@ bool Settings::save(const AppPaths& paths) const {
     document["core_path"] = core_path;
     document["core_path_3ds"] = core_path_3ds;
     document["azahar_for_dualscreen"] = azahar_for_dualscreen;
+    document["update_channel"] = nightly_updates ? "nightly" : "release";
     if (!camera.empty()) document["camera"] = camera;
     document["wii_u_program"] = wii_u_program;
     document["wii_u_arguments"] = wii_u_arguments;

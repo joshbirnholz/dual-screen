@@ -1250,6 +1250,7 @@ serves DSU as the motion source.
 
 ### Web Play
 
+Web Play is in Nightly builds only, for now (see [Update channel](#update-channel)).
 With **Settings > Wii U > Web Play** on, anyone on your network (or on a VPN
 such as Tailscale with you) can watch and play the Wii U game from a web
 browser, with nothing to install. The row shows the address to open. They
@@ -1281,7 +1282,7 @@ listed.
 | General | Controller Icons and Confirm/Cancel (not on a Switch), Touch Controls (Android, iPhone, iPad), Picture in Picture (iPhone, iPad), Streaming Quality and Vsync (on a device that plays games), Sound Effects |
 | DS & 3DS | Nickname, Favorite Color, Birth Month, Birth Day, Run Ahead; then melonDS's own settings where it is built in (CPU Clock While Playing, Each Frame Shown) |
 | Wii U | Default Wii U Screen, Pause Wii U Games in the Quick Menu, Console Language, Wii U TV Audio, Wii U TV Volume, Wii Remote Rumble Strength, Async Shader Compile, Intro Sound, Web Play, Download/Update Graphics Packs; then Notifications (Controller Profiles, Low Controller Battery, Shader Compiling, Friend List) |
-| System | Discord Rich Presence (PC and Steam Deck), Quick Start, Enable Remote Start (Linux, Steam Deck, Windows), Camera (where the device has one), Save Data Management; then 3DS Emulator (PC and Steam Deck), Check for Updates, the build of Dualscreen this is, each emulator it keeps, and a Download row for each it does not have yet |
+| System | Discord Rich Presence (PC and Steam Deck), Quick Start, Enable Remote Start (Linux, Steam Deck, Windows), Camera (where the device has one), Save Data Management; then Update Channel (where Dualscreen updates itself), 3DS Emulator (PC and Steam Deck), Check for Updates, the build of Dualscreen this is, each emulator it keeps, and a Download row for each it does not have yet |
 
 **Touch Controls** puts an on-screen pad below the game on a phone or tablet
 held upright with no controller connected: a d-pad, the face and shoulder
@@ -1292,6 +1293,19 @@ floating window when you switch to another app.
 
 **Discord Rich Presence** shows the game you are playing, and for how long, on
 your Discord profile.
+
+### Update channel
+
+**Settings > System > Update Channel** chooses which builds Dualscreen updates
+to: **Release** (the default), or **Nightly**, a build of every change, which
+gets new features first and may have more problems. Some features are in
+Nightly builds only until they are ready; for now that is
+[Web Play](#web-play). Changing the channel checks for updates at once and
+offers the other channel's newest build in place of this one. On a PC or a
+Steam Deck, Release also keeps Cemu and Azahar for Dualscreen at the builds
+that release was made with. The Wii U GamePad app updates from the channel of
+the build installed on it. See
+[Update channels](building.md#update-channels).
 
 ### Emulators
 
@@ -1305,8 +1319,8 @@ offered the same way as Dualscreen itself:
 | --- | --- | --- | --- |
 | DS | melonDS DS | libretro's buildbot, as RetroArch downloads it | `~/.config/dualscreen/cores/` |
 | 3DS | Azahar (Citra where the buildbot has no Azahar) | libretro's buildbot | `~/.config/dualscreen/cores/` |
-| 3DS, with **3DS Emulator** set to Azahar for Dualscreen | Azahar for Dualscreen, this project's fork | the fork's nightly (`joshbirnholz/azahar-dualscreen`) | `~/.config/dualscreen/cores/` |
-| Wii U | Cemu, this project's fork | the fork's nightly (`joshbirnholz/cemu-dualscreen`) | `~/.local/share/dualscreen/cemu/` |
+| 3DS, with **3DS Emulator** set to Azahar for Dualscreen | Azahar for Dualscreen, this project's fork | on Release, the build kept with Dualscreen's release; on Nightly, the fork's nightly (`joshbirnholz/azahar-dualscreen`) | `~/.config/dualscreen/cores/` |
+| Wii U | Cemu, this project's fork | on Release, the build kept with Dualscreen's release; on Nightly, the fork's nightly (`joshbirnholz/cemu-dualscreen`) | `~/.local/share/dualscreen/cemu/` |
 
 A downloaded emulator becomes the one its console is played with (the core
 path, or `wii_u_program`, in settings.json); one of your own is used until then.

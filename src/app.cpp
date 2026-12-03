@@ -6651,6 +6651,7 @@ void App::Impl::start_updater(const AppOptions& options) {
     }
     updater = std::make_unique<update::Updater>(update::make_desktop_backend(paths.data_dir, cores),
                                                 std::move(components));
+    updater->set_channel(settings.nightly_updates ? update::Channel::Nightly : update::Channel::Release);
     update_prompt.set_updater(updater.get());
     update_prompt.set_declined_file(path_join(path_join(paths.data_dir, "update"), "declined"));
     // The device connected, asked about its own update as this one checks.
@@ -6780,6 +6781,20 @@ void App::Impl::apply_settings_result(const SettingsScreenResult& result) {
             over_game && !options.game_path.empty() && expand_user_path(options.game_path) == game_path,
             over_game && save_points_available() && resume_in_effect());
         update_prompt.choose();
+        return;
+    }
+    if (result.channel_changed) {
+        settings.nightly_updates = settings_screen->settings().nightly_updates;
+        if (!settings.save(paths)) log_warn("could not save settings.json");
+        if (updater) {
+            // Checked at once: the other channel's build is offered in place
+            // of the one here.
+            const update::Channel channel =
+                settings.nightly_updates ? update::Channel::Nightly : update::Channel::Release;
+            log_info(std::string("updates will come from ") + update::channel_name(channel));
+            updater->set_channel(channel);
+            update_prompt.choose();
+        }
         return;
     }
     if (result.azahar_changed) {
