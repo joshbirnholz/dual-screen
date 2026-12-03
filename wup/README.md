@@ -2,7 +2,7 @@
 
 The receiver-only companion runs on the GamePad itself using [libwup](https://github.com/ravensclawx/wup-homebrew). It receives games from updated desktop Dualscreen hosts and does not host or emulate games. Support for the other hosting platforms remains in progress.
 
-**Current status: GamePad v0.8.12 and host build 269 passed real-game testing on wired SteamOS.** Video, audio, touch, controls, HOME, responsive motion and controller ownership/rebinding are confirmed working. Microphone and camera input are now confirmed working on hardware. Camera-session disconnects and degraded streaming remain under investigation. GamePad v0.8.13 adds native self-updates.
+**Current status: GamePad v0.8.27, host build 301 and Cemu build 61 passed real-game camera testing on wired SteamOS.** The latest Nintendo Land session had smooth game video and camera input with no crashes or unexpected disconnects. Audio, touch, controls, HOME, responsive motion, controller ownership/rebinding and microphone input were confirmed in earlier hardware tests. GamePad v0.8.13 adds native self-updates.
 
 Version 0.8 uses the normal companion picker layout, discovers and assembles game icons, includes the app's Homebrew Menu icon, and draws Nintendo button artwork in tappable control guides. Games and streamed menus are filtered to the GamePad's resolution before encoding. The host renders a separate menu view with the GamePad screen icon, the GamePad's reported battery, and Nintendo button prompts. The decoder timing and two-frame cushion are unchanged.
 
@@ -216,7 +216,7 @@ Camera images now reach Nintendo Land on hardware, but a subsequent GamePad disc
 
 Version 0.8.26 also works with host build 301 for camera diagnosis: after a normal disconnect/exit, the GamePad saves `/dualscreen-camera-report.txt`. Reproduce the camera issue, disconnect back to the Homebrew Menu, then retrieve that file through the menu's FTP server. The report contains allocation/open results, encoder starts, captured frames, radio waits and refused sends for the last capture request; it contains no pictures. It is overwritten on normal exit and is not saved after a crash or power-off. Camera-report writes happen after streaming and background workers stop.
 
-Two v0.8.26 reports confirmed camera-buffer allocation failure before the sensor opened. Version 0.8.27 shares the camera buffers with Home's inactive reply storage, so camera startup no longer needs those heap allocations. It works with host build 301 and keeps the saved report. Camera startup and crash behavior still need a hardware retest.
+Two v0.8.26 reports confirmed camera-buffer allocation failure before the sensor opened. Version 0.8.27 shares the camera buffers with Home's inactive reply storage, so camera startup no longer needs those heap allocations. Hardware testing with host 301/Cemu 61 on kernel 9 confirms successful first-attempt camera startup, smooth game and camera video, and no crashes in the latest session. It keeps the saved report for troubleshooting.
 
 The hardware encoder supplies 640×480 video while the GamePad continues receiving its game screen. Bounded, nonblocking camera sends run after the existing video/audio/input service. The PC reassembles complete frames and requests a fresh independent frame after packet loss; decoding runs on Cemu’s own camera worker, outside its renderer and control loop.
 
