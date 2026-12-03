@@ -15,3 +15,6 @@ dualscreen-windows.zip
 
 # Pinned GamePad SDK checkout used by CI.
 .wup-sdk/
+
+# Written by wup/build-apps.sh for a Release build.
+wup/companion/update_channel.h

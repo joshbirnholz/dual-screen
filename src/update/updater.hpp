@@ -28,9 +28,25 @@ namespace ds::update {
 // Nothing is installed without being asked: a newer build is offered, and
 // the player says yes. What installing means is the platform's -- see Backend.
 
-// What a nightly release says about itself.
+// The two channels Dualscreen is published on: Release, a build made when
+// one is asked for, and Nightly, a build of every push. Each is a rolling
+// release of the repository's, tagged "release" and "nightly".
+enum class Channel { Release, Nightly };
+// "release" or "nightly": the tag, and what settings.json says.
+const char* channel_tag(Channel channel);
+// "Release" or "Nightly": what the player is told.
+const char* channel_name(Channel channel);
+// Reads what channel_tag() wrote; Release for anything else.
+Channel parse_channel(const std::string& text);
+// The channel this build was made for -- see util/build_stamp.hpp.
+Channel built_channel();
+
+// What a release says about itself.
 struct ReleaseInfo {
     int build = 0;
+    // Which channel it is on: Nightly for a version.json from before there
+    // were two.
+    Channel channel = Channel::Nightly;
     std::string commit;
     // When it was built, as CI wrote it: an ISO 8601 time in UTC. For a
     // libretro core, the buildbot's date.
@@ -45,8 +61,9 @@ struct ReleaseInfo {
 // page of HTML from a captive portal, say -- or that names no build.
 bool parse_release_info(const std::string& text, ReleaseInfo& out, std::string* error);
 
-// Where a file of a repository's nightly release is downloaded from.
-std::string release_url(const std::string& repository, const std::string& file);
+// Where a file of a repository's release on `channel` is downloaded from.
+std::string release_url(const std::string& repository, const std::string& file,
+                        Channel channel = Channel::Nightly);
 
 enum class Component { Dualscreen, Cemu, DsCore, ThreeDsCore };
 
@@ -99,13 +116,25 @@ struct ComponentSpec {
     // none is (installed is then kNotInstalled).
     std::vector<std::string> candidates;
     std::string installed_version;
+    // Dualscreen's: the channel the build here was made for, so one from the
+    // other channel is offered when the channel is changed.
+    Channel installed_channel = Channel::Nightly;
 };
 
 // Whether a component is a libretro core: the DS's or the 3DS's.
 bool is_core(Component id);
 
-// Where a component's release file is downloaded from.
-std::string download_url(const ComponentSpec& component, const ReleaseInfo& release);
+// Where a component's newest build on `channel` is described -- its
+// version.json -- and where its file is downloaded from.
+//
+// On Nightly each comes from its own repository's nightly release. On
+// Release, Cemu and Azahar for Dualscreen come from Dualscreen's own release,
+// which keeps a copy of the builds of them that were newest when it was
+// made: the set that was tested together (cemu-version.json and
+// azahar-version.json beside its version.json).
+std::string version_url(const ComponentSpec& component, Channel channel);
+std::string download_url(const ComponentSpec& component, const ReleaseInfo& release,
+                         Channel channel = Channel::Nightly);
 // What a release is called to the player: "build 15", or a core's date.
 std::string describe_release(const ComponentSpec& component, const ReleaseInfo& release);
 
@@ -116,7 +145,13 @@ std::string describe_release(const ComponentSpec& component, const ReleaseInfo& 
 // put on their screen at every start.
 // `asked` is whether the player asked: Settings' Check for Updates, or its
 // row for downloading an emulator not here yet.
-bool worth_offering(const ComponentSpec& component, const ReleaseInfo& release, bool asked);
+//
+// On Release, a component is offered the release's build of it whenever it
+// has another -- older or newer: a Release is a set of builds that go
+// together -- and Dualscreen a build of the other channel's whatever its
+// number, which is how changing the channel changes the build.
+bool worth_offering(const ComponentSpec& component, const ReleaseInfo& release, bool asked,
+                    Channel channel = Channel::Nightly);
 
 // Where the work of fetching and installing is done, which is all a platform's
 // own: a Steam Deck has curl and tar and a folder it can write to, a Switch
@@ -210,6 +245,9 @@ public:
     // Whether `id` is looked at without being asked for by name -- see
     // ComponentSpec::automatic. Cemu becomes so once it is the Wii U program.
     void set_automatic(Component id, bool automatic);
+    // Which channel's builds a check looks at from now on.
+    void set_channel(Channel channel);
+    Channel channel() const;
     // Puts `component` in place of the one with its id: the 3DS core, when
     // the Azahar wanted changes -- see core_component().
     void set_component(const ComponentSpec& component);
@@ -236,6 +274,8 @@ private:
 
     std::unique_ptr<Backend> backend_;
     std::vector<ComponentSpec> components_;
+    // Nightly until the app says which the player chose.
+    Channel channel_ = Channel::Nightly;
     mutable std::mutex mutex_;
     Status status_;
     std::thread worker_;
@@ -254,6 +294,10 @@ std::vector<ComponentSpec> components_for(const std::string& platform_asset, int
 
 // Where the repositories are.
 inline constexpr const char* kDualscreenRepository = "joshbirnholz/dual-screen";
+// The version.json of Cemu's and Azahar for Dualscreen's builds kept in
+// Dualscreen's release -- see version_url().
+inline constexpr const char* kCemuReleaseVersion = "cemu-version.json";
+inline constexpr const char* kAzaharReleaseVersion = "azahar-version.json";
 inline constexpr const char* kCemuRepository = "joshbirnholz/cemu-dualscreen";
 inline constexpr const char* kCemuLinuxAsset = "Cemu-dualscreen-x86_64.AppImage";
 // Windows's is a zip -- Cemu.exe and the folders it reads beside it --

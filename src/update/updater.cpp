@@ -8,9 +8,18 @@
 
 #include "config/paths.hpp"
 #include "core/system.hpp"
+#include "util/build_stamp.hpp"
 #include "util/log.hpp"
 
 namespace ds::update {
+
+const char* channel_tag(Channel channel) { return channel == Channel::Nightly ? "nightly" : "release"; }
+
+const char* channel_name(Channel channel) { return channel == Channel::Nightly ? "Nightly" : "Release"; }
+
+Channel parse_channel(const std::string& text) { return text == "nightly" ? Channel::Nightly : Channel::Release; }
+
+Channel built_channel() { return release_build() ? Channel::Release : Channel::Nightly; }
 
 bool parse_release_info(const std::string& text, ReleaseInfo& out, std::string* error) {
     const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
@@ -30,12 +39,34 @@ bool parse_release_info(const std::string& text, ReleaseInfo& out, std::string* 
     if (commit != document.end() && commit->is_string()) info.commit = commit->get<std::string>();
     const auto built = document.find("built");
     if (built != document.end() && built->is_string()) info.built = built->get<std::string>();
+    const auto channel = document.find("channel");
+    if (channel != document.end() && channel->is_string() && channel->get<std::string>() == "release") {
+        info.channel = Channel::Release;
+    }
     out = info;
     return true;
 }
 
-std::string release_url(const std::string& repository, const std::string& file) {
-    return "https://github.com/" + repository + "/releases/download/nightly/" + file;
+std::string release_url(const std::string& repository, const std::string& file, Channel channel) {
+    return "https://github.com/" + repository + "/releases/download/" + channel_tag(channel) + "/" + file;
+}
+
+namespace {
+
+// Kept in Dualscreen's release, on Release: Cemu and Azahar for Dualscreen.
+bool kept_in_release(const ComponentSpec& component) {
+    return component.id != Component::Dualscreen && component.source == Source::GitHubNightly;
+}
+
+}  // namespace
+
+std::string version_url(const ComponentSpec& component, Channel channel) {
+    if (channel == Channel::Release && kept_in_release(component)) {
+        return release_url(kDualscreenRepository,
+                           component.id == Component::Cemu ? kCemuReleaseVersion : kAzaharReleaseVersion,
+                           Channel::Release);
+    }
+    return release_url(component.repository, "version.json", channel);
 }
 
 std::string buildbot_index_url(const std::string& folder) { return folder + ".index-extended"; }
@@ -67,16 +98,26 @@ bool parse_buildbot_index(const std::string& text, const std::vector<std::string
 
 bool is_core(Component id) { return id == Component::DsCore || id == Component::ThreeDsCore; }
 
-std::string download_url(const ComponentSpec& component, const ReleaseInfo& release) {
+std::string download_url(const ComponentSpec& component, const ReleaseInfo& release, Channel channel) {
     if (component.source == Source::Buildbot) return component.repository + release.asset;
-    return release_url(component.repository, component.asset);
+    if (channel == Channel::Release && kept_in_release(component)) {
+        return release_url(kDualscreenRepository, component.asset, Channel::Release);
+    }
+    return release_url(component.repository, component.asset, channel);
 }
 
 std::string describe_release(const ComponentSpec& component, const ReleaseInfo& release) {
     if (component.source == Source::Buildbot) {
         return release.built.empty() ? std::string("a new build") : "built " + release.built;
     }
-    return release.build > 0 ? "build " + std::to_string(release.build) : std::string("a local build");
+    if (release.build <= 0) return "a local build";
+    // A build of the other channel than the one here, as when the channel
+    // was changed, says which it is.
+    if (component.id == Component::Dualscreen && component.installed > 0 &&
+        release.channel != component.installed_channel) {
+        return std::string(channel_name(release.channel)) + " build " + std::to_string(release.build);
+    }
+    return "build " + std::to_string(release.build);
 }
 
 std::string core_library_name(const std::string& asset) {
@@ -167,7 +208,7 @@ ComponentSpec core_component(Component id, const std::string& cores_dir, bool in
     return core;
 }
 
-bool worth_offering(const ComponentSpec& component, const ReleaseInfo& release, bool asked) {
+bool worth_offering(const ComponentSpec& component, const ReleaseInfo& release, bool asked, Channel channel) {
     if (!component.automatic && !asked) return false;
     if (component.source == Source::Buildbot) {
         // Told apart by date and hash: any other build than the one here is
@@ -177,7 +218,13 @@ bool worth_offering(const ComponentSpec& component, const ReleaseInfo& release, 
         return release.version != component.installed_version;
     }
     if (release.build <= 0) return false;
-    if (component.installed > 0) return release.build > component.installed;
+    if (component.installed > 0) {
+        if (component.id == Component::Dualscreen && component.installed_channel != channel) {
+            return release.build != component.installed || release.channel != component.installed_channel;
+        }
+        if (channel == Channel::Release && kept_in_release(component)) return release.build != component.installed;
+        return release.build > component.installed;
+    }
     return asked;
 }
 
@@ -190,6 +237,7 @@ std::vector<ComponentSpec> components_for(const std::string& platform_asset, int
     dualscreen.repository = kDualscreenRepository;
     dualscreen.asset = platform_asset;
     dualscreen.installed = dualscreen_build;
+    dualscreen.installed_channel = built_channel();
     components.push_back(dualscreen);
     if (keeps_cemu) {
         ComponentSpec cemu;
@@ -286,6 +334,16 @@ void Updater::set_automatic(Component id, bool automatic) {
     }
 }
 
+void Updater::set_channel(Channel channel) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    channel_ = channel;
+}
+
+Channel Updater::channel() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return channel_;
+}
+
 void Updater::set_component(const ComponentSpec& replacement) {
     std::lock_guard<std::mutex> lock(mutex_);
     for (ComponentSpec& component : components_) {
@@ -311,6 +369,7 @@ void Updater::run_check(bool asked, std::optional<Component> only) {
     std::string index;
     bool index_fetched = false;
     std::string index_error;
+    const Channel wanted = channel();
     for (ComponentSpec component : components()) {
         if (only && component.id != *only) continue;
         // Asked for, every one Dualscreen keeps is looked at -- in use or
@@ -338,7 +397,7 @@ void Updater::run_check(bool asked, std::optional<Component> only) {
                 if (release.asset.rfind("citra", 0) == 0) component.name = "Citra";
             }
         } else {
-            seen = backend_->fetch(release_url(component.repository, "version.json"), body, cancel_, error) &&
+            seen = backend_->fetch(version_url(component, wanted), body, cancel_, error) &&
                    parse_release_info(body, release, &error);
             if (seen && is_core(component.id)) {
                 // A core from a nightly release -- Azahar for Dualscreen:
@@ -363,14 +422,15 @@ void Updater::run_check(bool asked, std::optional<Component> only) {
             continue;
         }
         if (component.id == Component::Dualscreen) newest = release.build;
-        const bool offered = worth_offering(component, release, asked);
+        const bool offered = worth_offering(component, release, asked, wanted);
         if (component.source == Source::Buildbot) {
             log_info("updates: the buildbot's " + component.name + " is " + release.version +
                      (component.installed_version.empty() ? ", none here"
                                                           : ", the one here " + component.installed_version) +
                      (offered ? "; offering it" : ""));
         } else {
-            log_info("updates: " + component.name + "'s newest is build " + std::to_string(release.build) +
+            log_info("updates: " + component.name + "'s newest on " + channel_name(wanted) + " is build " +
+                     std::to_string(release.build) +
                      (component.installed > 0 ? ", this is build " + std::to_string(component.installed)
                       : component.installed == kNotInstalled ? ", none here" : ", this is a local build") +
                      (offered ? "; offering it" : ""));
@@ -422,7 +482,7 @@ void Updater::run_install(std::vector<Offer> offers) {
         const std::string file = path_join(staging, offer.component.asset);
         std::remove(file.c_str());
         std::string error;
-        const std::string url = download_url(offer.component, offer.release);
+        const std::string url = download_url(offer.component, offer.release, channel());
         log_info("updates: downloading " + offer.component.name + " " +
                  describe_release(offer.component, offer.release) + " from " + url);
         const bool downloaded = backend_->download(
@@ -484,6 +544,7 @@ void Updater::run_install(std::vector<Offer> offers) {
             for (ComponentSpec& component : components_) {
                 if (component.id != offer.component.id) continue;
                 component.installed = offer.component.source == Source::Buildbot ? kLocalBuild : offer.release.build;
+                component.installed_channel = offer.release.channel;
                 component.installed_version = offer.release.version;
                 component.asset = offer.component.asset;
                 component.name = offer.component.name;

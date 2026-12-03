@@ -23,6 +23,10 @@ std::string build_stamp();
 // build made anywhere else.
 int build_number();
 
+// Whether this is a Release build rather than a Nightly one -- which channel
+// it was built for (cmake/channel.cmake). A build made by hand is Nightly.
+bool release_build();
+
 // Logs it as an info line, or says outright that this build does not carry one
 // -- which is itself the answer to the same question, since a binary old
 // enough to predate this cannot say anything at all.

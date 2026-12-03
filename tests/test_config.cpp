@@ -554,6 +554,9 @@ void test_settings_round_trip() {
     defaults.wii_u_notify_controller_battery = true;
     defaults.wii_u_notify_shader_compiling = false;
     defaults.wii_u_notify_friends = false;
+    // Release unless Nightly is chosen.
+    CHECK(!defaults.nightly_updates);
+    defaults.nightly_updates = true;
     defaults.ds_nickname = "Josh";
     defaults.ds_favorite_color = 7;
     defaults.ds_birth_month = 2;
@@ -566,6 +569,7 @@ void test_settings_round_trip() {
     CHECK(!reloaded.legacy_left_handed);
     CHECK_STR_EQ(reloaded.last_browse_dir, "/tmp/roms");
     CHECK_EQ(reloaded.vsync, false);
+    CHECK(reloaded.nightly_updates);
     CHECK_NEAR(reloaded.stick_deadzone, 0.5f);
     CHECK_EQ(reloaded.default_bilinear_filtering, true);
     CHECK_EQ(reloaded.default_render_scale, 2);

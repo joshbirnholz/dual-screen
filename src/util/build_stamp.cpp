@@ -23,6 +23,14 @@ int build_number() {
 #endif
 }
 
+bool release_build() {
+#if defined(DS_BUILD_RELEASE) && DS_BUILD_RELEASE
+    return true;
+#else
+    return false;
+#endif
+}
+
 void log_build_stamp() {
     const std::string stamp = build_stamp();
     if (stamp.empty()) {
@@ -31,7 +39,8 @@ void log_build_stamp() {
     }
     const int number = build_number();
     log_info("this build is " + stamp +
-             (number > 0 ? ", nightly build " + std::to_string(number) : std::string()));
+             (number > 0 ? std::string(release_build() ? ", release build " : ", nightly build ") + std::to_string(number)
+                         : std::string()));
 }
 
 }  // namespace ds

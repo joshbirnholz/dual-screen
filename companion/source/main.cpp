@@ -1053,6 +1053,7 @@ void Client::start_updater(const AppPaths& paths) {
     if (!backend) return;
     updater_ = std::make_unique<update::Updater>(
         std::move(backend), update::components_for(asset, build_number(), false, update::kNotInstalled));
+    updater_->set_channel(settings_.nightly_updates ? update::Channel::Nightly : update::Channel::Release);
     update_prompt_.set_updater(updater_.get());
     update_prompt_.set_declined_file(path_join(path_join(paths.data_dir, "update"), "declined"));
     // Only a build from CI looks at start-up -- one built by hand is offered
@@ -1687,7 +1688,12 @@ void Client::handle_actions(const std::vector<UiAction>& actions,
             if (!settings_.save(AppPaths::resolve())) log_warn("could not save settings.json");
         }
 #if DS_LOCAL_PLAY
-        if (result.open_updates) {
+        if (result.channel_changed && updater_) {
+            // Checked at once: the other channel's build is offered in
+            // place of the one here.
+            updater_->set_channel(settings_.nightly_updates ? update::Channel::Nightly : update::Channel::Release);
+            update_prompt_.choose();
+        } else if (result.open_updates) {
             update_prompt_.choose();
         } else if (result.open_data_management) {
             open_data_management();

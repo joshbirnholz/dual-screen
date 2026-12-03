@@ -47,6 +47,8 @@ constexpr const char* kPipelineDescription =
 constexpr const char* kThreeDsEmulatorDescription =
     "Azahar for Dualscreen enables more features, such as amiibo, the game's own keyboard and the 3DS cameras.";
 constexpr const char* kAzaharChoices[] = {"Azahar", "Azahar for Dualscreen"};
+constexpr const char* kUpdateChannelDescription = "Nightly builds have new features sooner, but may have more problems.";
+constexpr const char* kUpdateChannelChoices[] = {"Release", "Nightly"};
 constexpr const char* kCameraDescription =
     "The camera games will see through on this device. Automatic will use the first one connected.";
 #if DS_TOUCH_DEVICE
@@ -207,6 +209,7 @@ std::string SettingsScreen::row_label(Row row) const {
         case Row::DiscordStatus: return "Discord Rich Presence";
 #endif
         case Row::QuickStart: return "Quick Start";
+        case Row::UpdateChannel: return "Update Channel";
         case Row::ThreeDsEmulator: return "3DS Emulator";
         case Row::Camera: return "Camera";
 #if DS_REMOTE_START_HOST
@@ -268,6 +271,7 @@ std::string SettingsScreen::row_value(Row row) const {
         case Row::DiscordStatus: return settings_.discord_status ? "On" : "Off";
 #endif
         case Row::QuickStart: return settings_.quick_start ? "On" : "Off";
+        case Row::UpdateChannel: return kUpdateChannelChoices[settings_.nightly_updates ? 1 : 0];
         case Row::ThreeDsEmulator: return kAzaharChoices[settings_.azahar_for_dualscreen ? 1 : 0];
         case Row::Camera:
             if (settings_.camera == peripheral::kCameraOff) return "Off";
@@ -401,8 +405,10 @@ std::vector<SettingsScreen::Item> SettingsScreen::group_items(SettingsGroup grou
                 // Everything Dualscreen keeps up to date, in one place: the
                 // one check for all of it, then each and what it is at, then
                 // a row for each emulator not here yet. No heading: Check
-                // for Updates says what these are. Which Azahar is kept,
-                // first, as it decides what is downloaded below.
+                // for Updates says what these are. The channel and which
+                // Azahar is kept, first, as they decide what is downloaded
+                // below.
+                add(Row::UpdateChannel);
                 if (offers_azahar_choice_) add(Row::ThreeDsEmulator);
                 items.push_back(Item{Item::Kind::CheckUpdates, Row::Count, "Check for Updates"});
                 items.push_back(Item{Item::Kind::Status, Row::Count, "Dualscreen", updates_value_});
@@ -575,6 +581,10 @@ std::vector<std::string> SettingsScreen::focused_choices(int& current) const {
             for (const DsFavoriteColor& color : kDsFavoriteColors) choices.push_back(color.name);
             current = settings_.ds_favorite_color;
             break;
+        case Row::UpdateChannel:
+            choices.assign(std::begin(kUpdateChannelChoices), std::end(kUpdateChannelChoices));
+            current = settings_.nightly_updates ? 1 : 0;
+            break;
         case Row::ThreeDsEmulator:
             choices.assign(std::begin(kAzaharChoices), std::end(kAzaharChoices));
             current = settings_.azahar_for_dualscreen ? 1 : 0;
@@ -682,6 +692,14 @@ void SettingsScreen::choose(int index, SettingsScreenResult& result) {
                                                     : camera_names_[static_cast<std::size_t>(index - 2)];
             if (chosen == settings_.camera) return;
             settings_.camera = chosen;
+            break;
+        }
+        case Row::UpdateChannel: {
+            if (index < 0 || index > 1) return;
+            const bool nightly = index == 1;
+            if (nightly == settings_.nightly_updates) return;
+            settings_.nightly_updates = nightly;
+            result.channel_changed = true;
             break;
         }
         case Row::ThreeDsEmulator: {
@@ -981,6 +999,7 @@ const char* SettingsScreen::row_description(int index) const {
         if (item.row == Row::Vsync) return kVsyncDescription;
         if (item.row == Row::QuickStart) return kQuickStartDescription;
         if (item.row == Row::ThreeDsEmulator) return kThreeDsEmulatorDescription;
+        if (item.row == Row::UpdateChannel) return kUpdateChannelDescription;
         if (item.row == Row::Camera) return kCameraDescription;
 #if DS_TOUCH_DEVICE
         if (item.row == Row::TouchControls) return kTouchControlsDescription;
@@ -1678,6 +1697,7 @@ void SettingsScreen::describe_for_sound(UiSoundView& view) const {
     mix_sound_state(view.rest, settings_.ui_sounds ? 1u : 0u);
     mix_sound_state(view.rest, settings_.discord_status ? 1u : 0u);
     mix_sound_state(view.rest, settings_.azahar_for_dualscreen ? 1u : 0u);
+    mix_sound_state(view.rest, settings_.nightly_updates ? 1u : 0u);
     mix_sound_state(view.rest, std::hash<std::string>{}(settings_.camera));
     mix_sound_state(view.rest, settings_.web_play ? 1u : 0u);
     mix_sound_state(view.rest, static_cast<uint64_t>(tuning_.cpu_mhz));

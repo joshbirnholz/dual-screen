@@ -1,7 +1,9 @@
 # Web Play
 
 Web Play lets other people watch and play a Wii U game from a web browser,
-with nothing to install. Turn it on in **Settings > Wii U > Web Play**. While a
+with nothing to install. It is in Nightly builds only for now (see
+[Update channels](building.md#update-channels)); a Release build has no Web
+Play row. Turn it on in **Settings > Wii U > Web Play**. While a
 Wii U game is running, Dualscreen serves a page at
 
     https://<this computer's address>:8443

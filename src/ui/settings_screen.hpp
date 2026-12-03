@@ -83,6 +83,9 @@ struct SettingsScreenResult {
     // 3DS Emulator was changed: the app downloads the Azahar chosen in place
     // of the one there -- asked first, as a Download row is.
     bool azahar_changed = false;
+    // Update Channel was changed: the app checks the channel chosen at once,
+    // which offers its build in place of the one here.
+    bool channel_changed = false;
 };
 
 // The groups Settings files its rows in, listed down its left-hand side in
@@ -276,6 +279,9 @@ private:
 #endif
         // The recently played games along the foot of the first screen.
         QuickStart,
+        // Release or Nightly, above the updates it decides:
+        // Settings::nightly_updates. Where Dualscreen keeps itself updated.
+        UpdateChannel,
         // Which Azahar plays 3DS games, beside the updates that keep it:
         // Settings::azahar_for_dualscreen. Where Dualscreen keeps the 3DS core.
         ThreeDsEmulator,

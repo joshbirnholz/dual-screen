@@ -463,6 +463,9 @@ DS_BUILD_STAMP := $(DS_GIT_HASH), built $(shell date -u '+%Y-%m-%d %H:%M') UTC
 # Which nightly this is, for the updater -- see cmake/build_stamp.cmake. CI sets
 # DUALSCREEN_BUILD_NUMBER; anywhere else it is 0.
 DS_BUILD_NUMBER := $(or $(strip $(DUALSCREEN_BUILD_NUMBER)),0)
+# And which channel it is for -- see cmake/channel.cmake: release, or nightly
+# when nothing says.
+DS_BUILD_RELEASE := $(if $(filter release,$(strip $(DUALSCREEN_CHANNEL))),1,0)
 
 .PHONY: all clean
 
@@ -503,7 +506,7 @@ endif
 # that changed nothing does not relink for the sake of the stamp.
 .PHONY: stamp
 stamp: | $(BUILD)
-	@printf '#define DS_BUILD_STAMP "%s"\n#define DS_BUILD_NUMBER %s\n' '$(DS_BUILD_STAMP)' '$(DS_BUILD_NUMBER)' > $(BUILD)/ds_build_stamp.h.new
+	@printf '#define DS_BUILD_STAMP "%s"\n#define DS_BUILD_NUMBER %s\n#define DS_BUILD_RELEASE %s\n' '$(DS_BUILD_STAMP)' '$(DS_BUILD_NUMBER)' '$(DS_BUILD_RELEASE)' > $(BUILD)/ds_build_stamp.h.new
 	@if cmp -s $(BUILD)/ds_build_stamp.h.new $(BUILD)/ds_build_stamp.h; then \
 	    rm -f $(BUILD)/ds_build_stamp.h.new; \
 	else \

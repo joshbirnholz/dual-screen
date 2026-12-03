@@ -3,6 +3,13 @@
 # repository's Releases page: the newest build always in the same place, which
 # is what an app checking for updates will look at.
 #
+# Run by hand (Actions > Builds > Run workflow) with the channel set to
+# release, it makes a Release build instead -- every feature held back from
+# Release left out (cmake/channel.cmake) -- and publishes it as the rolling
+# release "release", the repository's latest. Beside it go copies of the
+# newest Cemu and Azahar for Dualscreen builds, which Release keeps instead of
+# their nightlies: the set that was tested together.
+#
 # Each build is its own job and they run side by side. The release is replaced
 # with whichever of them succeeded, so one platform failing does not hold back
 # the others -- the release notes say which are missing.
@@ -20,13 +27,20 @@ on:
       - '**.md'
       - 'docs/**'
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Which channel to build and publish
+        type: choice
+        options: [nightly, release]
+        default: nightly
 
 # One build at a time. A push while one is going waits for it to finish
 # rather than cancelling it -- so what it built, and the caches it saves, are
 # not thrown away -- and only the newest waiting push is kept: older ones are
 # dropped, since the newest has their changes too.
+# A Release waits apart from the nightlies, so a push never drops one.
 concurrency:
-  group: builds-${{ github.ref }}
+  group: builds-${{ github.ref }}-${{ inputs.channel || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
@@ -35,8 +49,12 @@ permissions:
 # Which build each is, compiled into it, for the updater to compare with the
 # newest one -- see src/update/updater.hpp. CMake and switch/Makefile both
 # read it from here.
+# And which channel it is for, which decides what is in it -- see
+# cmake/channel.cmake. CMake, switch/Makefile, Android's Gradle and
+# wup/build-apps.sh read it from here.
 env:
   DUALSCREEN_BUILD_NUMBER: ${{ github.run_number }}
+  DUALSCREEN_CHANNEL: ${{ inputs.channel || 'nightly' }}
 
 jobs:
   steamos:
@@ -324,6 +342,22 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # Release keeps the Cemu and Azahar for Dualscreen that were newest when
+      # it was made, beside its own files -- see version_url() in
+      # src/update/updater.hpp -- each with its version.json renamed.
+      - name: Cemu and Azahar for Dualscreen
+        if: env.DUALSCREEN_CHANNEL == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p forks
+          gh release download nightly -R joshbirnholz/cemu-dualscreen -D forks/cemu \
+            -p 'Cemu-dualscreen-x86_64.AppImage' -p 'Cemu-dualscreen-windows-x64.zip' -p version.json
+          gh release download nightly -R joshbirnholz/azahar-dualscreen -D forks/azahar \
+            -p 'azahar_libretro.so.zip' -p 'azahar_libretro.dll.zip' -p version.json
+          mv forks/cemu/version.json dist/cemu-version.json
+          mv forks/azahar/version.json dist/azahar-version.json
+          mv forks/cemu/* forks/azahar/* dist/
       - name: Describe the build
         run: |
           ls -la dist
@@ -340,10 +374,15 @@ jobs:
           [ -f dist/dualscreen-gamepad.wup ] && [ -f dist/dualscreen-gamepad-motion-setup.wup ] || missing="$missing GamePad"
           short="${GITHUB_SHA::7}"
           cat > dist/version.json <<EOF
-          {"build": ${{ github.run_number }}, "commit": "${GITHUB_SHA}", "branch": "${GITHUB_REF_NAME}", "built": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+          {"build": ${{ github.run_number }}, "channel": "${DUALSCREEN_CHANNEL}", "commit": "${GITHUB_SHA}", "branch": "${GITHUB_REF_NAME}", "built": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
           EOF
+          if [ "$DUALSCREEN_CHANNEL" = release ]; then
+            channel_name=Release
+          else
+            channel_name=Nightly
+          fi
           {
-            echo "Build ${{ github.run_number }}, from ${short} on ${GITHUB_REF_NAME}."
+            echo "$channel_name build ${{ github.run_number }}, from ${short} on ${GITHUB_REF_NAME}."
             echo
             echo "- **SteamOS**: \`dualscreen-steamos.tar.gz\` -- unpack it anywhere and add \`dualscreen\` to Steam."
             echo "- **Windows**: \`dualscreen-windows.zip\` -- unzip it anywhere and run \`dualscreen.exe\` in its Dualscreen folder, or add it to Steam."
@@ -353,6 +392,10 @@ jobs:
             echo "- **Wii U GamePad**: \`dualscreen-gamepad.wup\` -- copy to \`/apps/dualscreen.wup\` using the Homebrew Menu's FTP server. Receiver only; joins games on a desktop host."
             echo "- **GamePad motion diagnostics (optional)**: \`dualscreen-gamepad-motion-setup.wup\` -- optional troubleshooting utility; the main GamePad app reads its factory motion values automatically, without a calibration file."
             echo "SteamOS and Windows downloads include the GamePad encoder module; no separate host build is needed."
+            if [ "$DUALSCREEN_CHANNEL" = release ]; then
+              echo
+              echo "Also here: the Cemu and Azahar for Dualscreen builds this release goes with, which Dualscreen downloads itself."
+            fi
             if [ "${{ needs.android.result }}" = "success" ] && [ "${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" != "true" ]; then
               echo
               echo "The APK is signed with a key made for this build alone: it will not install over another build."
@@ -362,31 +405,40 @@ jobs:
               echo "Not in this build, because it failed:$missing."
             fi
           } > notes.md
-      - name: Replace the nightly release
+      - name: Replace the release
         env:
           GH_TOKEN: ${{ github.token }}
         # Replaced in place rather than deleted and made again, which left
         # nothing to download for the half minute between -- an update asked
         # for then was told the release was not there. version.json goes up
         # last, so the apps are offered a build only once all of it is up.
+        # The tag is the channel's: "nightly", a pre-release, or "release",
+        # the repository's latest.
         run: |
-          title="Nightly build ${{ github.run_number }}"
-          if gh release view nightly -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          tag="$DUALSCREEN_CHANNEL"
+          if [ "$tag" = release ]; then
+            title="Release build ${{ github.run_number }}"
+            kind="--latest --prerelease=false"
+          else
+            title="Nightly build ${{ github.run_number }}"
+            kind="--prerelease --latest=false"
+          fi
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             for file in dist/*; do
               case "$(basename "$file")" in version.json|dualscreen-gamepad.json) continue ;; esac
-              gh release upload nightly "$file" --clobber -R "$GITHUB_REPOSITORY"
+              gh release upload "$tag" "$file" --clobber -R "$GITHUB_REPOSITORY"
             done
             # A build that failed this time has no file here, not last time's.
-            for name in $(gh release view nightly -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'); do
-              [ -f "dist/$name" ] || gh release delete-asset nightly "$name" --yes -R "$GITHUB_REPOSITORY"
+            for name in $(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'); do
+              [ -f "dist/$name" ] || gh release delete-asset "$tag" "$name" --yes -R "$GITHUB_REPOSITORY"
             done
             if [ -f dist/dualscreen-gamepad.json ]; then
-              gh release upload nightly dist/dualscreen-gamepad.json --clobber -R "$GITHUB_REPOSITORY"
+              gh release upload "$tag" dist/dualscreen-gamepad.json --clobber -R "$GITHUB_REPOSITORY"
             fi
-            gh release upload nightly dist/version.json --clobber -R "$GITHUB_REPOSITORY"
-            gh release edit nightly -R "$GITHUB_REPOSITORY" --prerelease --title "$title" --notes-file notes.md
+            gh release upload "$tag" dist/version.json --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$tag" -R "$GITHUB_REPOSITORY" $kind --title "$title" --notes-file notes.md
           else
-            gh release create nightly dist/* -R "$GITHUB_REPOSITORY" \
-              --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+            gh release create "$tag" dist/* -R "$GITHUB_REPOSITORY" \
+              $kind --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
           fi
