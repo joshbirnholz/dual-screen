@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(dualscreen LANGUAGES C CXX VERSION 0.1.0)
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -149,6 +152,7 @@ endif()
 
 set(DUALSCREEN_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_stamp.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/peripherals.cmake)
 dualscreen_stamp_build("${CMAKE_CURRENT_SOURCE_DIR}/src/util/build_stamp.cpp")
 
 # A host-rendered keyboard: LVGL handles editing/keymaps, Dualscreen draws it.
@@ -177,6 +181,12 @@ add_library(dualscreen_core STATIC
     src/video/videotoolbox_decoder.cpp
     src/video/mediacodec_decoder.cpp
     src/video/video_encoder.cpp
+    src/peripheral/amiibo_io.cpp
+    src/peripheral/client_peripherals.cpp
+    src/peripheral/client_peripherals_desktop.cpp
+    src/peripheral/client_peripherals_android.cpp
+    src/net/peripheral_protocol.cpp
+    src/net/host_peripherals.cpp
     src/config/game_config.cpp
     src/config/mapping_json.cpp
     src/config/mapping_profiles.cpp
@@ -302,6 +312,7 @@ if(APPLE)
     target_link_libraries(dualscreen_core PUBLIC "-framework CoreFoundation"
         "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox")
 endif()
+dualscreen_link_peripherals(dualscreen_core)
 
 # PUBLIC so that anything linking the core -- the companion client included --
 # compiles the same headers against the same answer about whether there is a
@@ -318,6 +329,7 @@ if(DUALSCREEN_WEB_PLAY)
     target_sources(dualscreen_core PRIVATE
         src/net/web_play_server.cpp
         src/net/web_play_host.cpp
+        src/net/web_peripherals.cpp
         src/net/web_tls.cpp)
     target_link_libraries(dualscreen_core PRIVATE mbedtls mbedx509 mbedcrypto)
     target_compile_definitions(dualscreen_core PUBLIC DS_WEB_PLAY=1)
@@ -392,6 +404,7 @@ add_executable(dualscreen-companion
     ${BEZEL_SOURCES}
     ${DUALSCREEN_COMPANION_SOURCES}
 )
+dualscreen_link_peripherals(dualscreen-companion)
 # It plays nothing here, so it has no Remote Start service to offer in its
 # Settings -- see settings_screen.hpp.
 target_compile_definitions(dualscreen-companion PRIVATE DS_REMOTE_START_HOST=0)

@@ -438,6 +438,7 @@ AppOptions parse_command_line(int argc, char** argv) {
 // ---------------------------------------------------------------------------
 
 struct App::Impl {
+    int camera_source=0;
     enum class State {
         Playing,
         Menu,
@@ -4103,7 +4104,7 @@ void App::Impl::show_steam_keyboard(bool typing) {
 
 void App::Impl::service_gamepad_amiibo() {
     if(!host_session) return;
-    const bool connected=host_session->is_gamepad_companion() && external_source && external_source->running();
+    const bool connected=host_session->companion_nfc_supported() && external_source && external_source->running();
     const bool reading=connected && external_source->amiibo_supported() && external_source->amiibo_reading()==ExternalAmiiboReading::Amiibo &&
         state==State::Playing && !wii_u_paused && !menu_waiting_for_pause;
     const auto now=std::chrono::steady_clock::now();
@@ -4157,7 +4158,7 @@ void App::Impl::service_gamepad_amiibo() {
         const char* message=nfc_state==DSWN_KERNEL?"Update the GamePad Homebrew Menu for NFC scanning.":
             nfc_state==DSWN_APP?"Update the GamePad app for NFC scanning.":
             nfc_state==DSWN_OTHER_TAG?"That figure isn't an amiibo.":
-            nfc_state==DSWN_OPEN_ERROR?"The GamePad NFC reader couldn't be opened.":"The figure couldn't be read. Lift it and try again.";
+            nfc_state==DSWN_OPEN_ERROR?"The companion's NFC reader couldn't be opened.":"The figure couldn't be read. Lift it and try again.";
         show_corner_notice(message); log_warn(message);
     }
     gamepad_nfc_notice_state=nfc_state;
@@ -4177,8 +4178,8 @@ void App::Impl::service_gamepad_amiibo() {
                 physical_amiibo_path=path; physical_amiibo_before=tag;
                 const bool physical=external_source->amiibo_write_supported() && host_session->gamepad_nfc_write_supported() && dswn_standard(tag.data());
                 external_source->scan_amiibo(path,physical); amiibo_scanning=true;
-                amiibo_sent_at=now; pending_amiibo_name="GamePad scan";
-                log_info("amiibo: holding the GamePad's physical NFC scan to the game");
+                amiibo_sent_at=now; pending_amiibo_name="Companion scan";
+                log_info("amiibo: holding the companion's physical NFC scan to the game");
             } else { log_warn(error); show_corner_notice(error); }
         }
     }
@@ -6806,7 +6807,11 @@ bool App::Impl::open_core(const std::string& rom_path, std::string* error,
 
     source.reset(new LibretroCoreScreenSource());
     source->set_microphone_callback([this](int16_t* samples,std::size_t frames,uint32_t rate) {
-        return host_session ? host_session->read_gamepad_microphone(samples,frames,rate) : 0;
+        if(host_session && host_session->companion_microphone_supported()) return host_session->read_gamepad_microphone(samples,frames,rate);
+#if DS_WEB_PLAY
+        if(web_play) return web_play->read_microphone(samples,frames,rate);
+#endif
+        return 0;
     });
     source->set_audio_callback([this](const int16_t* samples, std::size_t frames) {
         if (sound_plays_here()) {
@@ -9540,23 +9545,52 @@ int App::run(const AppOptions& options) {
             const uint64_t poll_began_us = steady_micros();
             impl.host_session->poll(network_now);
             impl.settings_screen->set_gamepad_brightness(impl.host_session->gamepad_brightness());
-            if (impl.source) impl.source->set_gamepad_microphone(impl.host_session->is_gamepad_companion());
+            bool remote_microphone=impl.host_session->companion_microphone_supported();
+#if DS_WEB_PLAY
+            remote_microphone=remote_microphone || (impl.web_play && impl.web_play->microphone_supported());
+#endif
+            if (impl.source) impl.source->set_gamepad_microphone(remote_microphone);
             if (impl.external_source && impl.external_source->microphone_supported()) {
-                const bool connected=impl.host_session->is_gamepad_companion();
-                int16_t samples[1600];
-                const int count=connected ? impl.host_session->read_gamepad_microphone(samples,1600,32000) : 0;
-                impl.external_source->send_microphone(connected,samples,static_cast<std::size_t>(count));
+                int16_t samples[1600]; int count=0;
+                if(impl.host_session->companion_microphone_supported()) count=impl.host_session->read_gamepad_microphone(samples,1600,32000);
+#if DS_WEB_PLAY
+                else if(impl.web_play) count=impl.web_play->read_microphone(samples,1600,32000);
+#endif
+                impl.external_source->send_microphone(remote_microphone,samples,static_cast<std::size_t>(count));
             }
             if(impl.external_source && impl.external_source->camera_supported()) {
-                const bool wanted=impl.external_source->camera_wanted() && impl.host_session->gamepad_camera_supported();
-                impl.host_session->set_gamepad_camera(wanted,impl.external_source->camera_restart());
-                if(wanted) {
-                    std::vector<ExternalCameraFrame> frames; impl.host_session->take_gamepad_camera(frames);
+                const bool wanted=impl.external_source->camera_wanted();
+                const bool native=impl.host_session->gamepad_camera_supported();
+                const uint32_t restart=impl.external_source->camera_restart();
+                impl.host_session->set_gamepad_camera(wanted && native,restart);
+                int source=wanted && native?1:0;
+#if DS_WEB_PLAY
+                if(impl.web_play) {
+                    const bool web=wanted && !native && impl.web_play->camera_supported();
+                    impl.web_play->set_camera_request(web,restart); if(web) source=2;
+                }
+#endif
+                if(source!=impl.camera_source) { impl.external_source->send_camera(false,{}); impl.camera_source=source; }
+                if(source) {
+                    std::vector<ExternalCameraFrame> frames;
+                    if(source==1) impl.host_session->take_gamepad_camera(frames);
+#if DS_WEB_PLAY
+                    else if(impl.web_play) impl.web_play->take_camera(frames);
+#endif
                     for(const auto& frame:frames) if(!impl.external_source->send_camera(true,frame)) {
-                        impl.host_session->recover_gamepad_camera(); break;
+                        if(source==1) impl.host_session->recover_gamepad_camera();
+#if DS_WEB_PLAY
+                        else if(impl.web_play) impl.web_play->recover_camera();
+#endif
+                        break;
                     }
                 } else impl.external_source->send_camera(false,{});
-            } else impl.host_session->set_gamepad_camera(false,0);
+            } else {
+                impl.host_session->set_gamepad_camera(false,0); impl.camera_source=0;
+#if DS_WEB_PLAY
+                if(impl.web_play) impl.web_play->set_camera_request(false,0);
+#endif
+            }
             impl.service_gamepad_amiibo();
             impl.pass_times.network_us += steady_micros() - poll_began_us;
 

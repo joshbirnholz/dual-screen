@@ -763,6 +763,9 @@ void HostSession::refresh_beacon() {
 }
 
 void HostSession::drop_companion(const std::string& reason) {
+    companion_peripheral_capabilities_=0; peripheral_request_={1,0}; remote_camera_.clear(); remote_waiting_key_=true;
+    remote_tag_.clear(); remote_nfc_state_=0; remote_write_id_=0; remote_write_state_=DSWN_WRITE_IDLE; remote_microphone_until_=0;
+    { std::lock_guard<std::mutex> lock(remote_microphone_mutex_); remote_microphone_.clear(); remote_microphone_phase_=0; }
     gamepad_motion_ = {};
     gamepad_.reset();
     gamepad_layout_.reset(); gamepad_placements_.clear();
@@ -982,6 +985,7 @@ void HostSession::handle_message(MessageType type, const std::vector<uint8_t>& p
             companion_name_ = hello.device_name.empty() ? "companion" : hello.device_name;
             companion_accepts_video_ = hello.accepts_video;
             companion_has_pointer_ = hello.has_pointer;
+            companion_peripheral_capabilities_=hello.peripheral_capabilities;
             handshake_done_ = true;
             // Fresh for this companion; see session_token_'s own comment. The
             // companion's own address on the media channel is not known yet --
@@ -1053,6 +1057,9 @@ void HostSession::handle_message(MessageType type, const std::vector<uint8_t>& p
             }
             break;
         }
+        case MessageType::PeripheralData:
+            if(handshake_done_ && !gamepad_) handle_peripheral_data(payload);
+            break;
         case MessageType::Battery: {
             BatteryMessage battery;
             if (decode_battery(payload.data(), payload.size(), battery)) {
@@ -1362,6 +1369,11 @@ void HostSession::handle_media_datagram(MessageType type, const uint8_t* payload
 }
 
 void HostSession::poll(uint64_t now_ms) {
+    if(has_companion() && !gamepad_) {
+        const bool microphone=remote_microphone_until_.load()>monotonic_millis();
+        const auto flags=static_cast<uint8_t>((peripheral_request_.wanted&~PeripheralMicrophone)|(microphone?PeripheralMicrophone:0));
+        if(flags!=peripheral_request_.wanted) { peripheral_request_.wanted=flags; publish_peripheral_request(); }
+    }
     poll_gamepad();
     announcer_.poll(now_ms);
     // Before any ack below is matched against the pictures in flight.
@@ -3072,7 +3084,21 @@ void HostSession::publish_screens(const ScreenPixels& top,
 
 namespace ds::net {
 int HostSession::read_gamepad_microphone(int16_t* samples,std::size_t frames,uint32_t rate) {
-    return gamepad_ && has_companion() ? gamepad_->microphone(samples,frames,rate) : 0;
+    if(gamepad_ && has_companion()) return gamepad_->microphone(samples,frames,rate);
+    if(!companion_microphone_supported() || !samples || !frames || frames>192000 || rate<8000 || rate>192000) return 0;
+    remote_microphone_until_=monotonic_millis()+150;
+    std::lock_guard<std::mutex> lock(remote_microphone_mutex_);
+    std::size_t count=0; const double step=32000.0/rate;
+    while(count<frames) {
+        const auto at=static_cast<std::size_t>(remote_microphone_phase_);
+        if(at+1>=remote_microphone_.size()) break;
+        const auto t=remote_microphone_phase_-at;
+        samples[count++]=static_cast<int16_t>(remote_microphone_[at]*(1-t)+remote_microphone_[at+1]*t);
+        remote_microphone_phase_+=step;
+    }
+    const auto used=std::min(static_cast<std::size_t>(remote_microphone_phase_),remote_microphone_.size());
+    for(std::size_t i=0;i<used;++i) remote_microphone_.pop_front();
+    remote_microphone_phase_-=used; return static_cast<int>(count);
 }
 void HostSession::publish_gamepad_overlay(const void* rgba,int width,int height) {
     if(is_gamepad_companion()) gamepad_->overlay(rgba,width,height);

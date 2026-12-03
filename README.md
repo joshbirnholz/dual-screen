@@ -34,6 +34,10 @@ controller or touch, and looks and feels like a console's own menus.
   GamePad, host and Cemu builds. Press the GamePad's TV button, in a game or on
   Home, for a TV remote that works with most TV brands. The GamePad app offers
   its own updates after a background check after a one-time installation of v0.8.13. Download its homebrew app from the [nightly release](https://github.com/joshbirnholz/dual-screen/releases/tag/nightly); SteamOS and Windows hosts include support. See [GamePad setup](wup/README.md).
+- **Companion camera, microphone and amiibo.** Supported phones, computers and
+  Web Play browsers can supply camera and microphone input. NFC-capable iPhones
+  and Android phones can read physical amiibo and verify saves written back to
+  the figure. See [device support and setup](docs/guide.md#camera-microphone-and-amiibo-from-other-companions).
 - **Start games from the other device.** With Remote Start on, a PC or a
   Steam Deck can be woken up and told to start a game from your handheld,
   with nobody sitting at it. Your recent games appear on the home screen.

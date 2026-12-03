@@ -175,6 +175,9 @@ bool WebSocketReader::feed(const uint8_t* data, std::size_t size, std::vector<Me
 
 struct WebPlayServer::Viewer {
     uint32_t id = 0;
+    uint32_t peripheral_capabilities=0;
+    PeripheralRequestMessage peripheral_request;
+    std::deque<PeripheralDataMessage> peripheral_data;
     SecureStream stream;
     std::string address;
     std::vector<uint8_t> inbox;
@@ -434,6 +437,7 @@ void WebPlayServer::handle_message(Viewer& viewer, const WebSocketReader::Messag
                 if (name.empty()) name = "Guest";
                 const bool first = !viewer.joined;
                 viewer.name = name;
+                viewer.peripheral_capabilities=json.contains("peripherals") && json["peripherals"].is_number_unsigned()?json["peripherals"].get<uint32_t>()&3u:0;
                 viewer.joined = true;
                 want_keyframes(viewer);
                 viewer.menu_owed = menu_open_;
@@ -489,6 +493,14 @@ void WebPlayServer::handle_message(Viewer& viewer, const WebSocketReader::Messag
         }
         case 2: {
             const std::vector<uint8_t>& data = message.data;
+            if(!data.empty() && data[0]==static_cast<uint8_t>(WebMessage::Peripherals)) {
+                PeripheralDataMessage packet;
+                if(!viewer.joined || viewer.screen!=ScreenId::Bottom || !decode_peripheral_data(data.data()+1,data.size()-1,packet) || packet.generation!=viewer.peripheral_request.generation) return;
+                const uint8_t needed=packet.kind==PeripheralKind::Camera?PeripheralCamera:packet.kind==PeripheralKind::Microphone?PeripheralMicrophone:packet.kind==PeripheralKind::State?packet.flags:0;
+                if(!needed || (needed&~3u) || !(viewer.peripheral_request.wanted&needed)) return;
+                if(viewer.peripheral_data.size()>=8) viewer.peripheral_data.pop_front();
+                viewer.peripheral_data.push_back(std::move(packet)); return;
+            }
             if (data.size() >= 6 && data[0] == static_cast<uint8_t>(WebMessage::Touch)) {
                 viewer.touching = data[1] != 0;
                 viewer.touch_x = static_cast<uint16_t>(data[2] | (data[3] << 8));
@@ -552,6 +564,7 @@ std::vector<WebViewer> WebPlayServer::viewers() const {
         if (!viewer->joined || viewer->finished) continue;
         WebViewer view;
         view.id = viewer->id;
+        view.peripheral_capabilities=viewer->peripheral_capabilities;
         view.name = viewer->name;
         view.address = viewer->address;
         view.screen = viewer->screen;
@@ -583,6 +596,8 @@ void WebPlayServer::set_viewer_screen(uint32_t id, ScreenId screen) {
         if (viewer->id != id || viewer->screen == screen) continue;
         viewer->screen = screen;
         viewer->touching = false;
+        viewer->peripheral_data.clear();
+        if(screen!=ScreenId::Bottom && viewer->peripheral_request.wanted) set_peripheral_request(id,{viewer->peripheral_request.generation,0});
         want_keyframes(*viewer);
         if (viewer->websocket) {
             const std::string text = nlohmann::json{{"type", "screen"}, {"screen", screen_word(screen)}}.dump();
@@ -725,6 +740,23 @@ std::size_t WebPlayServer::pending_bytes(uint32_t id) const {
         if (viewer->id == id) return viewer->stream.pending_bytes();
     }
     return 0;
+}
+
+void WebPlayServer::set_peripheral_request(uint32_t id,const PeripheralRequestMessage& value) {
+    for(auto& viewer:viewers_) if(viewer->id==id && viewer->joined) {
+        auto request=value;
+        request.wanted&=static_cast<uint8_t>(viewer->peripheral_capabilities&3u);
+        if(viewer->screen!=ScreenId::Bottom) request.wanted=0;
+        if(viewer->peripheral_request.generation==request.generation && viewer->peripheral_request.wanted==request.wanted) return;
+        viewer->peripheral_request=request; viewer->peripheral_data.clear();
+        send_text(id,nlohmann::json({{"type","peripherals"},{"generation",request.generation},{"wanted",request.wanted}}).dump()); return;
+    }
+}
+bool WebPlayServer::take_peripheral_data(uint32_t id,PeripheralDataMessage& out) {
+    for(auto& viewer:viewers_) if(viewer->id==id && !viewer->peripheral_data.empty()) {
+        out=std::move(viewer->peripheral_data.front()); viewer->peripheral_data.pop_front(); return true;
+    }
+    return false;
 }
 
 }  // namespace ds::net

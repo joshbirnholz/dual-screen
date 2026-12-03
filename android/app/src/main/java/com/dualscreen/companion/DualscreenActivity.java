@@ -43,6 +43,21 @@ public class DualscreenActivity extends SDLActivity {
 
     private WifiManager.MulticastLock multicastLock;
     private WifiManager.WifiLock wifiLock;
+    private ClientPeripherals peripherals;
+    private synchronized ClientPeripherals peripherals() {
+        if(peripherals==null) peripherals=new ClientPeripherals(this);
+        return peripherals;
+    }
+    public int peripheralCapabilities() { return peripherals().capabilities(); }
+    public void setPeripheralRequest(int flags,int generation,int nfcGeneration) { peripherals().request(flags,generation,nfcGeneration); }
+    public void peripheralKeyframe() { peripherals().keyframe(); }
+    public void writePeripheralTag(int id,long epoch,byte[] before,byte[] after) { peripherals().write(id,epoch,before,after); }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results) {
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==ClientPeripherals.PERMISSIONS && peripherals!=null) peripherals.permissionResult();
+    }
+    @Override protected void onPause() { if(peripherals!=null) peripherals.active(false); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); if(peripherals!=null) peripherals.active(true); }
 
     @Override
     protected String[] getLibraries() {
@@ -398,6 +413,7 @@ public class DualscreenActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        if(peripherals!=null) peripherals.close();
         if (multicastLock != null && multicastLock.isHeld()) {
             multicastLock.release();
         }

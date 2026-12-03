@@ -340,7 +340,8 @@ void test_a_computer_is_remembered_and_woken() {
     // A search told of the tokens file asks that computer directly, at the
     // address it last answered from -- how an iPhone, which may not
     // broadcast, finds it again.
-    CHECK(!remembered.empty() && remembered[0].address == "127.0.0.1");
+    // Broadcast and direct replies race; keep the address that actually answered.
+    CHECK(!remembered.empty() && remembered[0].address == hosts[0].address);
     LaunchSearch remembering;
     remembering.query_port = kWakeQueryPort;
     remembering.remembered_in = tokens;

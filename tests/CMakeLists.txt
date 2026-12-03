@@ -624,3 +624,7 @@ add_executable(gamepad_host_driver gamepad_host_driver.cpp)
 target_link_libraries(gamepad_host_driver PRIVATE dualscreen_core)
 add_executable(gamepad_remote_host_driver gamepad_remote_host_driver.cpp)
 target_link_libraries(gamepad_remote_host_driver PRIVATE dualscreen_core)
+
+dualscreen_add_test(test_peripherals)
+# Opens a host session on the usual port, like test_session.
+set_tests_properties(test_peripherals PROPERTIES RESOURCE_LOCK dualscreen_ports)

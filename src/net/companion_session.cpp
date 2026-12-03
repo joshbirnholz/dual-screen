@@ -1,4 +1,5 @@
 #include "net/companion_session.hpp"
+#include "peripheral/client_peripherals.hpp"
 
 #include <algorithm>
 #include <random>
@@ -135,6 +136,7 @@ bool CompanionSession::begin_search(const std::string& device_name,
 }
 
 void CompanionSession::connect_to(DiscoveredHost host) {
+    peripheral::client().stop();
     // Whatever is still reading for the last session stops before anything
     // it reads is started again.
     stop_receiver();
@@ -314,6 +316,7 @@ void CompanionSession::owe_another_attempt(const std::string& reason) {
 }
 
 void CompanionSession::disconnect() {
+    peripheral::client().stop();
     if (stream_.open()) {
         std::vector<uint8_t> bye;
         encode_bye(bye);
@@ -456,6 +459,7 @@ std::string CompanionSession::other_device() const {
 }
 
 void CompanionSession::fail(const std::string& said, const std::string& why) {
+    peripheral::client().stop();
     stream_.close();
     retry_connect_ = false;
     retry_connect_at_ms_ = 0;
@@ -570,6 +574,16 @@ void CompanionSession::fail(const std::string& said, const std::string& why) {
 
 void CompanionSession::handle_message(MessageType type, const std::vector<uint8_t>& payload) {
     switch (type) {
+        case MessageType::PeripheralRequest: {
+            PeripheralRequestMessage request;
+            if(status_==Status::Connected && decode_peripheral_request(payload.data(),payload.size(),request)) peripheral::client().request(request);
+            break;
+        }
+        case MessageType::PeripheralWrite: {
+            PeripheralWriteMessage request;
+            if(status_==Status::Connected && (peripheral::client().capabilities()&PeripheralNfcWrite) && decode_peripheral_write(payload.data(),payload.size(),request)) peripheral::client().write(request);
+            break;
+        }
         case MessageType::Welcome: {
             WelcomeMessage welcome;
             if (!decode_welcome(payload.data(), payload.size(), welcome)) {
@@ -1621,6 +1635,12 @@ void CompanionSession::poll(uint64_t now_ms) {
 
     if (status_ == Status::Connected) {
         report_stream(now_ms);
+        PeripheralDataMessage packet;
+        for(int budget=0;budget<4 && stream_.pending_bytes()<128*1024;++budget) {
+            if(!peripheral::client().take(packet)) break;
+            std::vector<uint8_t> wire; encode_peripheral_data(packet,wire); stream_.send(wire);
+            if(packet.kind==PeripheralKind::Camera) break;
+        }
     }
 
     std::string error;
@@ -1684,6 +1704,7 @@ void CompanionSession::poll(uint64_t now_ms) {
         // answer "no video" out of a device that decodes video perfectly well.
         hello.accepts_video = video::can_decode();
         hello.has_pointer = device_has_pointer();
+        hello.peripheral_capabilities=peripheral::client().capabilities();
         std::vector<uint8_t> out;
         encode_hello(hello, out);
         stream_.send(out);

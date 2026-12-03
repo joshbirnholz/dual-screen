@@ -19,6 +19,7 @@
 #include "net/gamepad_motion.hpp"
 #include "util/battery.hpp"
 #include "net/protocol.hpp"
+#include "net/peripheral_protocol.hpp"
 #include "net/transport.hpp"
 #include "video/video_encoder.hpp"
 
@@ -413,19 +414,21 @@ public:
     void set_gamepad_keyboard(bool open) { gamepad_keyboard_open_=open; }
     bool streams_gamepad_menu() const { return gamepad_ && has_companion() && (shared_.menu_open || shared_.settings_open); }
     int read_gamepad_microphone(int16_t* samples, std::size_t frames, uint32_t rate);
+    bool companion_microphone_supported() const { return is_gamepad_companion() || (has_companion() && (companion_peripheral_capabilities_&PeripheralMicrophone)); }
+    bool companion_nfc_supported() const { return is_gamepad_companion() || (has_companion() && (companion_peripheral_capabilities_&PeripheralNfc)); }
     bool gamepad_camera_supported() const {
         wupstream_input_t input{};
-        return is_gamepad_companion() && gamepad_->input(input) && input.receiver_version>=10;
+        return (is_gamepad_companion() && gamepad_->input(input) && input.receiver_version>=10) || (has_companion() && (companion_peripheral_capabilities_&PeripheralCamera));
     }
-    void set_gamepad_camera(bool wanted,uint32_t restart) { if(gamepad_) gamepad_->set_camera(wanted,restart); }
-    void recover_gamepad_camera() { if(gamepad_) gamepad_->recover_camera(); }
-    void take_gamepad_camera(std::vector<ExternalCameraFrame>& frames) { if(gamepad_) gamepad_->take_camera(frames); }
-    void set_gamepad_nfc(bool wanted) { if(gamepad_) gamepad_->set_nfc(wanted); }
-    bool take_gamepad_nfc(std::vector<uint8_t>& tag) { return gamepad_ && gamepad_->take_nfc(tag); }
-    int gamepad_nfc_status() const { return gamepad_?gamepad_->nfc_status():0; }
-    bool gamepad_nfc_write_supported() const { wupstream_input_t input{}; return is_gamepad_companion() && gamepad_->input(input) && input.receiver_version>=DSWN_WRITE_RECEIVER; }
-    void set_gamepad_nfc_write(uint32_t id,const std::vector<uint8_t>& before={},const std::vector<uint8_t>& after={}) { if(gamepad_) gamepad_->set_nfc_write(id,before,after); }
-    int gamepad_nfc_write_status() const { return gamepad_?gamepad_->nfc_write_status():DSWN_WRITE_FAILED; }
+    void set_gamepad_camera(bool wanted,uint32_t restart);
+    void recover_gamepad_camera();
+    void take_gamepad_camera(std::vector<ExternalCameraFrame>& frames);
+    void set_gamepad_nfc(bool wanted);
+    bool take_gamepad_nfc(std::vector<uint8_t>& tag);
+    int gamepad_nfc_status() const { return gamepad_?gamepad_->nfc_status():remote_nfc_state_; }
+    bool gamepad_nfc_write_supported() const { wupstream_input_t input{}; return (is_gamepad_companion() && gamepad_->input(input) && input.receiver_version>=DSWN_WRITE_RECEIVER) || (has_companion() && (companion_peripheral_capabilities_&PeripheralNfcWrite)); }
+    void set_gamepad_nfc_write(uint32_t id,const std::vector<uint8_t>& before={},const std::vector<uint8_t>& after={});
+    int gamepad_nfc_write_status() const { return gamepad_?gamepad_->nfc_write_status():remote_write_state_; }
     BatteryReading gamepad_battery() const;
     // The connected companion's battery: the GamePad's own, or what a
     // companion device said of its own (MessageType::Battery). Nothing from a
@@ -469,6 +472,18 @@ public:
     void publish_pad_ping(uint32_t pad, uint16_t ms);
 
 private:
+    void publish_peripheral_request();
+    void handle_peripheral_data(const std::vector<uint8_t>& payload);
+    uint32_t companion_peripheral_capabilities_=0,remote_camera_restart_=0,remote_write_id_=0;
+    PeripheralRequestMessage peripheral_request_{1,0};
+    std::vector<ExternalCameraFrame> remote_camera_;
+    bool remote_waiting_key_=true;
+    std::mutex remote_microphone_mutex_;
+    std::deque<int16_t> remote_microphone_;
+    double remote_microphone_phase_=0;
+    std::atomic<uint64_t> remote_microphone_until_{0};
+    std::vector<uint8_t> remote_tag_;
+    int remote_nfc_state_=0,remote_write_state_=DSWN_WRITE_IDLE;
     void refresh_beacon();
     void drop_companion(const std::string& reason);
     void handle_message(MessageType type, const std::vector<uint8_t>& payload);
