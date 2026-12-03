@@ -348,3 +348,25 @@ Updated builds negotiate `kExternalFeatureCamera`. Cemu sends `CameraWanted` onl
 Cemu decodes on a dedicated worker with the existing ih264d dependency. The CAM callback copies the newest NV12 picture into the game’s linear surface, respecting dimensions, padded pitch and buffer size; an unavailable camera supplies black. Capture closes with the final CAMClose or GamePad disconnect. Missing dependent frames, overwritten slots, bounded-queue overflow and decode errors request a new independent frame. Camera recovery does not restart the game video decoder.
 
 `DualscreenCameraSmoke` in the Cemu fork decodes generated keyframe/dependent-frame fixtures made by `wup/tests/generate_camera_fixture.c`, through the actual camera packet reconstruction code. It checks pixel values, target pitch/resizing/bounds, missing-key recovery and disconnect behavior. Both Cemu release jobs run it. Dualscreen’s Linux integration checks cover capture requests, shared-slot overwrite recovery, continued control messages and compatibility with older native clients. Physical capture still needs a real-device test.
+
+## Real Wii Remotes
+
+Cemu reads paired Wii Remotes itself, through its Wiimote API (SDL's hidapi,
+and BlueZ L2CAP on Linux), and with `kExternalFeatureRealWiimotes` it tells
+Dualscreen about them: `RealWiimotes` lists every connected remote (an id that
+lasts while it stays connected, its attachment, MotionPlus, buttons and Nunchuk
+stick), sent whenever any of that changes. Dualscreen makes each one a pad of
+the host's (ids from `kRealWiimotePadIdBase`, see `src/input/real_wiimotes.hpp`)
+so it lines up in Controls and Change Order and moves the menus, and answers
+with `RealWiimotePlayers`: the remote each player is, by id. Cemu plugs that
+remote into the player as a `NativeWiimoteController` (HOME unmapped, the type
+from its attachment, MotionPlus device types when it has one, its lights set to
+the player) instead of the player's DualScreen controller, and ignores type
+changes for it; taken out, the player is fed by its DualScreen controller again.
+The fork polls the remotes on a 16 ms UI timer (`DualscreenRequests.cpp`).
+
+Outside a Wii U game Dualscreen reads the remotes' buttons itself with
+`SDL_hid_*` (`RealWiimoteReader`) and closes them as soon as a Wii U game's
+Cemu is running. Both sides turn SDL's own HIDAPI Wii driver off, and on Linux
+Dualscreen skips the kernel `hid-wiimote` driver's pads, so nothing else sets
+the remotes' report mode.

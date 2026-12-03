@@ -1430,6 +1430,57 @@ void test_what_the_game_is_looking_for_crosses() {
     }
 }
 
+// Real Wii Remotes the game reads itself: every one, as it is, to this end,
+// and which player each is, back.
+void test_real_wiimotes_cross_and_are_given_players() {
+    ExternalFrameLink link;
+    ExternalFrameProducer producer;
+    ExternalStreamInfo info = wii_u_info();
+    info.features = kExternalFeatureOverlay | kExternalFeatureRealWiimotes;
+    if (!bring_up(link, producer, info)) return;
+    CHECK(link.real_wiimotes_supported());
+    CHECK(link.real_wiimotes().empty());
+    auto wait_for = [&](auto&& arrived) {
+        const auto give_up_at = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (std::chrono::steady_clock::now() < give_up_at) {
+            bool reset = false;
+            std::string error;
+            CHECK(producer.poll(reset, &error));
+            std::string link_error;
+            CHECK(link.poll(&link_error));
+            if (arrived()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    };
+    ExternalRealWiimote first;
+    first.id = 7;
+    first.buttons = 1u << static_cast<unsigned>(ExternalButton::RemoteA);
+    ExternalRealWiimote second;
+    second.id = 9;
+    second.attachment = ExternalRealWiimote::Attachment::Nunchuk;
+    second.motion_plus = true;
+    second.buttons = 1u << static_cast<unsigned>(ExternalButton::NunchukZ);
+    second.stick_x = -32767;
+    second.stick_y = 12345;
+    producer.send_real_wiimotes({first, second});
+    CHECK_MSG(wait_for([&]() { return link.real_wiimotes().size() == 2; }), "the Wii Remotes never arrived");
+    if (link.real_wiimotes().size() == 2) {
+        CHECK(link.real_wiimotes()[0] == first);
+        CHECK(link.real_wiimotes()[1] == second);
+    }
+    // One goes away.
+    producer.send_real_wiimotes({second});
+    CHECK_MSG(wait_for([&]() { return link.real_wiimotes().size() == 1; }), "a Wii Remote going never arrived");
+
+    std::array<uint32_t, kExternalPlayers> players{};
+    players[1] = 9;
+    link.send_real_wiimote_players(players);
+    CHECK_MSG(wait_for([&]() { return producer.real_wiimote_players()[1] == 9u; }),
+              "which player the Wii Remote is never arrived");
+    CHECK(producer.real_wiimote_players()[0] == 0u);
+}
+
 // A game's own dialogs -- its keyboard, its error messages -- shown by the
 // consumer once it asks for them, and answered from there.
 void test_a_games_dialogs_cross_and_are_answered() {
@@ -1619,6 +1670,7 @@ int main() {
     test_options_and_amiibo_cross();
     test_physical_amiibo_writes_cross();
     test_what_the_game_is_looking_for_crosses();
+    test_real_wiimotes_cross_and_are_given_players();
     test_a_games_dialogs_cross_and_are_answered();
     return test::finish("external-link");
 }

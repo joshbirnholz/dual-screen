@@ -15,6 +15,7 @@
 #include "input/motion.hpp"
 #include "input/held_input_gate.hpp"
 #include "input/raw_pad_state.hpp"
+#include "input/real_wiimotes.hpp"
 #include "input/touch_controller.hpp"
 #include "layout/layout.hpp"
 
@@ -358,6 +359,12 @@ public:
     };
     void set_foreign_pads(std::vector<ForeignPad> pads) { foreign_pads_ = std::move(pads); }
 
+    // Real Wii Remotes -- see real_wiimotes.hpp -- as they are now, once a
+    // frame: each one more pad in pad_readings(), under
+    // real_wiimote_pad_id(), and a pad that moves the menus as one plugged
+    // in here does, its HOME opening the quick menu.
+    void set_real_wiimotes(const std::vector<ExternalRealWiimote>& wiimotes);
+
     // The Wii U GamePad, streamed to as the other device (see
     // HostSession::poll_gamepad): a pad on no device's SDL whose presses
     // arrive already named, DsButton bits by where a Nintendo pad prints
@@ -534,6 +541,10 @@ private:
     TouchController::Set touch_set_;
     bool touch_listed_ = false;
     std::vector<ForeignPad> foreign_pads_;
+    // The real Wii Remotes', as foreign pads are, and what each held last
+    // frame, by id, for the menus' presses.
+    std::vector<ForeignPad> wiimote_pads_;
+    std::map<uint32_t, RawPadState> wiimote_was_;
     uint64_t touch_tap_until_ = 0;
     float touch_width_ = 0.0f;
     float touch_height_ = 0.0f;

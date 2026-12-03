@@ -1,5 +1,6 @@
 #include "input/controller_mapping.hpp"
 
+
 namespace ds {
 
 void apply_controller_hints() {
@@ -28,6 +29,14 @@ void apply_controller_hints() {
     // app's own pad is the GamePad, and it was reading a pad SDL had stopped
     // filling in.
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+
+    // Real Wii Remotes are read for themselves -- see real_wiimotes.hpp --
+    // and handed to Cemu in a Wii U game. SDL opening one as a pad would set
+    // what it reports from under them. (Linux's own driver for one makes
+    // pads of it too; InputManager passes those over.)
+#if defined(SDL_HINT_JOYSTICK_HIDAPI_WII)
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_WII, "0");
+#endif
 }
 
 bool ds_button_for_controller_button(SDL_GameControllerButton button, DsButton& out_button) {

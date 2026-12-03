@@ -112,7 +112,7 @@ CPPFILES    := main.cpp \
                ui_sounds.cpp \
                paths.cpp settings.cpp melonds_tuning.cpp \
                save_points.cpp system.cpp \
-               button_mapping.cpp wii_u_mapping.cpp controller_mapping.cpp cursor_visibility.cpp ds_input.cpp dsu_client.cpp input_manager.cpp touch_controller.cpp motion.cpp motion_compare.cpp pad_routing.cpp switch_motion.cpp \
+               button_mapping.cpp wii_u_mapping.cpp controller_mapping.cpp cursor_visibility.cpp ds_input.cpp dsu_client.cpp input_manager.cpp touch_controller.cpp motion.cpp motion_compare.cpp pad_routing.cpp real_wiimotes.cpp switch_motion.cpp \
                layout.cpp layout_registry.cpp \
                companion_session.cpp discovery.cpp launch_service.cpp protocol.cpp transport.cpp \
                peripheral_protocol.cpp amiibo_io.cpp client_peripherals.cpp client_peripherals_desktop.cpp client_peripherals_android.cpp \

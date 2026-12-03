@@ -58,6 +58,9 @@ controller or touch, and looks and feels like a console's own menus.
   players, set each player as a Pro Controller, Wii Remote, Wii Remote +
   Nunchuk or Classic Controller, scan amiibo, and turn Cemu's graphics packs
   on and off, all from a controller.
+- **Real Wii Remotes.** Play Wii U games with real Wii Remotes over
+  Bluetooth, pointer and Nunchuk included, mixed with any other
+  controllers. They move Dualscreen's menus too.
 - **3DS extras with Azahar for Dualscreen.** Choose this project's version of
   Azahar in Settings to scan amiibo (from files, or real figures tapped on a
   companion), type in a game's own keyboard with your

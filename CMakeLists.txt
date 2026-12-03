@@ -221,6 +221,7 @@ add_library(dualscreen_core STATIC
     src/input/cursor_visibility.cpp
     src/input/ds_input.cpp
     src/input/pad_routing.cpp
+    src/input/real_wiimotes.cpp
     src/input/touch_controller.cpp
     src/input/dsu_client.cpp
     src/input/input_manager.cpp
