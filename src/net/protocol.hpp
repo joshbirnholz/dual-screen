@@ -158,6 +158,9 @@ enum class MessageType : uint16_t {
     // joining and whenever it changes. A host from before this ignores it, and
     // says nothing when the companion runs low.
     Battery = 32,
+    PeripheralRequest = 33, // host -> companion; capability negotiated in Hello.
+    PeripheralData = 34,    // companion -> host; bounded camera, PCM, NFC and status.
+    PeripheralWrite = 35,   // host -> companion; verified physical amiibo transaction.
 };
 
 // A press a companion sends into the host's menu. Numbered here rather than
@@ -230,6 +233,7 @@ struct HelloMessage {
     bool has_pointer = true;
     // Raw GamePad CABAC media, carried by the isolated desktop encoder module.
     bool gamepad_stream = false;
+    uint32_t peripheral_capabilities = 0;
 };
 
 struct WelcomeMessage {

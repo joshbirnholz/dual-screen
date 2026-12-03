@@ -141,6 +141,9 @@ void WebPlayHost::stop() {
     pads_.clear();
     watched_[0] = watched_[1] = false;
     heard_[0] = heard_[1] = false;
+    peripheral_capabilities_=peripheral_viewer_=0; peripheral_flags_sent_=0;
+    camera_wanted_=false; camera_frames_.clear(); camera_waiting_key_=true;
+    microphone_until_=0; microphone_samples_.clear(); microphone_phase_=0;
     ++roster_serial_;
     running_ = false;
 }
@@ -368,6 +371,7 @@ void WebPlayHost::run() {
         }
         server_.pump();
         {
+            service_peripherals();
             std::lock_guard<std::mutex> lock(mutex_);
             // The pads every pass, since what they hold changes every pass.
             viewers_ = server_.viewers();

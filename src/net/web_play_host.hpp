@@ -3,6 +3,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -11,6 +12,7 @@
 #include "layout/screen_id.hpp"
 #include "net/web_play_server.hpp"
 #include "video/video_codec.hpp"
+#include "core/external_frame_link.hpp"
 
 namespace ds::net {
 
@@ -76,6 +78,12 @@ public:
     uint64_t roster_serial() const;
 
     void set_viewer_screen(uint32_t viewer, ScreenId screen);
+    bool camera_supported() const;
+    bool microphone_supported() const;
+    void set_camera_request(bool wanted,uint32_t restart);
+    void recover_camera();
+    void take_camera(std::vector<ExternalCameraFrame>& out);
+    int read_microphone(int16_t* samples,std::size_t frames,uint32_t rate);
     void send_rumble(uint32_t pad_id, uint16_t low, uint16_t high, uint32_t duration_ms);
     // JSON to one browser, or 0 for all.
     void send_text(uint32_t viewer, const std::string& json);
@@ -111,6 +119,7 @@ private:
         std::string text;
     };
     void run();
+    void service_peripherals();
     void encode(ScreenId screen, PendingScreen& frame);
 
     Config config_;
@@ -133,6 +142,14 @@ private:
     bool watched_[2] = {false, false};
     bool heard_[2] = {false, false};
     std::string backend_[2];
+    uint32_t peripheral_viewer_=0,peripheral_generation_=1,peripheral_restart_=0,peripheral_restart_sent_=0,peripheral_recovery_=0,peripheral_recovery_sent_=0;
+    uint32_t peripheral_capabilities_=0;
+    uint8_t peripheral_flags_sent_=0;
+    bool camera_wanted_=false,camera_waiting_key_=true;
+    std::atomic<uint64_t> microphone_until_{0};
+    std::vector<ExternalCameraFrame> camera_frames_;
+    std::deque<int16_t> microphone_samples_;
+    double microphone_phase_=0;
 
     struct Encoder;
     Encoder* encoders_[2] = {nullptr, nullptr};

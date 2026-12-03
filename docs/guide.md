@@ -1398,3 +1398,45 @@ Open the game’s amiibo scanning screen, then hold the figure over the GamePad�
 Each complete scan is validated and saved separately under `amiibo/gamepad` in Dualscreen’s app-data directory on the PC. With updated GamePad, host and Cemu builds, a game's save is written back to the same physical figure and verified before the game reports success. Hold the figure still until the saving notice clears. Lift and re-tap the same figure if contact is lost. The PC keeps a backup and pending-write record for interrupted saves; recovery accepts only pages matching the original or intended data. Unexpected changes are refused. Identity, lock, password and configuration pages are protected. An authentication failure disables further physical writes until the app restarts.
 
 Older builds remain read-only on physical figures. Choosing an amiibo dump through the quick menu/file browser remains a virtual scan whose saves affect only that file. Physical reader/write behavior and AV responsiveness still need testing on a real kernel-6 GamePad.
+
+### Camera, microphone and amiibo from other companions
+
+Updated native companions can send their camera and microphone to the host.
+The game starts and stops capture as needed; allow the operating system's
+camera and microphone permission prompts when they appear. Disconnecting or
+backgrounding a phone stops capture. Camera images and microphone recordings
+are not saved by Dualscreen.
+
+| Companion | Camera | Microphone | Physical amiibo |
+| --- | --- | --- | --- |
+| iPhone / iPad | Front camera | Built-in or selected audio input | Read and verified write-back on NFC-capable iPhones |
+| Android | Front camera | Audio input | Read and verified write-back with NFC-A hardware |
+| Mac | System-selected camera | Audio input | Unavailable |
+| Windows / Linux / SteamOS | Compatible webcam | Audio input | Unavailable |
+| Apple TV | Camera exposed by the system | Audio input exposed by the system | Unavailable |
+| Web Play | Front camera where browser H.264 encoding is available | Where AudioWorklet capture is available | Unavailable |
+| Switch / Switch 2 companion | Unavailable | Unavailable | Unavailable |
+
+Camera input currently serves Wii U camera games through the updated Cemu
+build. Companion microphone input serves compatible libretro cores and the
+updated Cemu build. A native companion takes priority over a Web Play device;
+only the browser assigned the GamePad screen can provide capture. Browsers
+require HTTPS, a trusted certificate and permission to use each device.
+
+On iOS, camera selection is reevaluated when the system changes its preferred
+camera, connects or suspends a device, or the app returns to the foreground.
+Only front-facing cameras are eligible on iPhone and iPad. This allows an
+available front camera to replace another across a display/fold transition;
+actual iPhone Duo transitions still require a device test. Android reevaluates
+camera availability and sensor orientation when devices and displays change.
+
+For physical amiibo, open the game's scanning screen. An iPhone displays its
+system NFC sheet; hold the figure near the top of the phone. On Android, enable
+NFC and hold the figure at the phone's NFC antenna. Keep it in place while the
+game saves. The same identity checks, protected pages, PC backup, interrupted
+save recovery and complete read-back verification described above apply to
+these readers. NFC support requires a correctly signed iPhone app with the NFC
+tag-reading entitlement. iPad and Web NFC do not expose the raw tag access
+needed here. These new companion capture and NFC backends need hardware
+validation; the confirmed GamePad results above do not establish phone or
+webcam compatibility.

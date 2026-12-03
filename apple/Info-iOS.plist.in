@@ -97,6 +97,12 @@
 	     then will not connect, as EHOSTUNREACH, which prints as "No route to
 	     host" and sends you to look at your router. explain_connect_error()
 	     in transport.cpp catches that sentence on the way out. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Send your camera to the game when it requests camera input.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Send your microphone to the game as its microphone input.</string>
+	<key>NFCReaderUsageDescription</key>
+	<string>Read your amiibo and verify game saves written back to the same figure.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Dualscreen finds the computer on your network that is running a game, so this device can be a second screen for it.</string>
 

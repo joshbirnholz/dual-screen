@@ -46,6 +46,10 @@
 	     computer on the same network that is running a game, and be a screen
 	     for it. Refused, the app works exactly as well as a television with
 	     the aerial out. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Send your camera to the game when it requests camera input.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Send your microphone to the game as its microphone input.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Dualscreen Companion finds the computer on your network that is running a game, so this Mac can be a second screen for it.</string>
 </dict>

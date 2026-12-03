@@ -239,6 +239,7 @@ void encode_hello(const HelloMessage& message, std::vector<uint8_t>& out) {
     put_u8(out, message.accepts_video ? 1u : 0u);
     put_u8(out, message.has_pointer ? 1u : 0u);
     put_u8(out, message.gamepad_stream ? 1u : 0u);
+    if(message.peripheral_capabilities) put_u32(out, message.peripheral_capabilities);
     finish_message(out, start, MessageType::Hello);
 }
 
@@ -1791,6 +1792,8 @@ bool decode_hello(const uint8_t* data, std::size_t size, HelloMessage& out) {
     if (reader.remaining() > 0) reader.u8(gamepad);
     if (gamepad > 1) return false;
     out.gamepad_stream = gamepad != 0;
+    out.peripheral_capabilities=0;
+    if(reader.remaining() && (!reader.u32(out.peripheral_capabilities) || reader.remaining() || (out.peripheral_capabilities&~15u))) return false;
     return screen_from_wire(screen, out.wanted_screen);
 }
 
