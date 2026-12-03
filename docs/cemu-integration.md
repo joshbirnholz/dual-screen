@@ -201,8 +201,19 @@ Point by point against the list above:
   filled, the bytes read on a later frame once `HasCommandBufferFinished` says
   that buffer is done. No fence of its own and nothing that waits. A slot still
   in flight when its turn comes round means that frame is dropped.
-- **Serial** is `LatteGPUState.frameCounter`, so both screens of one emulated
-  frame share it.
+- **Serial** is `LatteGPUState.frameCounter` plus 2, so both screens of one
+  emulated frame share it, the first frame (counter 0) is not mistaken for
+  "nothing yet", and serial 1 is left for the loading picture.
+- **The loading picture.** `LatteShaderCache_Load` reads the title's
+  `meta/bootTvTex.tga` and `bootDrcTex.tga` for its own loading screen; the
+  fork also hands them to `DualscreenSession::SetLoadingImage()` as RGBA. Until
+  the game copies its first frame to a scan buffer
+  (`DualscreenSession::NoteGameFrame()` in the frame tap), the GPU thread's
+  loops before that point -- the shader cache's progress, the wait for
+  `GX2Init`, the idle command loop -- call `KeepLoadingImageShown()`, which
+  reads the link (nothing else does yet) and publishes each wanted screen's
+  picture under serial 1, again every second. So a companion that joins while
+  the game is starting shows its loading picture instead of the waiting screen.
 - **Vulkan only.** OpenGL inherits the empty base implementation and hands
   nothing over; the shell sits on its waiting screen saying so. Both backends
   were the plan until it was clear how much of Cemu's Linux use is Vulkan.

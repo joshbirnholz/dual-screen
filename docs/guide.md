@@ -840,7 +840,10 @@ has to be set. `{socket}` becomes the path it should hand its screens over on
 and `{game}` the file you picked. Leave `wii_u_program` empty to start Cemu
 yourself, which works on a desktop but not from a Steam shortcut. Either way,
 a device waiting before Cemu is there says so rather than showing a blank
-window.
+window. Once Cemu is up, while the game is still starting, a second device
+shows the game's own loading picture (the one Cemu shows while it loads its
+shader cache) for whichever screen it holds, until the game draws its first
+frame.
 
 What is different about a Wii U session:
 
