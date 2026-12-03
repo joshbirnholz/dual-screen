@@ -505,6 +505,18 @@ void InputManager::shutdown() {
 }
 
 void InputManager::open_controller(int device_index) {
+#if defined(__linux__) && !defined(__ANDROID__)
+    // Linux's own driver for a real Wii Remote makes pads of it, but the
+    // remote is read for itself -- see real_wiimotes.hpp -- and would be
+    // listed twice. A Wii U Pro Controller through the same driver is a pad
+    // like any other.
+    if (SDL_JoystickGetDeviceVendor(device_index) == 0x057e) {
+        const Uint16 product = SDL_JoystickGetDeviceProduct(device_index);
+        const char* name = SDL_JoystickNameForIndex(device_index);
+        const bool pro = name != nullptr && std::string(name).find("Pro Controller") != std::string::npos;
+        if (product == 0x0306 || (product == 0x0330 && !pro)) return;
+    }
+#endif
     SDL_GameController* controller = SDL_GameControllerOpen(device_index);
     if (controller == nullptr) {
         log_warn(std::string("could not open controller: ") + SDL_GetError());
@@ -797,6 +809,17 @@ std::vector<PadReading> InputManager::pad_readings() const {
     }
     // A browser's, last of all: heard by the game like any pad of this
     // device's, and by Change Order however the game is.
+    for (const ForeignPad& pad : wiimote_pads_) {
+        PadReading reading;
+        reading.id = static_cast<SDL_JoystickID>(pad.id);
+        reading.name = pad.name;
+        reading.pressing = held_state_from(pad.raw).buttons;
+        if (game_input_enabled_) {
+            reading.held = gated(held_state_from(pad.raw));
+            reading.controls = controls_held_in(pad.raw) & pad_controls_from_ds_buttons(held_input_gate_.buttons());
+        }
+        readings.push_back(std::move(reading));
+    }
     for (const ForeignPad& pad : foreign_pads_) {
         PadReading reading;
         reading.id = static_cast<SDL_JoystickID>(pad.id);
@@ -809,6 +832,52 @@ std::vector<PadReading> InputManager::pad_readings() const {
         readings.push_back(std::move(reading));
     }
     return readings;
+}
+
+void InputManager::set_real_wiimotes(const std::vector<ExternalRealWiimote>& wiimotes) {
+    std::vector<ForeignPad> pads;
+    std::map<uint32_t, RawPadState> now;
+    for (const ExternalRealWiimote& wiimote : wiimotes) {
+        ForeignPad pad;
+        pad.id = real_wiimote_pad_id(wiimote.id);
+        pad.name = real_wiimote_name(wiimote);
+        pad.raw = real_wiimote_raw(wiimote);
+        now[pad.id] = pad.raw;
+        // A press, on the way down, moves the menus as one on a pad plugged
+        // in here does: read by place, as a pad without Steam Input is.
+        const auto was = wiimote_was_.find(pad.id);
+        const RawPadState before = was != wiimote_was_.end() ? was->second : RawPadState();
+        for (int index = 0; index < SDL_CONTROLLER_BUTTON_MAX; ++index) {
+            if (!pad.raw.buttons[index] || before.buttons[index]) continue;
+            const auto button = static_cast<SDL_GameControllerButton>(index);
+            if (button == confirm_button_for(confirm_button_)) {
+                push_action(UiAction::Confirm);
+            } else if (button == cancel_button_for(confirm_button_)) {
+                push_action(UiAction::Cancel);
+            } else if (button == kMenuQuitButton) {
+                push_action(UiAction::MenuQuit);
+            } else if (button == kMenuResetButton) {
+                push_action(UiAction::MenuReset);
+            } else if (button == kMenuSettingsButton) {
+                push_action(UiAction::MenuSettings);
+            } else if (button == kMenuMinusButton) {
+                push_action(UiAction::MenuMinus);
+            }
+            switch (button) {
+                case SDL_CONTROLLER_BUTTON_DPAD_UP: push_action(UiAction::Up); break;
+                case SDL_CONTROLLER_BUTTON_DPAD_DOWN: push_action(UiAction::Down); break;
+                case SDL_CONTROLLER_BUTTON_DPAD_LEFT: push_action(UiAction::Left); break;
+                case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: push_action(UiAction::Right); break;
+                case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: push_action(UiAction::PageUp); break;
+                // No system takes a Wii Remote's HOME, so it is the menu's.
+                case SDL_CONTROLLER_BUTTON_GUIDE: push_action(UiAction::ToggleMenu); break;
+                default: break;
+            }
+        }
+        pads.push_back(std::move(pad));
+    }
+    wiimote_pads_ = std::move(pads);
+    wiimote_was_ = std::move(now);
 }
 
 void InputManager::set_touch_controls(bool shown, const TouchController::Set& set, bool listed) {
@@ -1431,6 +1500,11 @@ void InputManager::emit_navigation_from_axes() {
             }
         }
     }
+    for (const ForeignPad& pad : wiimote_pads_) {
+        for (int direction = 0; direction < 4; ++direction) {
+            if (pad.raw.buttons[dpad[direction]]) held[direction] = true;
+        }
+    }
     int key_count = 0;
     const Uint8* keys = SDL_GetKeyboardState(&key_count);
     const SDL_Scancode arrows[4] = {SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT,
@@ -1946,7 +2020,11 @@ void InputManager::end_frame(const Layout& layout,
     // has to know what they hold too, or it would let through only what a
     // pad of this computer's happened to be holding as well.
     uint32_t gate_buttons = held.buttons;
-    for (const ForeignPad& pad : foreign_pads_) {
+    std::vector<const ForeignPad*> gated_pads;
+    for (const ForeignPad& pad : foreign_pads_) gated_pads.push_back(&pad);
+    for (const ForeignPad& pad : wiimote_pads_) gated_pads.push_back(&pad);
+    for (const ForeignPad* each : gated_pads) {
+        const ForeignPad& pad = *each;
         const DsInputState foreign = held_state_from(pad.raw);
         gate_buttons |= foreign.buttons;
         stick_off_centre = stick_off_centre || std::abs(foreign.circle_x) > deadzone_threshold ||

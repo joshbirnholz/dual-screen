@@ -8,6 +8,7 @@
 
 #include "core/external_frame_link.hpp"
 #include "input/pad_routing.hpp"
+#include "input/real_wiimotes.hpp"
 #include "input/wii_u_mapping.hpp"
 #include "ui/controllers_screen.hpp"
 #include "ui/wii_u_player_screen.hpp"
@@ -973,6 +974,50 @@ void test_a_wii_u_controller_is_mapped_as_itself() {
     CHECK(ds::wii_u_controller_for("Wii Remote + Classic Controller") == WiiUController::RemoteClassic);
 }
 
+// A real Wii Remote is a pad read by place, held upright, with its own id.
+void test_a_real_wii_remote_is_a_pad_read_by_place() {
+    using ds::ExternalButton;
+    ds::ExternalRealWiimote remote;
+    remote.id = 3;
+    const auto press = [&](ExternalButton button) { remote.buttons |= 1u << static_cast<unsigned>(button); };
+    press(ExternalButton::RemoteA);
+    press(ExternalButton::RemoteHome);
+    press(ExternalButton::RemoteUp);
+    ds::RawPadState raw = ds::real_wiimote_raw(remote);
+    CHECK(raw.buttons[SDL_CONTROLLER_BUTTON_B]);  // east: A says yes
+    CHECK(!raw.buttons[SDL_CONTROLLER_BUTTON_A]);
+    CHECK(raw.buttons[SDL_CONTROLLER_BUTTON_GUIDE]);
+    CHECK(raw.buttons[SDL_CONTROLLER_BUTTON_DPAD_UP]);
+    CHECK(raw.axes[SDL_CONTROLLER_AXIS_LEFTX] == 0);
+    CHECK(ds::real_wiimote_name(remote) == "Wii Remote");
+
+    remote.buttons = 0;
+    press(ExternalButton::RemoteB);
+    press(ExternalButton::NunchukZ);
+    remote.attachment = ds::ExternalRealWiimote::Attachment::Nunchuk;
+    remote.stick_x = 20000;
+    raw = ds::real_wiimote_raw(remote);
+    CHECK(raw.buttons[SDL_CONTROLLER_BUTTON_A]);  // south: B says no
+    CHECK(raw.axes[SDL_CONTROLLER_AXIS_TRIGGERLEFT] == 32767);
+    CHECK(raw.axes[SDL_CONTROLLER_AXIS_LEFTX] == 20000);
+    CHECK(ds::real_wiimote_name(remote) == "Wii Remote + Nunchuk");
+
+    const uint32_t id = ds::real_wiimote_pad_id(3);
+    CHECK(ds::is_real_wiimote_pad_id(id));
+    CHECK(ds::real_wiimote_of_pad(id) == 3u);
+    CHECK(!ds::is_real_wiimote_pad_id(12));
+
+    // A report: the core buttons come after its id.
+    const uint8_t core[] = {0x30, 0x08, 0x88};  // up; A and HOME
+    uint32_t buttons = 0;
+    CHECK(ds::real_wiimote_report_buttons(core, sizeof(core), buttons));
+    CHECK(buttons == ((1u << static_cast<unsigned>(ExternalButton::RemoteUp)) |
+                      (1u << static_cast<unsigned>(ExternalButton::RemoteA)) |
+                      (1u << static_cast<unsigned>(ExternalButton::RemoteHome))));
+    const uint8_t extension_only[] = {0x3d, 0xff, 0xff};
+    CHECK(!ds::real_wiimote_report_buttons(extension_only, sizeof(extension_only), buttons));
+}
+
 int main() {
     CHECK(ds::controller_notice_visible(PadSlot::gamepad(),ds::ScreenId::Bottom));
     CHECK(!ds::controller_notice_visible(PadSlot::gamepad(),ds::ScreenId::Top));
@@ -998,6 +1043,7 @@ int main() {
     test_a_new_players_page_says_what_it_will_be_first();
     test_change_order_lets_go_and_takes_each_in_turn();
     test_a_host_controller_can_be_a_gamepad_shown_on_the_companion();
+    test_a_real_wii_remote_is_a_pad_read_by_place();
     test_a_disconnected_gamepad_has_no_controller();
     test_removing_a_player_moves_the_rest_up();
     test_a_held_button_switches_and_a_tap_still_presses();

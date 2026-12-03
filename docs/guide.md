@@ -1248,6 +1248,43 @@ reading it from a DSU server at ...` when it finds one. Set
 to skip looking) — which is also how to use a phone or anything else that
 serves DSU as the motion source.
 
+### Real Wii Remotes
+
+Real Wii Remotes paired with the computer over Bluetooth play Wii U games as
+themselves, pointer, MotionPlus and Nunchuk included -- what a game like
+Nintendo Land's Metroid Blast needs. Pair them in the system's Bluetooth
+settings (on Windows, with no PIN), then:
+
+- **In a Wii U game**, Cemu reads them and each one is a controller in
+  **Controls** like any other, named **Wii Remote** or **Wii Remote +
+  Nunchuk**. **Change Order** puts them where they go: press a button on one
+  for the row that is waiting. Mix them with any other controllers -- Player 1
+  on a real Wii Remote and Player 2 on a Pro Controller, say. A player that
+  is a real Wii Remote is whatever is plugged into it: plug in a Nunchuk and
+  it is a Wii Remote + Nunchuk, and with a MotionPlus (or a Wii Remote Plus)
+  the game has it too. Its lights show which player it is.
+- **Everywhere**, they move Dualscreen's menus: the D-Pad moves, A is OK, B
+  (the trigger) is Back, + is Settings, and HOME opens and closes the quick
+  menu. Outside a Wii U game Dualscreen reads their buttons itself, and lets
+  go of them when one starts so Cemu can have them.
+
+Pointing needs a **sensor bar** -- a Wii's, a USB-powered one, or a Mayflash
+DolphinBar -- by the screen the game is on.
+
+If a paired Wii Remote doesn't show up:
+
+- **Steam on Windows** may take the remote for itself and present it as an
+  Xbox controller, which keeps Cemu from reading it. Telling Steam to leave
+  Wii Remotes alone keeps Steam Input for everything else: with Steam closed,
+  add `"controller_blacklist" "57e/0306,57e/0330"` to Steam's
+  `config/config.vdf` in the `"Steam"` section.
+- **On Linux and the Steam Deck**, reading one needs read and write access to
+  its `hidraw` device. If Dualscreen's log says it found a Wii Remote but
+  couldn't open it, add a udev rule such as
+  `KERNEL=="hidraw*", ATTRS{idVendor}=="057e", ATTRS{idProduct}=="0306", MODE="0666"`
+  (and the same with `0330` for a Wii Remote Plus) in
+  `/etc/udev/rules.d/`, then pair the remote again.
+
 ### Web Play
 
 Web Play is in Nightly builds only, for now (see [Update channel](#update-channel)).

@@ -140,6 +140,12 @@ public:
     void want_game_dialogs(bool wanted) { link_.want_game_dialogs(wanted); }
     bool take_game_dialog(ExternalGameDialog& out) { return link_.take_game_dialog(out); }
     void answer_game_dialog(const ExternalGameDialogAnswer& answer) { link_.answer_game_dialog(answer); }
+    // Real Wii Remotes Cemu reads -- see kExternalFeatureRealWiimotes.
+    bool real_wiimotes_supported() const { return link_.real_wiimotes_supported(); }
+    const std::vector<ExternalRealWiimote>& real_wiimotes() const { return link_.real_wiimotes(); }
+    void send_real_wiimote_players(const std::array<uint32_t, kExternalPlayers>& ids) {
+        link_.send_real_wiimote_players(ids);
+    }
     bool pause_supported() const { return link_.pause_supported(); }
     void request_pause(bool pause) { link_.request_pause(pause); }
     bool take_pause_state(ExternalPauseState& out) { return link_.take_pause_state(out); }

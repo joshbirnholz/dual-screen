@@ -924,6 +924,12 @@ struct App::Impl {
     bool load_web_play_identity(net::TlsIdentity& identity, std::string* error);
     std::string web_play_address() const;
 #endif
+    // Real Wii Remotes read here while Cemu is not reading them -- see
+    // real_wiimotes.hpp and update_real_wiimotes().
+    RealWiimoteReader real_wiimote_reader;
+    void update_real_wiimotes();
+    // Tells Cemu which players real Wii Remotes are, from pad_slots.
+    void send_real_wiimote_players();
     // Which of a browser's pads this is, and the browser's name -- empty for
     // any other pad.
     std::string web_pad_owner_name(uint32_t id) const {
@@ -2579,6 +2585,7 @@ DsInputState App::Impl::route_wii_u_pads(const DsInputState& here, const DsInput
     wii_u_gamepad_buttons =
         wii_u_buttons(routed.gamepad_controls, wii_u_mapping_of(-1), WiiUController::GamePad, now_ms) |
         map_sticks(routed.gamepad, wii_u_mapping_of(-1), WiiUController::GamePad);
+    send_real_wiimote_players();
     if (external_source) {
         for (int player = 0; player < kPadPlayers; ++player) {
             const WiiUMapping mapping = wii_u_mapping_of(player);
@@ -2649,6 +2656,33 @@ DsInputState App::Impl::route_wii_u_pads(const DsInputState& here, const DsInput
 
     apply_pad_rumble();
     return gamepad;
+}
+
+void App::Impl::update_real_wiimotes() {
+    // In a Wii U game they are Cemu's, which says what they press; with no
+    // Cemu, or one too old to say, they are let go so it can have them all
+    // the same. Read here everywhere else.
+    const bool cemu_has_them = system == SystemId::WiiU && external_source != nullptr;
+    real_wiimote_reader.update(!cemu_has_them);
+    if (cemu_has_them && external_source->real_wiimotes_supported()) {
+        input.set_real_wiimotes(external_source->real_wiimotes());
+    } else {
+        input.set_real_wiimotes(real_wiimote_reader.wiimotes());
+    }
+}
+
+void App::Impl::send_real_wiimote_players() {
+    if (!external_source || !external_source->real_wiimotes_supported()) return;
+    std::array<uint32_t, kExternalPlayers> ids{};
+    for (std::size_t index = 0; index < known_pads.size() && index < pad_slots.size(); ++index) {
+        const KnownPad& pad = known_pads[index];
+        const PadSlot slot = pad_slots[index];
+        if (!pad.on_this_device || !is_real_wiimote_pad_id(pad.id) || slot.kind != PadSlot::Kind::Player) continue;
+        if (slot.player < 0 || slot.player >= kExternalPlayers) continue;
+        // One remote to a player: the first there.
+        if (ids[slot.player] == 0u) ids[slot.player] = real_wiimote_of_pad(pad.id);
+    }
+    external_source->send_real_wiimote_players(ids);
 }
 
 ProfileSwitching App::Impl::profile_switching_of(int player) const {
@@ -2779,6 +2813,8 @@ void App::Impl::apply_pad_rumble() {
             return;
         }
 #endif
+        // A real Wii Remote's motor is Cemu's, which reads the remote itself.
+        if (pad.on_this_device && is_real_wiimote_pad_id(pad.id)) return;
         if (pad.on_this_device) {
             input.set_pad_rumble(static_cast<SDL_JoystickID>(pad.id), active, strength / 100.0f);
         } else if (host_session && pad.id == net::RumbleMessage::kWholeDevice) {
@@ -9578,6 +9614,7 @@ int App::run(const AppOptions& options) {
         impl.cursor.update(elapsed);
         impl.input.set_touch_controls(impl.touch_controls_wanted(), touch_controls_for(impl.system));
         impl.input.begin_frame();
+        impl.update_real_wiimotes();
         impl.tick_identify();
         impl.update_discord();
 

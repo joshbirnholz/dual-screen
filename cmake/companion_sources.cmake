@@ -43,6 +43,7 @@ set(DUALSCREEN_COMPANION_SOURCES
     src/input/switch_motion.cpp
     src/input/motion_compare.cpp
     src/input/pad_routing.cpp
+    src/input/real_wiimotes.cpp
     src/input/touch_controller.cpp
     src/layout/layout.cpp
     src/layout/layout_registry.cpp
