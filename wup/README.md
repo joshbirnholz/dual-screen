@@ -55,6 +55,10 @@ With v0.8.5 on both ends, **Settings → General → GamePad Brightness** appear
 
 Enable **Remote Start** on the PC, then join a running game from the updated GamePad app once. The normal host grants the same pairing token it gives other companions; the GamePad saves it in its own filesystem. Reopen Dualscreen: games from paired computers appear automatically as icons along the bottom of Home. There is no separate Remote Start menu. The GamePad requests the 32 most recently played games per PC and shows up to 16 Quick Start tiles across paired computers. It can retry a paired PC at its saved address when UDP discovery is unavailable. Unavailable libraries are hidden without status or error messages on Home. Press Down from the last host to reach the icons, Left/Right to move among them, and Up to return to the host list; touch works too. Choosing an icon opens a confirmation popup on Home. A paired sleeping computer can be woken with its advertised hardware addresses. Starting a different game while one is running requires confirmation before closing it. After launch, the GamePad joins the matching game beacon automatically.
 
+### TV remote
+
+From v0.8.21, the GamePad's TV button on Home opens a TV remote (Hisense, Insignia, LG, Roku, Samsung, Sony, TCL, Toshiba or Vizio; tap the brand to change it). It sends through the GamePad's infrared port, which needs Homebrew Menu 2.5.0 or later; older ones show a notice instead. The choice is kept in `/dualscreen-tv-remote.dat`. `wup/tests/picker_preview.c` renders it (`tv`, `tv-numbers`, `tv-remotes`) without a GamePad.
+
 ### Microphone
 
 The GamePad records 48 kHz mono PCM when requested. Compatible libretro cores receive it through the standard microphone interface at their requested sample rate. While the GamePad is connected, supported melonDS cores switch from synthesized blow noise to recorded microphone input; disconnect restores the previous blow/hold behavior.
@@ -153,7 +157,7 @@ Counters are cumulative within the running test app. After Disconnect, the Mac a
 
 ## Build
 
-Use a current wup-homebrew checkout, tested against revision `a2c1047342f11fa1ba4c516b7511e217f1e18ce9`. Needs LLVM/Clang, LLD, Python with Pillow and Meson, Ninja, Git, make and a host C compiler. The script builds a native test sender on macOS/Linux; Windows and console encoder integration are future work. The first build downloads the SDK's pinned dependencies and patched x264 source.
+Use a current wup-homebrew checkout, tested against revision `d74e60bfa010a9ebf6c5566281ddf2331c61060e` (2.9.0). Needs LLVM/Clang, LLD, Python with Pillow and Meson, Ninja, Git, make and a host C compiler. The script builds a native test sender on macOS/Linux; Windows and console encoder integration are future work. The first build downloads the SDK's pinned dependencies and patched x264 source.
 
 ```sh
 export WUP_SDK=/absolute/path/to/wup-homebrew

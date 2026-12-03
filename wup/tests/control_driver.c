@@ -19,6 +19,15 @@
 #define WUP_A 1u
 #define WUP_UP 2u
 #define WUP_DOWN 4u
+#define WUP_HOME 0x200u
+#define WUP_TV 0x40000u
+#define DSTV_STORE "/tmp/dualscreen-gamepad-test-tv-remote.dat"
+static struct { unsigned version; } wupk_stub={8};
+#define WUPK (&wupk_stub)
+static int ir_proto=-1,ir_addr,ir_code,ir_sends;
+static int wup_ir_send_samsung(uint8_t a,uint8_t c) { ir_proto=0; ir_addr=a; ir_code=c; ++ir_sends; return 0; }
+static int wup_ir_send_nec(uint16_t a,uint8_t c) { ir_proto=1; ir_addr=a; ir_code=c; ++ir_sends; return 0; }
+static int wup_ir_send_sony(int b,uint16_t a,uint8_t c,uint8_t e) { (void)b;(void)e; ir_proto=2; ir_addr=a; ir_code=c; ++ir_sends; return 0; }
 #define RGB(r,g,b) ((uint16_t)((((unsigned)(r)>>3)<<11)|(((unsigned)(g)>>2)<<5)|((unsigned)(b)>>3)))
 typedef uint16_t px_t;
 #define FONT_AA_IMPL
@@ -46,7 +55,7 @@ static void gfx_rrect_outline(int x,int y,int w,int h,int r,int t,px_t c) {
 }
 static void gfx_icon(int x,int y,int s,int r,const px_t *p,int w) {(void)x;(void)y;(void)s;(void)r;(void)p;(void)w;}
 static void gfx_fill(int x,int y,int w,int h,px_t c) { gfx_rrect(x,y,w,h,0,c,256); }
-static void gfx_text(const font_t *font,int x,int baseline,const char *s,px_t c) {
+static int gfx_text(const font_t *font,int x,int baseline,const char *s,px_t c) {
     int pen=x*4;
     for(;*s;++s) {
         unsigned ch=(unsigned char)*s; if(ch<32 || ch>126) ch='?'; const glyph_t *g=&font->g[ch-32];
@@ -56,7 +65,12 @@ static void gfx_text(const font_t *font,int x,int baseline,const char *s,px_t c)
         }
         pen+=g->adv4;
     }
+    return (pen+2)/4;
 }
+static px_t gfx_mix(px_t a,px_t b,int al) { (void)al; return al>=128?b:a; }
+static void gfx_fill_a(int x,int y,int w,int h,px_t c,int a) { gfx_rrect(x,y,w,h,0,c,a); }
+static void gfx_circle(int cx,int cy,int r,px_t c,int a) { gfx_rrect(cx-r,cy-r,2*r,2*r,r,c,a); }
+static void gfx_text_c(const font_t *f,int cx,int baseline,const char *s,px_t c) { gfx_text(f,cx-gfx_text_w(f,s)/2,baseline,s,c); }
 #include <zlib.h>
 static int wup_inflate(void *out,unsigned *n,const void *in,unsigned size) {
  z_stream z={0}; z.next_in=(Bytef *)in; z.avail_in=size; z.next_out=out; z.avail_out=*n;
@@ -65,6 +79,7 @@ static int wup_inflate(void *out,unsigned *n,const void *in,unsigned size) {
 }
 #define gfx_present_all(...) ((void)0)
 static int test_touch,test_x,test_y;
+#define FY_TEST 64
 static int wup_touch(int *x,int *y) { *x=test_x; *y=test_y; return test_touch; }
 #include "../companion/session.h"
 static uint32_t ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint32_t)((uint64_t)t.tv_sec*1000+t.tv_nsec/1000000); }
@@ -154,7 +169,32 @@ static int startup_test(void) {
     puts("native startup: no-video timeout and connection cancellation passed");
     return 0;
 }
+static void tv_tap(int x,int y) {
+    test_touch=1; test_x=x; test_y=y; dswc_poll(ms(),0,0);
+    test_touch=0; dswc_poll(ms(),0,0);
+}
+// The TV button opens the remote over Home; keys send the chosen brand's
+// codes as the finger goes down; the brand is chosen and kept; B steps back.
+static int tv_test(void) {
+    remove(DSTV_STORE); tv_brand=-1; browser=remote_query=-1;
+    assert(dswc_poll(ms(),WUP_TV,0)==1 && tv_page==DSTV_FACE && tv_brand==4);
+    tv_tap(680,FY_TEST+90);                               // Volume +
+    assert(ir_sends==1 && ir_proto==0 && ir_addr==7 && ir_code==7);
+    tv_tap(60,FY_TEST+90);                                // Power
+    assert(ir_sends==2 && ir_code==2);
+    tv_tap(dstv_chip_x()+10,30); assert(tv_page==DSTV_BRAND_LIST);
+    tv_tap(32+20,64+24+20); assert(tv_page==DSTV_FACE && tv_brand==0);   // Hisense
+    tv_tap(60,FY_TEST+90); assert(ir_sends==3 && ir_proto==1 && ir_addr==4 && ir_code==8);
+    tv_tap(140+40,FY_TEST+166+40); assert(tv_page==DSTV_NUMBERS);         // 123
+    tv_tap(20,20); assert(tv_page==DSTV_FACE);                             // outside the numbers
+    assert(dswc_poll(ms(),WUP_B,0)==1 && tv_page==DSTV_OFF);              // B: the remote closes, the app stays
+    tv_brand=-1; dstv_load(); assert(tv_brand==0);                         // kept
+    wupk_stub.version=7; dswc_poll(ms(),WUP_TV,0); assert(tv_page==DSTV_OLD_MENU);
+    tv_tap(427,(480-170)/2+170-30); assert(tv_page==DSTV_OFF && ir_sends==3);
+    remove(DSTV_STORE); printf("TV remote: ok\n"); return 0;
+}
 int main(int argc,char **argv) {
+    if(argc==2 && !strcmp(argv[1],"--tv-test")) return tv_test();
     if(argc==3 && !strcmp(argv[1],"--popup-preview")) {
         preview=calloc(854*480,sizeof *preview); assert(preview);
         hosts[0].seen=1; hosts[0].beacon.version=DSWC_PROTOCOL; hosts[0].beacon.available=1;

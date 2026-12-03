@@ -14,6 +14,7 @@
 #define FONT_AA_IMPL
 #include "../host/assets/font_aa.h"
 #include "../companion/picker_fonts.h"
+#include "../companion/tv_remote_fonts.h"
 typedef uint16_t px_t;
 #define RGB(r,g,b) ((px_t)(((r)>>3)<<11|((g)>>2)<<5|((b)>>3)))
 #define WUP_A 1u
@@ -23,6 +24,13 @@ typedef uint16_t px_t;
 #define WUP_LEFT 32u
 #define WUP_RIGHT 64u
 #define WUP_X 16u
+#define WUP_HOME 0x200u
+#define WUP_TV 0x40000u
+static struct { unsigned version; } wupk_stub={8};
+#define WUPK (&wupk_stub)
+static int wup_ir_send_samsung(uint8_t a,uint8_t c) {(void)a;(void)c;return 0;}
+static int wup_ir_send_nec(uint16_t a,uint8_t c) {(void)a;(void)c;return 0;}
+static int wup_ir_send_sony(int b,uint16_t a,uint8_t c,uint8_t e) {(void)b;(void)a;(void)c;(void)e;return 0;}
 static px_t screen[854*480];
 static void pixel(int x,int y,px_t c) { if(x>=0&&x<854&&y>=0&&y<480) screen[y*854+x]=c; }
 static void gfx_fill(int x,int y,int w,int h,px_t c) { for(int j=y;j<y+h;++j) for(int i=x;i<x+w;++i) pixel(i,j,c); }
@@ -78,9 +86,21 @@ static void gfx_icon(int x,int y,int size,int r,const px_t *source,int width) {
     (void)r;
     for(int j=0;j<size;++j) for(int i=0;i<size;++i) pixel(x+i,y+j,source[(j*width/size)*width+i*width/size]);
 }
+static px_t gfx_mix(px_t a,px_t b,int al) {
+    if(al<=0) return a; if(al>=256) return b;
+    int ar=a>>11,ag=a>>5&63,ab=a&31,br=b>>11,bg=b>>5&63,bb=b&31;
+    ar+=((br-ar)*al+128)>>8; ag+=((bg-ag)*al+128)>>8; ab+=((bb-ab)*al+128)>>8;
+    return (px_t)(ar<<11|ag<<5|ab);
+}
+static void gfx_fill_a(int x,int y,int w,int h,px_t c,int al) {
+    for(int j=y;j<y+h;++j) for(int i=x;i<x+w;++i) if(i>=0&&i<854&&j>=0&&j<480) screen[j*854+i]=gfx_mix(screen[j*854+i],c,al);
+}
+static void gfx_circle(int cx,int cy,int r,px_t c,int al) { gfx_rrect(cx-r,cy-r,2*r,2*r,r,c,al); }
+static void gfx_text_c(const font_t *f,int cx,int baseline,const char *s,px_t c) { gfx_text(f,cx-gfx_text_w(f,s)/2,baseline,s,c); }
 static void gfx_present_all(void) {}
 static int wup_touch(int *x,int *y) { *x=*y=0; return 0; }
 static int wup_inflate(void *out,unsigned *n,const void *in,unsigned length) {(void)out;(void)n;(void)in;(void)length;return -1;}
+#define DSTV_STORE "/tmp/dualscreen-preview-tv.dat"
 #define DSWC_REMOTE_STORE "/tmp/dualscreen-preview-unused.dat"
 #include "../companion/session.h"
 int main(int argc,char **argv) {
@@ -107,7 +127,14 @@ int main(int argc,char **argv) {
         remote_page=DSWR_START;
         snprintf(remote_note,sizeof remote_note,"Start %s on SteamOS PC?",home_games[0].game.title);
     }
-    dswc_draw();
+    if(argc>2 && !strncmp(argv[2],"tv",2)) {
+        dstv_load(); dstv_pad_init(); tv_page=DSTV_FACE; tv_pointer=1;
+        if(!strcmp(argv[2],"tv-numbers")) tv_page=DSTV_NUMBERS;
+        if(!strcmp(argv[2],"tv-remotes")) { tv_page=DSTV_BRAND_LIST; tv_focus=tv_brand; tv_pointer=0; }
+        if(!strcmp(argv[2],"tv-old")) { tv_page=DSTV_OLD_MENU; tv_pointer=0; }
+        if(!strcmp(argv[2],"tv-held")) { tv_held=TK_VOLU; tv_held_down=1; }
+        dstv_draw();
+    } else dswc_draw();
     FILE *f=fopen(argv[1],"wb"); if(!f)return 1;
     fprintf(f,"P6\n854 480\n255\n");
     for(int i=0;i<854*480;++i) { unsigned c=screen[i]; uint8_t rgb[]={(uint8_t)(((c>>11)&31)*255/31),(uint8_t)(((c>>5)&63)*255/63),(uint8_t)((c&31)*255/31)}; fwrite(rgb,3,1,f); }

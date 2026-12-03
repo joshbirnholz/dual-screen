@@ -229,7 +229,7 @@ int main(void) {
         int handled=dswc_poll(now,pressed,connected);
         if (handled<0) break;
         if (handled) pressed&=~WUP_B;
-        if(!connected && control<0 && remote_page==DSWR_OFF) {
+        if(!connected && control<0 && remote_page==DSWR_OFF && tv_page==DSTV_OFF) {
             int x,y;
             if(!wup_touch(&x,&y)) {
                 int update=dswu_poll();
