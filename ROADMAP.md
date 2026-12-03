@@ -83,7 +83,14 @@ numbers can change freely.
   Hardware retest (Mario Chase) still showed no camera feed. v0.8.19 drains the
   encoder every tick (a paused read glued frames together), keeps 6 radio queue
   places free and resends refused parts instead of skipping them, which lost
-  pieces of nearly every frame. Verify Mario Chase on hardware.
+  pieces of nearly every frame. Hardware now confirms camera images reach
+  Nintendo Land/Cemu (host 301, Cemu 61). GamePad disconnects and degraded
+  streaming remain under investigation; Cemu continues after the disconnect.
+  v0.8.25 is based on v0.8.24 and its pinned SDK: camera buffers use the
+  encoder-ring bound to leave about 29 KiB more heap free; an implicit encoder
+  restart replaces an in-flight old frame with the new keyframe. Matching
+  desktop/module ABI 7 logs actual GamePad delivery/decoder and camera status.
+  Verify first camera startup, reconnect, and video with/without capture on hardware.
   The updater bootstraps missing network time, retries transient failures and
   records a quiet idle-Home report. Verify these fixes on hardware; an older
   installation that never offers updates needs v0.8.16 installed once manually.

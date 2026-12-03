@@ -18,15 +18,26 @@
 // crowded out input and video repair requests and lost pieces of nearly every
 // frame, so the host never assembled a whole picture.
 #define DSWC_CAMERA_ROOM 6
+// The pinned SDK's cam_enc_frame walks at most ENC_END - ENC_RING bytes
+// (0x291600 - 0x285000), including unit headers. Bare data cannot exceed it.
+// Two wire-maximum (64 KiB) buffers consumed almost the entire app heap.
+#define DSWC_CAMERA_CAPTURE_MAX 50688u
 static uint8_t *camera_bytes,*camera_spare;
 static unsigned camera_size,camera_sent,camera_run=~0u;
 static uint32_t camera_frame,camera_sending_frame;
 static uint8_t camera_sending_run;
 static int camera_open;
+static int camera_requested,camera_open_result,camera_read_result;
+static uint32_t camera_captured,camera_fragments;
 static void dswc_camera_set(int enabled) {
+    if(enabled && !camera_requested) {
+        camera_open_result=camera_read_result=0; camera_captured=camera_fragments=0;
+    }
+    camera_requested=enabled;
     if(enabled && !camera_open) {
-        camera_bytes=malloc(DSWP_CAMERA_MAX); camera_spare=malloc(DSWP_CAMERA_MAX);
-        if(camera_bytes && camera_spare && wup_camera_encode_open()==0) {
+        camera_bytes=malloc(DSWC_CAMERA_CAPTURE_MAX); camera_spare=malloc(DSWC_CAMERA_CAPTURE_MAX);
+        camera_open_result=camera_bytes && camera_spare?wup_camera_encode_open():-1000;
+        if(camera_bytes && camera_spare && camera_open_result==0) {
             camera_open=1; camera_run=~0u; camera_frame=0; camera_size=camera_sent=0;
         } else { free(camera_bytes); free(camera_spare); camera_bytes=camera_spare=0; }
     } else if(!enabled && camera_open) {
@@ -34,16 +45,33 @@ static void dswc_camera_set(int enabled) {
         free(camera_bytes); free(camera_spare); camera_bytes=camera_spare=0; camera_size=camera_sent=0;
     }
 }
+static void dswc_camera_status(void (*send)(const void*,unsigned,void*),void *context) {
+    uint8_t packet[DSWP_CAMERA_STATUS_SIZE]={'c',1,(uint8_t)camera_requested,(uint8_t)camera_open};
+    const uint32_t values[]={(uint32_t)camera_open_result,(uint32_t)camera_read_result,
+        camera_open?wup_camera_encode_starts():0,camera_captured,camera_fragments,0,0};
+    for(unsigned i=0;i<7;++i) dswp_put32(packet+4+i*4,values[i]);
+    send(packet,sizeof packet,context);
+}
 // send: 0 when the socket took the packet, < 0 when it had no room.
 static void dswc_camera_tick(int (*send)(const void*,unsigned,void*),void* context) {
     if(!camera_open) return;
     for(int reads=0;reads<8;++reads) {
-        int n=wup_camera_encode_read(camera_size?camera_spare:camera_bytes,DSWP_CAMERA_MAX);
+        uint8_t *captured=camera_size?camera_spare:camera_bytes;
+        int n=wup_camera_encode_read(captured,DSWC_CAMERA_CAPTURE_MAX);
+        camera_read_result=n;
         if(n<=0) break;
+        ++camera_captured;
         const unsigned run=wup_camera_encode_starts();
-        if(run!=camera_run) { camera_run=run; camera_frame=0; }   // a new start: numbered from 0, a keyframe
+        if(run!=camera_run) {
+            // A decoder fault can restart the encoder without a host K packet.
+            // Keep the new keyframe, even if the old run still has parts queued.
+            if(captured==camera_spare) {
+                camera_spare=camera_bytes; camera_bytes=captured;
+            }
+            camera_size=camera_sent=0; camera_run=run; camera_frame=0;
+        }
         const uint32_t number=camera_frame++;
-        if(camera_size || n>(int)DSWP_CAMERA_MAX) continue;      // dropped: the host sees the skipped number
+        if(camera_size || n>(int)DSWC_CAMERA_CAPTURE_MAX) continue; // dropped: the host sees the skipped number
         camera_sending_frame=number; camera_sending_run=(uint8_t)run;
         camera_size=(unsigned)n; camera_sent=0;
     }
@@ -55,7 +83,7 @@ static void dswc_camera_tick(int (*send)(const void*,unsigned,void*),void* conte
         unsigned n=camera_size-camera_sent; if(n>DSWP_CAMERA_FRAGMENT) n=DSWP_CAMERA_FRAGMENT;
         memcpy(packet+8,camera_bytes+camera_sent,n);
         if(send(packet,n+8,context)<0) break;                       // again next tick
-        camera_sent+=n;
+        ++camera_fragments; camera_sent+=n;
     }
     if(camera_size && camera_sent==camera_size) camera_size=camera_sent=0;
 }
