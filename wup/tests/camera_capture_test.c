@@ -15,7 +15,6 @@ static int wup_camera_encode_read(void *out,int capacity) {
     memset(out,capture_byte,size); return (int)size;
 }
 static void dswp_put32(uint8_t *p,uint32_t v) { for(int i=0;i<4;++i) p[i]=(uint8_t)(v>>(8*i)); }
-#define DSWC_CAMERA_REPORT_PATH "build/tests/camera-report.txt"
 #include "../companion/camera.h"
 #include "../host/stream_telemetry.h"
 static int send_packet(const void *bytes,unsigned n,void *context) {
@@ -86,14 +85,6 @@ int main(void) {
     dswc_camera_set(0); dswc_camera_set(0); assert(closes==1 && !camera_bytes && !camera_spare && !camera_open);
     assert(!dswc_camera_owns_scratch);
     memset(dswc_session_scratch.home_reply,0x42,sizeof dswc_session_scratch.home_reply);
-    assert(dswc_camera_write_report(9));
-    FILE *report=fopen(DSWC_CAMERA_REPORT_PATH,"r"); assert(report);
-    char text[1024]={0}; assert(fread(text,1,sizeof text-1,report)>0); assert(!fclose(report));
-    assert(strstr(text,"v0.8.27\n") && strstr(text,"kernel=9\n") && strstr(text,"open_attempts=2\n"));
-    assert(strstr(text,"open_result=0\n") && strstr(text,"encoder_starts=5\n"));
-    assert(strstr(text,"send_refused=1\n") && strstr(text,"capture_buffer_bytes=50688\n"));
-    assert(strstr(text,"storage=shared_home_reply\n"));
-    assert(!remove(DSWC_CAMERA_REPORT_PATH));
     // Home may overwrite the whole arena after close; reopening must reset
     // the buffer pointers and capture state, including after earlier swaps.
     dswc_camera_set(1);

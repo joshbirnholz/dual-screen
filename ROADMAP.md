@@ -92,9 +92,8 @@ numbers can change freely.
   desktop/module ABI 7 logs actual GamePad delivery/decoder and camera status.
   Verify first camera startup, reconnect, and video with/without capture on hardware.
   A v0.8.25 retest has improved video but no complete camera picture on host
-  build 301, which lacks the new host snapshots. v0.8.26 saves a camera report
-  on normal exit for diagnosis with that existing host; retrieve
-  `/dualscreen-camera-report.txt` from the Homebrew Menu FTP server.
+  build 301, which lacks the new host snapshots. v0.8.26 saved a camera report
+  on normal exit (dropped again in v0.8.28).
   Both v0.8.26 reports identify capture-buffer allocation failure (-1000),
   including 82 failed attempts after reconnect, with no sensor reads. v0.8.27
   reuses Home's inactive 128 KiB reply arena for camera buffers, removing

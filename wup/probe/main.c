@@ -396,7 +396,6 @@ int main(void) {
     dswn_stop();
     dswu_stop();
     dswc_close();
-    if(!dswc_camera_write_report(WUPK->version)) printf("Could not save the camera report\n");
 #endif
     close(fd); return 0;
 }
