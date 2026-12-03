@@ -208,6 +208,8 @@ GamePad v0.8.15 and updated desktop/Cemu builds forward the physical camera auto
 
 The hardware encoder supplies 640×480 video while the GamePad continues receiving its game screen. Bounded, nonblocking camera sends run after the existing video/audio/input service. The PC reassembles complete frames and requests a fresh independent frame after packet loss; decoding runs on Cemu’s own camera worker, outside its renderer and control loop.
 
+Camera capture is still failing on hardware: host build 301 requests capture but receives no complete image. GamePad v0.8.19 and its matching desktop host/module add `GamePad camera:` status lines to `dualscreen.log`, reporting the receiver/kernel version, startup/read results, encoder starts, captured frames and fragment counts. Install both diagnostic components for the next test; no additional Cemu change is needed for these diagnostics.
+
 Remote Start joins the paired computer by its address and available screen, just like the normal companion. The game’s emulator-reported title may differ from its library name. Failed initial connection attempts remain eligible for retry for up to two minutes. Start/Replace alerts use a centered button row and the usual bottom-right A/B symbol guide.
 
 The GamePad menu is a separate overlay over its own receiving stream. When a Wii U game pauses, its GamePad image supplies the blurred still; when the game continues, its GamePad picture stays live beneath the darkening. Profile-switch notices are filtered per screen on native and ordinary companions.

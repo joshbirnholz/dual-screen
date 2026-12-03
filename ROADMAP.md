@@ -96,6 +96,12 @@ numbers can change freely.
   scans, save/re-tap recovery, removal and AV responsiveness on kernel-6 hardware.
   Expand native text glyph coverage and duplicate-game grouping. Preserve the validated streaming timing;
   Mac-over-Wi-Fi delivery instability remains unresolved.
+  Camera testing with host build 301/Cemu build 61 reaches the capture request
+  but returns no complete frame. v0.8.19 adds low-rate capture status reporting
+  (open/read results, encoder starts, captured frames and fragment counts) to
+  distinguish sensor startup from transport failures in the desktop log. Test
+  with the matching updated desktop host and encoder module; hardware capture
+  remains unresolved.
 
 ### After remapping
 

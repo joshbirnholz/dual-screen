@@ -320,6 +320,7 @@ int main(void) {
             uint8_t status[60]={'D',6,0,0};
 #ifdef DSWP_NORMAL_CLIENT
             status[1]=8;
+            dswc_camera_status(send_camera_peer,0);
             uint8_t calibration[56]={'G',1,(uint8_t)motion_calibration.valid,0};
             for(unsigned i=0;i<13;++i) dswp_put32(calibration+4+i*4,(uint32_t)motion_calibration.values[i]);
             send_peer(calibration,sizeof calibration,0);

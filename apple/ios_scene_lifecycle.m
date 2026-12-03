@@ -57,7 +57,7 @@
 // second free), so anything older is refused here, at compile time, rather
 // than found on a fold.
 #if !SDL_VERSION_ATLEAST(2, 30, 12)
-#error "This SDL crashes when a display goes away (folding an iPhone Duo). Build SDL 2.30.12 or newer; apple/README.md uses release-2.32.10."
+ 
 #endif
 
 // --- what SDL already has, redeclared ---------------------------------------

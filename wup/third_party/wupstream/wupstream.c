@@ -36,6 +36,7 @@ static void nap(void) { struct timespec t = { 0, 1000000 }; nanosleep(&t, 0); }
 
 struct wupstream {
     dswp_camera_rx camera;
+    dswp_camera_status camera_status;
     int camera_on; double camera_restart_at;
     int nfc_on,nfc_state,nfc_pending,nfc_have_delivered;
     uint32_t nfc_sequence,nfc_delivered;
@@ -135,7 +136,9 @@ static void pump(wupstream *w) {                               /* what the pad s
                 }
             }
         }
-        if (w->camera_on && b[0]=='C') dswp_camera_packet(&w->camera,b,(unsigned)n);
+        if(n==60 && b[0]=='D' && b[1]>=5 && b[1]<=8 && !b[2] && !b[3]) w->camera_status.kernel=get32(b+56);
+        if(b[0]=='c') dswp_camera_status_packet(&w->camera_status,b,(unsigned)n);
+        if (w->camera_on && b[0]=='C') { ++w->camera_status.received; dswp_camera_packet(&w->camera,b,(unsigned)n); }
         if (b[0] == 'M' && n > 8 && n <= 968 && !(n & 1) && w->mic) for (int i = 8; i + 1 < n; i += 2) {   /* the microphone: 16-bit mono, 48 kHz */
             w->micbuf[w->mic_w] = (int16_t)(b[i] | b[i + 1] << 8); w->mic_w = (w->mic_w + 1) % 48000;
             if (w->mic_n < 48000) w->mic_n++;
@@ -473,7 +476,12 @@ void wupstream_backlight(wupstream *w, int level, int keep) {
 int wupstream_camera(wupstream *w,uint8_t *frame,int max) {
     pthread_mutex_lock(&w->mu);
     int n=0;
-    if(max==-1) {
+    if(max==-3) {
+        if(frame) {
+            w->camera_status.receiver=(uint32_t)w->receiver_version; w->camera_status.queued=w->camera.queued;
+            memcpy(frame,&w->camera_status,sizeof w->camera_status); n=sizeof w->camera_status;
+        }
+    } else if(max==-1) {
         w->camera_on=0; dswp_camera_reset(&w->camera); w->last_hello=0;
     } else if(w->receiver_version>=DSWP_CAMERA_RECEIVER) {
         if(!w->camera_on) { w->camera_on=1; dswp_camera_reset(&w->camera); w->last_hello=0; }

@@ -54,7 +54,7 @@ int wupstream_frame(wupstream *w, const void *pixels, int stride, int format);  
 int wupstream_audio(wupstream *w, const int16_t *lr, int frames);                /* 16-bit L,R pairs at 48 kHz */
 int wupstream_mic(wupstream *w, int16_t *samples, int max);       /* the microphone: 16-bit mono, 48 kHz; -> how many
                                                                       (it is switched on by the first call) */
-int wupstream_camera(wupstream *w,uint8_t *frame,int max); /* Annex B; -1 off, -2 request a fresh camera run */
+int wupstream_camera(wupstream *w,uint8_t *frame,int max); /* Annex B; -1 off, -2 fresh run, -3 dswp_camera_status snapshot (camera_wire.h) */
 int wupstream_nfc(wupstream *w,uint8_t *tag,int max); /* 532-byte NTAG215; -1 off; errors: -DSWN_* */
 int wupstream_nfc_write(wupstream *w,uint32_t id,const uint8_t *before,const uint8_t *after); /* id 0 cancels; NULL data polls */
 void wupstream_rumble(wupstream *w, int on);                       /* the motor on or off (it stops by itself if the program does) */

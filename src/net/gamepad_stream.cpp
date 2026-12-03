@@ -1,10 +1,12 @@
 #include "net/gamepad_stream.hpp"
 #include "net/gamepad_mic_pipe.hpp"
+#include "../../wup/camera_wire.h"
 #include "util/log.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 #include "render/embedded_assets.hpp"
 #define STB_IMAGE_RESIZE_STATIC
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
@@ -211,7 +213,7 @@ void GamePadStream::run(std::string address) {
     bool recording=false, microphone_received=false, microphone_signal=false,nfc_recording=false;
     bool camera_recording=false,camera_pending_recovery=false,camera_received=false,camera_slow=false;
     uint64_t camera_requested_at=0; uint32_t camera_sequence=0,camera_restart=0;
-    uint64_t camera_reset_at=0;
+    uint64_t camera_reset_at=0,camera_status_at=0;
     std::vector<uint8_t> camera_buffer(100000);
     uint32_t writing_id=0;
     GamePadMicPipe microphone_pipe;
@@ -252,10 +254,24 @@ void GamePadStream::run(std::string address) {
         camera_pending_recovery|=recover;
         const uint64_t camera_now=static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
         if(camera_wanted && !camera_recording) {
-            log_info("recording the GamePad camera"); camera_requested_at=camera_now;
+            log_info("asking the GamePad to send camera pictures"); camera_requested_at=camera_now;
             camera_received=camera_slow=false;
+            camera_status_at=camera_now;
         }
         if(camera_wanted) {
+            if(camera_now-camera_status_at>=3000) {
+                dswp_camera_status status{};
+                if(api_->camera(pad,reinterpret_cast<uint8_t*>(&status),-3)==static_cast<int>(sizeof status)) {
+                    char message[384];
+                    std::snprintf(message,sizeof message,"GamePad camera: receiver=%u kernel=%u status=%u requested=%u open=%u open-result=%d read-result=%d encoder-starts=%u captured=%u fragments-sent=%u fragments-received=%u queued=%u",
+                        status.receiver,status.kernel,status.reported,status.requested,status.opened,status.open_result,status.read_result,
+                        status.starts,status.captured,status.sent,status.received,status.queued);
+                    log_info(message);
+                    if(status.receiver<DSWP_CAMERA_RECEIVER && !camera_slow)
+                        log_warn("the GamePad app needs an update before it can send camera pictures");
+                }
+                camera_status_at=camera_now;
+            }
             if(camera_pending_recovery && camera_now-camera_reset_at>=300) {
                 api_->camera(pad,nullptr,-2); camera_reset_at=camera_now; camera_pending_recovery=false;
                 std::lock_guard<std::mutex> lock(mutex_); camera_.clear();

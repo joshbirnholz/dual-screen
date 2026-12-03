@@ -608,6 +608,8 @@ A Cemu game’s CAMOpen/CAMClose controls capture on the real GamePad. The nativ
 
 The external Cemu link carries camera images through feature-negotiated shared-memory slots and tiny serial announcements. A separate Cemu worker decodes to NV12 with ih264d; the game’s camera callback copies the last complete image with checked size/pitch. Queues are bounded throughout. Camera recovery is independent of the GamePad’s receiving-video decoder.
 
+GamePad v0.8.19 sends a 32-byte, versioned `c` status packet once a second with request/open flags, signed open/read results, encoder starts, captured frames and attempted fragment sends. The module accepts only the defined packet shape and exposes an optional `camera(..., -3)` snapshot without changing ABI 6 or starting capture. The snapshot adds receiver/kernel versions, received fragment count and queued frames. Older modules return zero for the query; older companions have no status packet. While capture is requested, the host records snapshots every three seconds in `dualscreen.log`. `status=0` means no compatible companion report has arrived; `read-result<0` means the SDK reports capture off/failed, while zero means no frame at that poll. `open-result=-1000` denotes companion buffer allocation failure. Fragment counts measure send attempts and received camera packets, not acknowledgments. These diagnostics do not establish that physical capture works.
+
 GamePad menu images use the same alpha overlay channel as corner notices, with
 notices restored when the menu closes. Publishing game pixels continues while
 menus are open, so an unpaused Wii U game stays live underneath. Paused GamePad
