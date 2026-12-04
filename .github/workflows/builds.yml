@@ -345,6 +345,32 @@ jobs:
     if: ${{ !cancelled() && (github.ref == 'refs/heads/claude/emulator-display-streaming-xnfjj0' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Capture the previous channel tag before Replace the release moves it.
+      # Full history also handles several pushes between published builds.
+      - name: Changes since the previous version
+        run: |
+          previous="$(git rev-parse --verify "refs/tags/${DUALSCREEN_CHANNEL}^{commit}" 2>/dev/null || true)"
+          {
+            echo "### Changes since the previous version"
+            echo
+            if [ -z "$previous" ]; then
+              echo "First published build on this channel."
+            elif [ "$previous" = "$GITHUB_SHA" ]; then
+              echo "No new commits since the previous version."
+            else
+              changes="$(git log --reverse --format="- %s ([%h](https://github.com/${GITHUB_REPOSITORY}/commit/%H))" "$previous..$GITHUB_SHA")"
+              if [ -n "$changes" ]; then
+                printf '%s\n' "$changes"
+              else
+                echo "No new commits since the previous version."
+              fi
+              echo
+              echo "[Compare with the previous version](https://github.com/${GITHUB_REPOSITORY}/compare/${previous}...${GITHUB_SHA})"
+            fi
+          } > changes.md
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -391,6 +417,10 @@ jobs:
           fi
           {
             echo "$channel_name build ${{ github.run_number }}, from ${short} on ${GITHUB_REF_NAME}."
+            echo
+            cat changes.md
+            echo
+            echo "### Downloads"
             echo
             echo "- **SteamOS**: \`dualscreen-steamos.tar.gz\` -- unpack it anywhere and add \`dualscreen\` to Steam."
             echo "- **Windows**: \`dualscreen-windows.zip\` -- unzip it anywhere and run \`dualscreen.exe\` in its Dualscreen folder, or add it to Steam."
