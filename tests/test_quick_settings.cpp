@@ -2318,6 +2318,30 @@ void test_wii_u_menu_opens_on_amiibo_when_the_game_wants_one() {
     CHECK_EQ(press(picker, UiAction::Confirm).amiibo_chosen, 2);
 }
 
+// A 3DS game in Azahar for Dualscreen offers its amiibo the same way: a
+// section of the menu while the game looks for one, opened on when it does.
+void test_3ds_amiibo_are_listed_to_choose_from() {
+    LayoutRegistry registry;
+    LayoutPickerState state;
+    state.layout_id = registry.at(0).id;
+    for (int index = 0; index < 3; ++index) state.amiibo.push_back("Amiibo " + std::to_string(index));
+
+    LayoutPicker picker(registry);
+    picker.set_screens(system_profile(SystemId::ThreeDs).screens, SystemId::ThreeDs);
+    picker.open(state);
+    picker.set_focus(LayoutPicker::focus_of(MenuSection::Amiibo));
+    CHECK(picker.section() != MenuSection::Amiibo);
+    picker.close();
+
+    state.amiibo_available = true;
+    state.amiibo_wanted = true;
+    picker.open(state);
+    CHECK(picker.section() == MenuSection::Amiibo && picker.on_content());
+    CHECK_EQ(press(picker, UiAction::Confirm).amiibo_chosen, 0);
+    for (int step = 0; step < 3; ++step) press(picker, UiAction::Down);
+    CHECK(press(picker, UiAction::Confirm).amiibo_folder_requested);
+}
+
 // A dropdown stays where it opened: moving through a list longer than it
 // shows scrolls the list inside it, not the box. A finger drags the list, and
 // the mouse wheel turns it, without choosing anything.
@@ -2471,6 +2495,7 @@ int main() {
     test_wii_u_slider_follows_a_held_finger();
     test_wii_u_amiibo_are_listed_to_choose_from();
     test_wii_u_menu_opens_on_amiibo_when_the_game_wants_one();
+    test_3ds_amiibo_are_listed_to_choose_from();
     test_the_resume_popup_is_put_away_with_ok();
     test_the_menu_reopens_where_it_was_closed();
     test_a_wii_u_menu_closed_on_continue_opens_on_it_again();

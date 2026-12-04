@@ -208,6 +208,8 @@ void LayoutPicker::rebuild_footer() {
     // row of Change Controls'.
     if (state_.button_mapping_available) controls_.push_back(OptionRow{Option::ButtonMapping});
     if (!controls_.empty()) sections_.push_back(MenuSection::ControllerOrder);
+    // A 3DS game's amiibo, in Azahar for Dualscreen, as a Wii U game's are.
+    if (state_.amiibo_available) sections_.push_back(MenuSection::Amiibo);
     if (state_.session_active) sections_.push_back(MenuSection::Disconnect);
     if (state_.reset_available) sections_.push_back(MenuSection::Reset);
     sections_.push_back(MenuSection::Quit);
