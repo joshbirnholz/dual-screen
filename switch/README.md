@@ -126,6 +126,18 @@ The console must have its motion controls enabled in system settings. With
 them off, `hidGetSixAxisSensorHandles` succeeds and reports nothing, which
 comes out here as `nothing here reports how it is being held`.
 
+## Amiibo
+
+When the host game asks for an amiibo,
+scan it on the right Joy-Con's NFC touch point or an NFC-capable Pro Controller.
+Scanning runs in the background, like a Wii U GamePad: there is no scan popup
+or scan button, and the game keeps playing if you choose not to scan.
+Controllers connected after the request starts are detected too.
+
+This currently reads figures only; it does not write game saves back to them.
+NFC must be enabled in the console's settings. The Switch 2 build does not yet
+expose NFC through libounce.
+
 ## Building
 
 Needs devkitPro with the Switch toolchain and two portlibs. On Windows, run

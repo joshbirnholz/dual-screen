@@ -90,6 +90,7 @@
 #include "net/companion_session.hpp"
 #include "net/host_session.hpp"
 #include "peripheral/client_peripherals.hpp"
+#include "ui/nfc_scan_button.hpp"
 #include "launch/launch_host.hpp"
 #include "net/save_exchange.hpp"
 #if DS_WEB_PLAY
@@ -517,6 +518,13 @@ struct App::Impl {
     int output_height = 800;
 
     QuadRenderer quads;
+    NfcScanButton nfc_button;
+    bool nfc_button_visible() const {
+        return state==State::Companion && companion_session && !quick_menu_leaving() &&
+               companion_session->granted_screen()==ScreenId::Bottom &&
+               !companion_session->host_menu_open() && companion_session->host_game_dialog().kind==0 &&
+               peripheral::client().nfc_scan_available();
+    }
     TextRenderer text;
     Compositor compositor;
     MenuBackdrop menu_backdrop;
@@ -9046,6 +9054,7 @@ void App::Impl::render() {
             menu_backdrop.forget();
         }
     }, [&] { render_pages(width, height, show_menu_backdrop || quick_menu_leaving(), frames); });
+    if(nfc_button_visible()) NfcScanButton::draw(quads,width,height,window);
     render_corner_alerts(width, height);
     if (state == State::ResumeNotice ||
                (state == State::Companion && companion_session &&
@@ -9693,6 +9702,8 @@ int App::run(const AppOptions& options) {
 
         SDL_Event event;
         while (SDL_PollEvent(&event) != 0) {
+            if(impl.nfc_button.event(event,impl.window,static_cast<float>(impl.output_width),
+                                     static_cast<float>(impl.output_height),impl.nfc_button_visible())) continue;
             impl.input.handle_event(event);
             // Forwarded to the core's own on-screen keyboard, if it has one --
             // a 3DS's swkbd, chiefly. This is independent of everything

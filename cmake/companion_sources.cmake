@@ -27,6 +27,7 @@ set(DUALSCREEN_COMPANION_SOURCES
     src/video/video_encoder.cpp
     src/peripheral/amiibo_io.cpp
     src/peripheral/client_peripherals.cpp
+    src/peripheral/client_peripherals_switch.cpp
     src/peripheral/client_peripherals_desktop.cpp
     src/peripheral/client_peripherals_android.cpp
     src/net/peripheral_protocol.cpp

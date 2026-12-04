@@ -12,6 +12,8 @@ namespace ds::peripheral {
 class ClientPeripherals {
 public:
     uint32_t capabilities() const;
+    bool nfc_scan_available() const;
+    void start_nfc_scan();
     void request(const net::PeripheralRequestMessage& request,bool again=false);
     // Which camera this device sends, as Settings > System > Camera says:
     // kCameraAutomatic, kCameraOff or a camera's name. A capture going is
@@ -42,6 +44,7 @@ private:
     uint32_t camera_sequence_=0,tag_sequence_=0,microphone_phase_=0;
     bool waiting_key_=true;
     bool camera_suspended_=false,microphone_suspended_=false;
+    bool nfc_intent_=false,nfc_available_=false;
     uint32_t backend_generation_=0,nfc_backend_generation_=0;
     uint64_t write_epoch_=0;
 };
@@ -52,6 +55,8 @@ inline constexpr const char* kCameraAutomatic="";
 inline constexpr const char* kCameraOff="off";
 namespace platform {
 uint32_t capabilities();
+// True when discovery puts a system sheet over the game.
+bool nfc_requires_tap();
 // The names of the cameras connected now, for choosing one. Empty where one
 // is not chosen by name -- a phone's is its front camera.
 std::vector<std::string> camera_names();

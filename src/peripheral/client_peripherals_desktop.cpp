@@ -1,5 +1,5 @@
 #include "peripheral/client_peripherals.hpp"
-#if !defined(__APPLE__) && !defined(__ANDROID__)
+#if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__SWITCH__)
 #include <SDL.h>
 #include <chrono>
 #include <condition_variable>
@@ -21,13 +21,7 @@
 #include <mfreadwrite.h>
 #endif
 namespace ds::peripheral::platform {
-#if defined(__SWITCH__)
-uint32_t capabilities() { return 0; }
-std::vector<std::string> camera_names() { return {}; }
-void request(uint8_t,uint32_t,uint32_t) {}
-void write(const net::PeripheralWriteMessage&) {}
-void keyframe() {}
-#else
+bool nfc_requires_tap() { return false; }
 namespace {
 #if defined(_WIN32)
 // SourceReader owns this callback; it never points at the capture owner.
@@ -323,6 +317,5 @@ std::vector<std::string> camera_names() { return list_cameras(); }
 void request(uint8_t flags,uint32_t generation,uint32_t) { desktop().request(flags,generation); }
 void keyframe() { desktop().key=true; }
 void write(const net::PeripheralWriteMessage& value) { if(value.id) client().write_result(value.id,DSWN_WRITE_FAILED,value.local_epoch); }
-#endif
 }
 #endif

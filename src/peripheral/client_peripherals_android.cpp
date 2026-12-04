@@ -45,6 +45,7 @@ void write(JNIEnv* env,jobject owner,uint32_t id,uint64_t expectedEpoch,const st
 }
 }
 namespace ds::peripheral::platform {
+bool nfc_requires_tap() { return false; }
 // The front camera, always: there is no choosing one by name.
 std::vector<std::string> camera_names() { return {}; }
 uint32_t capabilities() {

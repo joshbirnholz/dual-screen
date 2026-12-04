@@ -98,13 +98,13 @@ using ds::peripheral::client;
 - (void)write:(uint32_t)identifier epoch:(uint64_t)epoch {
     if(!identifier) return;
     dispatch_async(dispatch_get_main_queue(),^{
-        if(self.wanted && !self.session) { self.wanted=NO; [self request:YES generation:self.generation]; }
         dispatch_async(self.worker,^{[self performWrite:identifier epoch:epoch];});
     });
 }
 @end
 #endif
 namespace ds::peripheral::platform {
+bool nfc_requires_tap() { return true; }
 uint32_t apple_nfc_capabilities() {
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST
     return NFCTagReaderSession.readingAvailable?net::PeripheralNfc|net::PeripheralNfcWrite:0;

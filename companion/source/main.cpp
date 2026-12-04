@@ -123,6 +123,7 @@ extern "C" {
 #include "ui/menu_state.hpp"
 #include "ui/notice_popup.hpp"
 #include "ui/corner_notice.hpp"
+#include "ui/nfc_scan_button.hpp"
 #include "util/battery.hpp"
 #include "util/build_stamp.hpp"
 #include "util/log.hpp"
@@ -428,6 +429,12 @@ public:
     bool wants_to_play_here() const { return wants_to_play_here_; }
 
 private:
+    NfcScanButton nfc_button_;
+    bool nfc_button_visible() const {
+        return state_==State::Playing && !menu_open_ && !menu_leaving() &&
+               session_.granted_screen()==ScreenId::Bottom && session_.host_game_dialog().kind==0 &&
+               peripheral::client().nfc_scan_available();
+    }
     // Launcher is the opening screen -- which screen to be; Browsing is the
     // host picker; Playing is a live session, with or without this device's
     // own menu up over it.
@@ -2133,6 +2140,8 @@ void Client::run() {
                 (event.type == SDL_MOUSEWHEEL && event.wheel.which != SDL_TOUCH_MOUSEID)) {
                 cursor_.notice_mouse_activity();
             }
+            if(nfc_button_.event(event,gl_.window,static_cast<float>(output_width_),
+                                 static_cast<float>(output_height_),nfc_button_visible())) continue;
             input_.handle_event(event);
         }
         cursor_.set_mode(state_ != State::Playing || session_.host_cursor_shown()
@@ -2776,7 +2785,7 @@ void Client::draw_scene() {
     const std::vector<std::string>& low_batteries = session_.host_low_battery_notices();
     // The touch controller is drawn with GL too.
     router_.decide(!menu_open_ && !menu_leaving() && !resume_notice && !game_dialog && corner_notice.empty() &&
-                   controller_notices.empty() && low_batteries.empty() && !update_shown && !touch_controls);
+                   controller_notices.empty() && low_batteries.empty() && !update_shown && !touch_controls && !nfc_button_visible());
     const ScreenTextures& textures = session_.screens();
     compositor_.render(quads_, session_layout(), textures, session_.screens_geometry(), width,
                        height, router_);
@@ -2855,6 +2864,7 @@ void Client::draw_scene() {
         }
     }
     if (game_dialog && !menu_open_) mirrored_game_dialog_.render(quads_, text_, width, height);
+    if(nfc_button_visible()) NfcScanButton::draw(quads_,width,height,gl_.window);
     // For as long as the host shows them.
     if (!corner_notice.empty() || !controller_notices.empty() || !low_batteries.empty()) {
         render_corner_notices(quads_, text_, notice_icons_, notice_icons_tried_, width, height, corner_notice,

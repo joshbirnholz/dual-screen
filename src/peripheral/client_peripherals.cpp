@@ -3,6 +3,28 @@
 namespace ds::peripheral {
 ClientPeripherals& client() { static auto* owner=new ClientPeripherals; return *owner; }
 uint32_t ClientPeripherals::capabilities() const { return platform::capabilities(); }
+bool ClientPeripherals::nfc_scan_available() const {
+    if(!platform::nfc_requires_tap()) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    return nfc_available_;
+}
+void ClientPeripherals::start_nfc_scan() {
+    if(!nfc_scan_available()) return;
+    uint8_t flags; uint32_t backend,nfc;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if(!nfc_available_) return;
+        nfc_intent_=true;
+        request_.wanted|=net::PeripheralNfc;
+        if(!++nfc_backend_generation_) ++nfc_backend_generation_;
+        flags=request_.wanted; backend=backend_generation_; nfc=nfc_backend_generation_;
+        control_.erase(std::remove_if(control_.begin(),control_.end(),[](const auto& p){
+            return p.kind==net::PeripheralKind::NfcTag || p.kind==net::PeripheralKind::NfcWriteResult ||
+                   (p.kind==net::PeripheralKind::State && p.flags==net::PeripheralNfc);
+        }),control_.end());
+    }
+    platform::request(flags,backend,nfc);
+}
 uint32_t ClientPeripherals::generation() const { std::lock_guard<std::mutex> lock(mutex_); return backend_generation_; }
 bool ClientPeripherals::wanted(uint32_t flag,uint32_t generation) const {
     std::lock_guard<std::mutex> lock(mutex_); return generation==((flag&net::PeripheralNfc)?nfc_backend_generation_:backend_generation_) && (request_.wanted&flag);
@@ -14,7 +36,10 @@ void ClientPeripherals::request(const net::PeripheralRequestMessage& value,bool 
     uint32_t backend=0,nfc=0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        if(!(value.wanted&net::PeripheralNfc) || asked_.nfc_generation!=value.nfc_generation) nfc_intent_=false;
         asked_=value;
+        nfc_available_=(flags&net::PeripheralNfc)!=0;
+        if(platform::nfc_requires_tap() && !nfc_intent_) flags&=static_cast<uint8_t>(~net::PeripheralNfc);
         if(!again && request_.generation==value.generation && request_.wanted==flags && request_.nfc_generation==value.nfc_generation) return;
         const bool sameNfc=(request_.wanted&net::PeripheralNfc) && (flags&net::PeripheralNfc) && request_.nfc_generation==value.nfc_generation;
         if(!++backend_generation_) ++backend_generation_;
@@ -50,7 +75,7 @@ void ClientPeripherals::set_camera_choice(const std::string& choice) {
 std::string ClientPeripherals::camera_choice() const { std::lock_guard<std::mutex> lock(mutex_); return camera_choice_; }
 void ClientPeripherals::stop() {
     uint32_t next=0;
-    { std::lock_guard<std::mutex> lock(mutex_); if(!request_.wanted && !write_.id) { control_.clear(); camera_.clear(); microphone_.clear(); return; } next=request_.generation+1; }
+    { std::lock_guard<std::mutex> lock(mutex_); if(!asked_.wanted && !request_.wanted && !write_.id) { control_.clear(); camera_.clear(); microphone_.clear(); return; } next=request_.generation+1; }
     if(!next) next=1;
     request({next,0});
 }

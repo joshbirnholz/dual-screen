@@ -115,7 +115,7 @@ CPPFILES    := main.cpp \
                button_mapping.cpp wii_u_mapping.cpp controller_mapping.cpp cursor_visibility.cpp ds_input.cpp dsu_client.cpp input_manager.cpp touch_controller.cpp motion.cpp motion_compare.cpp pad_routing.cpp real_wiimotes.cpp switch_motion.cpp \
                layout.cpp layout_registry.cpp \
                companion_session.cpp discovery.cpp launch_service.cpp protocol.cpp transport.cpp \
-               peripheral_protocol.cpp amiibo_io.cpp client_peripherals.cpp client_peripherals_desktop.cpp client_peripherals_android.cpp \
+               peripheral_protocol.cpp amiibo_io.cpp client_peripherals.cpp client_peripherals_switch.cpp client_peripherals_desktop.cpp client_peripherals_android.cpp \
                color_convert.cpp h264_bitstream.cpp videotoolbox_decoder.cpp \
                mediacodec_decoder.cpp video_decoder.cpp video_encoder.cpp \
                bezel_art.cpp button_glyphs.cpp compositor.cpp font.cpp frame_delay.cpp gl_loader.cpp gl_window.cpp \
@@ -329,7 +329,7 @@ endif
 
 CFLAGS  := -g -Wall -Wextra -O2 -ffunction-sections $(ARCH) $(DEFINES) \
            $(shell $(SDL2_CONFIG) --cflags) \
-           -D__SWITCH__ -DDS_HAVE_VIDEO_CODEC=$(HAVE_FFMPEG) -DDS_HAVE_CURL=$(HAVE_CURL) \
+           -D__SWITCH__ -DDS_SWITCH_NFC=$(if $(filter 1,$(SWITCH2)),0,1) -DDS_HAVE_VIDEO_CODEC=$(HAVE_FFMPEG) -DDS_HAVE_CURL=$(HAVE_CURL) \
            $(LOCAL_PLAY_DEFINES) $(INCLUDE)
 # The template's -fno-rtti -fno-exceptions are deliberately not here. The
 # shared code throws nothing and asks nothing its type, so neither flag would

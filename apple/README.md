@@ -47,6 +47,15 @@ for depends on what the device has.
   keep both of their answers whatever is in your hands, because there the two
   prompts are the only labels on the choice.
 
+## Amiibo on iPhone
+
+As the bottom screen, an NFC-capable iPhone shows a circular GamePad NFC button
+in the upper-right corner while the game asks for an amiibo. Tap it to open
+**Ready to Scan**. The game can ask without interrupting play: the scan sheet
+and amiibo error alerts stay quiet until you choose to scan. Dismissed the
+sheet? Tap the button again to retry. The button disappears when the request
+ends. Devices without NFC do not show it.
+
 ## Building it
 
 ### macOS

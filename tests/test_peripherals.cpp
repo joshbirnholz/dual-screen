@@ -6,13 +6,15 @@
 #include <thread>
 #include "peripheral/client_peripherals.hpp"
 #include "peripheral/front_camera.hpp"
+#include "ui/nfc_scan_button.hpp"
 #include <algorithm>
 #include <cstring>
 using namespace ds::net;
 using namespace ds::peripheral;
-namespace { uint32_t backend=0,nfcBackend=0; uint8_t asked=0; }
+namespace { uint32_t backend=0,nfcBackend=0; uint8_t asked=0; bool nfcTap=false; }
 namespace ds::peripheral::platform {
 uint32_t capabilities() { return 15; }
+bool nfc_requires_tap() { return nfcTap; }
 void request(uint8_t flags,uint32_t generation,uint32_t nfc) { asked=flags; backend=generation; nfcBackend=nfc; }
 std::vector<std::string> camera_names() { return {"Desk Camera"}; }
 void write(const PeripheralWriteMessage&) {}
@@ -79,6 +81,52 @@ void mailbox() {
     owner.write_result(1,DSWN_WRITE_VERIFIED,first.local_epoch); CHECK(!owner.take(packet));
     owner.write_result(1,DSWN_WRITE_VERIFIED,second.local_epoch); CHECK(owner.take(packet));
     owner.stop(); CHECK(!owner.take(packet));
+}
+void nfc_consent() {
+    nfcTap=true;
+    ClientPeripherals owner; PeripheralDataMessage packet;
+    owner.request({1,7,1});
+    CHECK(owner.nfc_scan_available()); CHECK(!(asked&PeripheralNfc));
+    CHECK(asked&PeripheralCamera); CHECK(asked&PeripheralMicrophone);
+    owner.write({1,fixture(),fixture()}); CHECK_EQ(owner.pending_write().id,0u);
+    owner.start_nfc_scan(); CHECK(asked&PeripheralNfc);
+    const auto first=nfcBackend;
+    owner.request({2,5,1}); // Camera/microphone requests preserve scan intent.
+    CHECK_EQ(nfcBackend,first); CHECK(asked&PeripheralNfc);
+    owner.start_nfc_scan(); CHECK(nfcBackend!=first); // Retry a cancelled sheet.
+    owner.tag(first,fixture()); CHECK(!owner.take(packet));
+    owner.tag(nfcBackend,fixture()); CHECK(owner.take(packet)); CHECK_EQ(packet.generation,1u);
+    owner.request({3,1,2}); CHECK(!owner.nfc_scan_available()); CHECK(!(asked&PeripheralNfc));
+    owner.request({4,5,3}); CHECK(owner.nfc_scan_available()); CHECK(!(asked&PeripheralNfc));
+    owner.stop(); CHECK(!owner.nfc_scan_available());
+    nfcTap=false;
+    owner.request({5,4,4}); CHECK(asked&PeripheralNfc); CHECK(!owner.nfc_scan_available());
+    owner.stop();
+}
+void nfc_button_touch() {
+    nfcTap=true;
+    for(const auto& size: {std::pair<float,float>{1280,720}, {720,1280}}) {
+    const auto [width,height]=size;
+    client().request({100,PeripheralNfc,100});
+    ds::NfcScanButton button;
+    const auto box=ds::NfcScanButton::bounds(width,height);
+    SDL_Event finger{}; finger.type=SDL_FINGERDOWN; finger.tfinger.fingerId=42;
+    finger.tfinger.x=(box.x+box.w/2)/width; finger.tfinger.y=(box.y+box.h/2)/height;
+    CHECK(button.event(finger,nullptr,width,height,true)); CHECK(!(asked&PeripheralNfc));
+    finger.type=SDL_FINGERUP;
+    CHECK(button.event(finger,nullptr,width,height,true)); CHECK(asked&PeripheralNfc);
+    const auto first=nfcBackend;
+    finger.type=SDL_FINGERDOWN; CHECK(button.event(finger,nullptr,width,height,true));
+    finger.type=SDL_FINGERUP; finger.tfinger.x=0;
+    CHECK(button.event(finger,nullptr,width,height,true)); CHECK_EQ(nfcBackend,first);
+    // A request ending while the finger is down consumes the release too.
+    finger.type=SDL_FINGERDOWN; finger.tfinger.x=(box.x+box.w/2)/width;
+    CHECK(button.event(finger,nullptr,width,height,true)); client().stop();
+    finger.type=SDL_FINGERUP;
+    CHECK(button.event(finger,nullptr,width,height,false)); CHECK(!(asked&PeripheralNfc));
+    CHECK(!button.event(finger,nullptr,width,height,false));
+    }
+    nfcTap=false;
 }
 struct Tag {
     std::vector<uint8_t> memory=fixture(); int auth=0,writes=0; bool rejectAuth=false,badReadback=false;
@@ -200,4 +248,4 @@ void front_policy() {
     CHECK_EQ(select_constituent(phone,DisplayKind::Outer),phone.size());
 }
 }
-int main() { codecs(); mailbox(); nfc_io(); front_policy(); camera_choice(); session_transport(); return test::finish("companion peripherals"); }
+int main() { codecs(); mailbox(); nfc_consent(); nfc_button_touch(); nfc_io(); front_policy(); camera_choice(); session_transport(); return test::finish("companion peripherals"); }
