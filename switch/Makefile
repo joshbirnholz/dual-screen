@@ -71,7 +71,11 @@ CLIENT      := ../companion/source
 
 APP_TITLE   := Dualscreen
 APP_AUTHOR  := Dualscreen
-APP_VERSION := 0.1.0
+# CI supplies the same build number and channel used by the updater and log.
+# Keep these outside the parent-make branch so NACP generation sees them too.
+DS_BUILD_NUMBER := $(or $(strip $(DUALSCREEN_BUILD_NUMBER)),0)
+DS_BUILD_RELEASE := $(if $(filter release,$(strip $(DUALSCREEN_CHANNEL))),1,0)
+APP_VERSION := $(if $(filter 1,$(DS_BUILD_RELEASE)),$(DS_BUILD_NUMBER),Nightly $(DS_BUILD_NUMBER))
 # 256x256 JPEG -- a Switch icon is not a PNG, whatever the 3DS and Wii U
 # templates do.
 ICON        := icon.jpg
@@ -460,12 +464,6 @@ else ifneq ($(strip $(shell git -C $(CURDIR)/.. status --porcelain --untracked-f
 DS_GIT_HASH := $(DS_GIT_HASH) with local changes
 endif
 DS_BUILD_STAMP := $(DS_GIT_HASH), built $(shell date -u '+%Y-%m-%d %H:%M') UTC
-# Which nightly this is, for the updater -- see cmake/build_stamp.cmake. CI sets
-# DUALSCREEN_BUILD_NUMBER; anywhere else it is 0.
-DS_BUILD_NUMBER := $(or $(strip $(DUALSCREEN_BUILD_NUMBER)),0)
-# And which channel it is for -- see cmake/channel.cmake: release, or nightly
-# when nothing says.
-DS_BUILD_RELEASE := $(if $(filter release,$(strip $(DUALSCREEN_CHANNEL))),1,0)
 
 .PHONY: all clean
 
@@ -581,6 +579,9 @@ DEPENDS := $(OFILES:.o=.d)
 
 all: $(OUTPUT).nro
 
+# A channel/number change refreshes the stamp even without a source edit.
+# Rebuild the menu metadata too, so incremental builds cannot keep an old version.
+$(OUTPUT).nacp: $(DEPSDIR)/ds_build_stamp.h
 $(OUTPUT).nro: $(OUTPUT).elf $(OUTPUT).nacp
 $(OUTPUT).elf: $(OFILES)
 
