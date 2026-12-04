@@ -1,5 +1,7 @@
 #include "peripheral/client_peripherals.hpp"
 #include "peripheral/front_camera.hpp"
+#include "util/log.hpp"
+#include <atomic>
 #include <algorithm>
 #include <cmath>
 #if defined(__APPLE__)
@@ -19,6 +21,30 @@ void apple_nfc_write(const net::PeripheralWriteMessage&);
 using ds::peripheral::client;
 using namespace ds::net;
 namespace {
+#if TARGET_OS_IOS
+// Which display the app is on, for the iPhone Duo's front camera -- see
+// select_constituent(). Read on the main thread, used on the capture queue.
+std::atomic<int> displayKind{static_cast<int>(ds::peripheral::DisplayKind::Unknown)};
+void readDisplayKind() {
+    auto kind=ds::peripheral::DisplayKind::Unknown;
+    for(UIScene* scene in UIApplication.sharedApplication.connectedScenes) {
+        if(![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
+        const CGRect bounds=((UIWindowScene*)scene).screen.bounds;
+        kind=ds::peripheral::classify_display(bounds.size.width,bounds.size.height); break;
+    }
+    displayKind=static_cast<int>(kind);
+}
+// The physical camera to open in place of a virtual front camera made of
+// several, or the device itself.
+AVCaptureDevice* physicalCamera(AVCaptureDevice* device) {
+    if(!device || !device.isVirtualDevice) return device;
+    NSArray<AVCaptureDevice*>* parts=device.constituentDevices;
+    std::vector<ds::peripheral::ConstituentCamera> candidates;
+    for(AVCaptureDevice* part in parts) candidates.push_back({part.deviceType.UTF8String?part.deviceType.UTF8String:"",part.localizedName.UTF8String?part.localizedName.UTF8String:"",part.connected && !part.suspended});
+    const auto chosen=ds::peripheral::select_constituent(candidates,static_cast<ds::peripheral::DisplayKind>(displayKind.load()));
+    return chosen<parts.count?parts[chosen]:device;
+}
+#endif
 #if TARGET_OS_OSX
 // Every camera a Mac has: its own, and those plugged in.
 NSArray<AVCaptureDevice*>* macCameras() {
@@ -47,7 +73,7 @@ AVCaptureDevice* frontCamera() {
     std::vector<ds::peripheral::FrontCameraCandidate> candidates;
     for(AVCaptureDevice* camera in devices) candidates.push_back({camera.uniqueID.UTF8String,camera.position==AVCaptureDevicePositionFront,camera.connected,camera.suspended});
     const auto selected=ds::peripheral::select_front_camera(candidates,preferred?preferred.uniqueID.UTF8String:"",device?device.uniqueID.UTF8String:"");
-    return selected<devices.count?devices[selected]:nil;
+    return selected<devices.count?physicalCamera(devices[selected]):nil;
 #else
 #if TARGET_OS_OSX
     // A Mac's: the one chosen in Settings, by its name, and only that one
@@ -120,6 +146,7 @@ void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSample
 @property BOOL background;
 @property BOOL interrupted;
 @property uint8_t configured;
+@property CFAbsoluteTime lastPicture;
 @property(strong) NSMutableDictionary<NSNumber*,NSNumber*>* states;
 #if TARGET_OS_IPHONE
 @property(strong) NSString* previousAudioCategory;
@@ -150,7 +177,13 @@ void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSample
         if(@available(iOS 17.0,macOS 13.0,tvOS 17.0,*)) [AVCaptureDevice.class addObserver:self forKeyPath:@"systemPreferredCamera" options:0 context:nullptr];
 #if TARGET_OS_IPHONE
         [notifications addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification*){dispatch_async(self.queue,^{self.background=YES; [self refresh];});}];
-        [notifications addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification*){dispatch_async(self.queue,^{self.background=NO; [self refresh];});}];
+        [notifications addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification*){
+#if TARGET_OS_IOS
+            dispatch_async(dispatch_get_main_queue(),^{readDisplayKind(); dispatch_async(self.queue,^{self.background=NO; [self refresh];});});
+#else
+            dispatch_async(self.queue,^{self.background=NO; [self refresh];});
+#endif
+        }];
 #if TARGET_OS_IOS
         [notifications addObserverForName:UIDeviceOrientationDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification*){dispatch_async(self.queue,^{[self refresh];});}];
         dispatch_async(dispatch_get_main_queue(),^{[UIDevice.currentDevice beginGeneratingDeviceOrientationNotifications];});
@@ -160,7 +193,16 @@ void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSample
         dispatch_source_set_timer(_timer,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),NSEC_PER_SEC,NSEC_PER_SEC/10);
         // Some display/camera topology changes leave discovery's device list
         // unchanged. Re-resolve its default; unchanged inputs keep their session.
-        dispatch_source_set_event_handler(_timer,^{if(self.wanted) [self refresh];}); dispatch_resume(_timer);
+        dispatch_source_set_event_handler(_timer,^{
+            if(!self.wanted) return;
+#if TARGET_OS_IOS
+            // A fold moves the app to the other display; which one it is now
+            // can only be read on the main thread.
+            dispatch_async(dispatch_get_main_queue(),^{readDisplayKind(); dispatch_async(self.queue,^{[self refresh];});});
+#else
+            [self refresh];
+#endif
+        }); dispatch_resume(_timer);
     }
     return self;
 }
@@ -209,6 +251,13 @@ void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSample
         if(flags&PeripheralMicrophone) [self report:PeripheralMicrophone state:PeripheralState::Interrupted];
     }
     const BOOL sameCamera=(!camera && !self.device) || [camera.uniqueID isEqual:self.device.uniqueID];
+    // A camera that is running but has sent no picture for a while is
+    // started over, as leaving the app and coming back would.
+    if(flags==self.configured && sameCamera && self.session && (flags&PeripheralCamera) && self.session.running && !self.interrupted
+       && CFAbsoluteTimeGetCurrent()-self.lastPicture>3) {
+        ds::log_warn("camera: no pictures for 3 seconds, starting it again");
+        [self.session stopRunning]; self.session=nil; self.configured=0;
+    }
     if(flags==self.configured && sameCamera && self.session) {
         if(!self.session.running && !self.interrupted && flags) [self.session startRunning];
         if(self.session.running && !self.interrupted) {
@@ -252,6 +301,8 @@ void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSample
         return;
     }
     [self.session stopRunning]; [self closeEncoder];
+    if(camera && ![camera.uniqueID isEqual:self.device.uniqueID]) ds::log_info(std::string("camera: using ")+(camera.localizedName.UTF8String?camera.localizedName.UTF8String:"a camera")+" ("+(camera.deviceType.UTF8String?camera.deviceType.UTF8String:"")+")");
+    self.lastPicture=CFAbsoluteTimeGetCurrent();
     self.session=candidate; self.video=video; self.audio=audio; self.device=camera; self.configured=flags; self.interrupted=NO;
     self.audioConverter=nil; self.inputAudioFormat=nil;
 #if TARGET_OS_IPHONE
@@ -309,6 +360,7 @@ void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSample
         return;
     }
     if(output!=self.video || !(self.wanted&PeripheralCamera)) return;
+    self.lastPicture=CFAbsoluteTimeGetCurrent();
     auto picture=CMSampleBufferGetImageBuffer(sample); if(!picture) return;
     const int width=640,height=480; // Cemu's camera decoder accepts at most VGA.
     if(!_encoder) {

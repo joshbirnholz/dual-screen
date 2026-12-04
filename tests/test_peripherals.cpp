@@ -179,6 +179,18 @@ void front_policy() {
     CHECK_EQ(select_front_camera(devices,"rear","inner"),devices.size());
     devices[2].connected=true;
     CHECK_EQ(select_front_camera(devices,"outer","inner"),2u);
+    // iPhone Duo: the physical camera above the display the app is on.
+    CHECK(classify_display(1200,1100)==DisplayKind::Inner);
+    CHECK(classify_display(393,852)==DisplayKind::Outer);
+    CHECK(classify_display(0,852)==DisplayKind::Unknown);
+    std::vector<ConstituentCamera> parts={{"AVCaptureDeviceTypeBuiltInOuterUltraWideCamera","Front Camera",true},{"AVCaptureDeviceTypeBuiltInInnerUltraWideCamera","Front Camera",true}};
+    CHECK_EQ(select_constituent(parts,DisplayKind::Inner),1u);
+    CHECK_EQ(select_constituent(parts,DisplayKind::Outer),0u);
+    CHECK_EQ(select_constituent(parts,DisplayKind::Unknown),parts.size());
+    parts[1].usable=false; // never the outer camera, facing away, in its place
+    CHECK_EQ(select_constituent(parts,DisplayKind::Inner),parts.size());
+    std::vector<ConstituentCamera> phone={{"AVCaptureDeviceTypeBuiltInWideAngleCamera","Front Camera",true}};
+    CHECK_EQ(select_constituent(phone,DisplayKind::Outer),phone.size());
 }
 }
 int main() { codecs(); mailbox(); nfc_io(); front_policy(); camera_choice(); session_transport(); return test::finish("companion peripherals"); }
