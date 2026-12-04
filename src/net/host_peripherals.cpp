@@ -75,7 +75,13 @@ void HostSession::handle_peripheral_data(const std::vector<uint8_t>& payload) {
             if(remote_write_id_ && data.sequence==remote_write_id_) { remote_write_state_=data.flags; if(data.flags==DSWN_WRITE_VERIFIED) remote_tag_.clear(); }
             break;
         case PeripheralKind::State:
-            if(data.flags==PeripheralNfc) remote_nfc_state_=data.bytes[0]==1?0:DSWN_OPEN_ERROR;
+            if(data.flags==PeripheralNfc) {
+                // A read that failed is a read error, not a reader that won't
+                // open; the reader's sheet closing (Interrupted) is neither.
+                const auto state=static_cast<PeripheralState>(data.bytes[0]);
+                remote_nfc_state_=state==PeripheralState::Failed?DSWN_READ_ERROR:
+                    state==PeripheralState::Unavailable || state==PeripheralState::Denied?DSWN_OPEN_ERROR:0;
+            }
             if(data.bytes[0]>=2) log_warn(companion_name_+": "+(data.flags==PeripheralCamera?"camera":data.flags==PeripheralMicrophone?"microphone":"NFC")+" is unavailable or its access was interrupted");
             break;
     }

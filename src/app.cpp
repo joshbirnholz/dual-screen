@@ -4275,7 +4275,10 @@ void App::Impl::service_gamepad_amiibo() {
     }
     host_session->set_gamepad_nfc(reading || (connected && physical_amiibo_write.has_value()));
     const int nfc_state=reading?host_session->gamepad_nfc_status():0;
-    if(nfc_state && nfc_state!=gamepad_nfc_notice_state && !physical_amiibo_write) {
+    // Only the states that are a problem: STARTING, SEARCHING and TAG (a figure
+    // read, as wanted) say nothing.
+    const bool nfc_problem=nfc_state>DSWN_TAG;
+    if(nfc_problem && nfc_state!=gamepad_nfc_notice_state && !physical_amiibo_write) {
         const char* message=nfc_state==DSWN_KERNEL?"Update the GamePad Homebrew Menu for NFC scanning.":
             nfc_state==DSWN_APP?"Update the GamePad app for NFC scanning.":
             nfc_state==DSWN_OTHER_TAG?"That figure isn't an amiibo.":

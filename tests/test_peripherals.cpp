@@ -140,6 +140,13 @@ void session_transport() {
     auto before=fixture(),after=before; after[160]=9;
     client().tag(nfcBackend,before); std::vector<uint8_t> tag;
     CHECK(pump([&]{return host.take_gamepad_nfc(tag);})); CHECK(tag==before);
+    CHECK_EQ(host.gamepad_nfc_status(),DSWN_TAG); // a figure read is not an error
+    client().state(nfcBackend,PeripheralNfc,PeripheralState::Interrupted);
+    CHECK(pump([&]{return host.gamepad_nfc_status()==0;})); // the sheet closing isn't either
+    client().state(nfcBackend,PeripheralNfc,PeripheralState::Failed);
+    CHECK(pump([&]{return host.gamepad_nfc_status()==DSWN_READ_ERROR;}));
+    client().state(nfcBackend,PeripheralNfc,PeripheralState::Active);
+    CHECK(pump([&]{return host.gamepad_nfc_status()==0;}));
     host.set_gamepad_nfc_write(12,before,after);
     CHECK(pump([&]{return client().pending_write().id==12;}));
     const auto write=client().pending_write();
