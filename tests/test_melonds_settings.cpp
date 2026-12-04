@@ -145,6 +145,18 @@ void test_page(const std::string& sandbox) {
     press(screen, UiAction::Down, 20);
     CHECK_EQ(screen.focus(), 6);
 
+    // Leaving the right pane and returning keeps the row, in both layouts.
+    for(const auto size:{std::pair<float,float>{1280,720},{720,1280}}) {
+        screen.update({UiAction::Left},{},size.first,size.second);
+        CHECK(!screen.in_group());
+        screen.update({UiAction::Right},{},size.first,size.second);
+        CHECK(screen.in_group()); CHECK_EQ(screen.focus(),6);
+        screen.update({UiAction::Cancel},{},size.first,size.second);
+        CHECK(!screen.in_group());
+        screen.update({UiAction::Confirm},{},size.first,size.second);
+        CHECK(screen.in_group()); CHECK_EQ(screen.focus(),6);
+    }
+
     // Back leaves the group for the list, not Settings; then Settings.
     SettingsScreenResult result = press(screen, UiAction::Cancel);
     CHECK(!result.close_requested);

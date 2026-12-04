@@ -1334,7 +1334,7 @@ SettingsScreenResult SettingsScreen::update(const std::vector<UiAction>& pressed
                     show_group(group_ + 1);
                 }
                 break;
-            // Into the group from the list, on its first row. In it, A opens
+            // Into the group from the list, on its last selected row. In it, A opens
             // a row's choices, or flips its switch, or opens its page; Right
             // does nothing there, values not being stepped from the side.
             case UiAction::Right:
@@ -1347,7 +1347,7 @@ SettingsScreenResult SettingsScreen::update(const std::vector<UiAction>& pressed
                     if (action == UiAction::Confirm) press_row(result, compute_geometry(output_width, output_height));
                 } else if (row_count() > 0) {
                     in_group_ = true;
-                    focus_ = 0;
+                    focus_ = std::clamp(focus_, 0, row_count() - 1);
                 }
                 break;
             // Back to the list from the group's left-hand edge, as in the
