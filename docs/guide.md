@@ -673,7 +673,7 @@ per game and off until it is turned on. Off, the game starts from the
 beginning as always. On, it starts from wherever it was when the app last
 closed -- paused, under a popup that says *Resuming from save state.* with an
 **OK** to put it away and carry on. The popup is on both devices when a
-companion is connected, and OK on either one starts the game. Like
+companion is connected (a Wii U GamePad included), and OK on either one starts the game. Like
 Switch Online's suspend point, it does not matter how the app was left:
 
 - **Quitting**, from the menu or with SteamOS's *Exit game*, writes it on the

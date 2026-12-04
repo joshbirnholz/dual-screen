@@ -412,7 +412,12 @@ public:
     bool is_gamepad_companion() const { return gamepad_ && has_companion(); }
     uint32_t gamepad_pressing() const;
     void set_gamepad_keyboard(bool open) { gamepad_keyboard_open_=open; }
-    bool streams_gamepad_menu() const { return gamepad_ && has_companion() && (shared_.menu_open || shared_.settings_open); }
+    // The resumed game's popup too: the GamePad has no app of its own to draw
+    // it or answer it, so it is drawn here and its buttons read as a menu's.
+    bool streams_gamepad_menu() const {
+        return gamepad_ && has_companion() &&
+               (shared_.menu_open || shared_.settings_open || shared_.resume_notice);
+    }
     int read_gamepad_microphone(int16_t* samples, std::size_t frames, uint32_t rate);
     bool companion_microphone_supported() const { return is_gamepad_companion() || (has_companion() && (companion_peripheral_capabilities_&PeripheralMicrophone)); }
     bool companion_nfc_supported() const { return is_gamepad_companion() || (has_companion() && (companion_peripheral_capabilities_&PeripheralNfc)); }

@@ -8594,6 +8594,11 @@ void App::Impl::swap() {
                 quads.draw_solid(PixelRect{0,0,static_cast<float>(output_width),static_cast<float>(output_height)},Color{0,0,0,kLiveGameDim});
             }
             render_pages(static_cast<float>(output_width),static_cast<float>(output_height),true,frames);
+            // The resumed game's popup, as on this device: the GamePad's A or
+            // B puts it away -- see the companion's menu presses in poll().
+            if(state==State::ResumeNotice)
+                render_notice_popup(quads,text,button_glyphs,static_cast<float>(output_width),
+                                    static_cast<float>(output_height),game_notice);
             gamepad_menu_overlay.finish();
             drawing_gamepad_menu=false;
             set_hosted_keyboard_rendering(false);
