@@ -262,11 +262,34 @@ workspace:
 
 ```sh
 apple/build-all.sh                              # simulators for iOS and tvOS, plus macOS
-apple/build-all.sh --device --team XXXXXXXXXX   # for real devices, signed with your team
+apple/build-all.sh --xcode                      # the same, as Xcode projects
 open build-apple/Dualscreen.xcworkspace
 ```
 
-Then pick a target in Xcode and press Run. A real Apple TV needs SDL built
+Then pick a target in Xcode and press Run. Each platform and generator gets a
+folder of its own (`build-apple/ios`, `build-apple/ios-device-xcode`, …), so
+Ninja and Xcode builds never clash, and one platform failing does not stop
+the others.
+
+For a real iPhone or iPad, build SDL for the device once (2.30.12 or newer),
+then generate the iOS project alone, signed with your team:
+
+```sh
+git clone --depth 1 -b release-2.32.10 https://github.com/libsdl-org/SDL.git ~/src/SDL   # if not already there
+cmake -S ~/src/SDL -B ~/src/sdl-ios-device -G Ninja \
+      -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+      -DCMAKE_OSX_ARCHITECTURES=arm64 \
+      -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF \
+      -DCMAKE_INSTALL_PREFIX=~/src/sdl-ios-device-install
+cmake --build ~/src/sdl-ios-device --target install
+
+apple/build-all.sh --xcode --device --team XXXXXXXXXX \
+                   --sdl-prefix ~/src/sdl-ios-device-install ios
+open build-apple/ios-device-xcode/dualscreen_companion.xcodeproj
+```
+
+Your team ID is in Xcode under Settings → Accounts, or leave `--team` out and
+pick the team in the project's Signing & Capabilities. A real Apple TV needs SDL built
 for tvOS first; [apple/README.md](../apple/README.md) has that, and the ways a
 device build tends to fail.
 

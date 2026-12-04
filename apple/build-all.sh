@@ -153,13 +153,24 @@ sdl_architectures() {
 # answers in apple/README.md under "The device-and-simulator catch", and it
 # applies to the SDL prefix too: one prefix is built for one SDK, so a device
 # build needs a device SDL.
+#
+# The generator gets the same treatment, for the same reason: CMake refuses to
+# configure a directory with a generator other than the one it was made with
+# ("Does not match the generator used previously"), so a Ninja run and an
+# --xcode run sharing build-apple/macos meant one of them always stopped there
+# until the folder was deleted by hand. An Xcode project goes in a directory
+# ending -xcode, and Ninja and Xcode builds of the same platform and SDK can
+# both exist.
 build_dir() {
     local platform="$1"
+    local name="${platform}"
     if [[ ${device} -eq 1 && "${platform}" != "macos" ]]; then
-        printf '%s/%s-device' "${out}" "${platform}"
-    else
-        printf '%s/%s' "${out}" "${platform}"
+        name="${name}-device"
     fi
+    if [[ "${generator}" == "Xcode" ]]; then
+        name="${name}-xcode"
+    fi
+    printf '%s/%s' "${out}" "${name}"
 }
 
 configure_one() {
@@ -236,9 +247,11 @@ configure_one() {
     else
         echo "=== configuring ${platform} (${generator})"
     fi
-    cmake "${flags[@]}"
+    # Each step returns on failure itself: this runs as the condition of an
+    # `if` in the loop below, where `set -e` does nothing.
+    cmake "${flags[@]}" || return 1
     echo "=== building ${platform}"
-    cmake --build "${dir}" --config RelWithDebInfo
+    cmake --build "${dir}" --config RelWithDebInfo || return 1
 }
 
 # Where a build put its bundle. Ninja is one configuration and puts it in the
@@ -281,17 +294,41 @@ launch_on_simulator() {
     xcrun simctl launch --console booted com.joshbirnholz.dualscreen.companion
 }
 
+# One platform failing does not stop the others. The platforms are independent
+# projects, and the one that fails first is usually the one nobody asked about:
+# `--device --xcode` used to stop on the Mac before it reached the iPhone.
+built=()
+failed=()
 for platform in "${platforms[@]}"; do
     if [[ "${platform}" == "ios" && ${ds_core} -eq 1 ]]; then
         core_flags=(--out "${out}")
         if [[ ${device} -eq 0 ]]; then core_flags+=(--simulator); fi
         # DUALSCREEN_FETCH_DS_CORE stands in for the script in a test.
-        "${DUALSCREEN_FETCH_DS_CORE:-${here}/fetch-ds-core.sh}" "${core_flags[@]}"
+        if ! "${DUALSCREEN_FETCH_DS_CORE:-${here}/fetch-ds-core.sh}" "${core_flags[@]}"; then
+            echo "!!! ${platform}: the DS core did not build" >&2
+            failed+=("${platform}")
+            continue
+        fi
     fi
-    configure_one "${platform}"
+    if configure_one "${platform}"; then
+        built+=("${platform}")
+    else
+        echo "!!! ${platform} failed -- going on with the rest" >&2
+        failed+=("${platform}")
+    fi
 done
 
+# Said last, where it is seen, rather than a screen of output ago.
+report_failures() {
+    if [[ ${#failed[@]} -gt 0 ]]; then
+        echo
+        echo "Failed: ${failed[*]}  (the errors are above each one's \"=== configuring\" line)" >&2
+        exit 1
+    fi
+}
+
 if [[ -n "${run}" ]]; then
+    if [[ ${#failed[@]} -gt 0 ]]; then report_failures; fi
     launch_on_simulator "${run}"
     exit $?
 fi
@@ -300,9 +337,16 @@ fi
 # projects to put in it.
 if [[ "${generator}" != "Xcode" ]]; then
     echo
-    echo "Built: ${platforms[*]}  (in ${out})"
-    echo "Run:   apple/build-all.sh --run ios      # with a simulator open"
+    if [[ ${#built[@]} -gt 0 ]]; then
+        echo "Built: ${built[*]}  (in ${out})"
+        echo "Run:   apple/build-all.sh --run ios      # with a simulator open"
+    fi
+    report_failures
     exit 0
+fi
+
+if [[ ${#built[@]} -eq 0 ]]; then
+    report_failures
 fi
 
 # One window with every platform's scheme in it, which is the part that
@@ -313,7 +357,7 @@ mkdir -p "${workspace}"
 {
     printf '<?xml version="1.0" encoding="UTF-8"?>\n'
     printf '<Workspace version = "1.0">\n'
-    for platform in "${platforms[@]}"; do
+    for platform in "${built[@]}"; do
         # Relative to the workspace, which sits beside the project directories.
         printf '   <FileRef location = "group:%s/dualscreen_companion.xcodeproj"></FileRef>\n' \
                "$(basename "$(build_dir "${platform}")")"
@@ -322,5 +366,9 @@ mkdir -p "${workspace}"
 } > "${workspace}/contents.xcworkspacedata"
 
 echo
-echo "Built: ${platforms[*]}"
+echo "Built: ${built[*]}"
 echo "Open:  open \"${workspace}\""
+for platform in "${built[@]}"; do
+    echo "       open \"$(build_dir "${platform}")/dualscreen_companion.xcodeproj\""
+done
+report_failures

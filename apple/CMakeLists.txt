@@ -389,23 +389,20 @@ else()
     target_link_libraries(dualscreen_companion PRIVATE ZLIB::ZLIB)
 endif()
 
-# Threads, and not REQUIRED on a device.
+# Threads, and never REQUIRED.
 #
 # find_package(Threads) answers by compiling and linking a test program, which
-# is the same thing that fails when cross-compiling for iOS -- so requiring it
-# turns a detection quirk into a configure error, on a platform where the
+# is the same thing that fails when cross-compiling for iOS -- and, measured
+# with CMake 4.4.3 and Xcode 27, under the Xcode generator on a Mac too, where
+# every probe fails and "Could NOT find Threads" stopped the configure. Requiring
+# it turns a detection quirk into a configure error, on a platform where the
 # answer is known anyway: pthreads are in libSystem on every Apple OS and there
 # is nothing to link.
-if(DUALSCREEN_EMBEDDED)
-    find_package(Threads QUIET)
-    if(TARGET Threads::Threads)
-        target_link_libraries(dualscreen_companion PRIVATE Threads::Threads)
-    else()
-        message(STATUS "threads: in libSystem, nothing to link")
-    endif()
-else()
-    find_package(Threads REQUIRED)
+find_package(Threads QUIET)
+if(TARGET Threads::Threads)
     target_link_libraries(dualscreen_companion PRIVATE Threads::Threads)
+else()
+    message(STATUS "threads: in libSystem, nothing to link")
 endif()
 
 # --- OpenGL -----------------------------------------------------------------

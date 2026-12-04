@@ -44,6 +44,11 @@ STUB
 cat > "$WORK_DIR/bin/cmake" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${ARGS_LOG}"
+# CMAKE_FAIL_ON names a build directory whose configure fails, the way the Mac's
+# did under the Xcode generator.
+if [ -n "${CMAKE_FAIL_ON:-}" ] && [[ " $* " == *" -B ${CMAKE_FAIL_ON} "* ]]; then
+    exit 1
+fi
 # Real cmake makes the directory it is given, and whether two builds can sit
 # side by side is one of the things being checked here.
 prev=""
@@ -171,12 +176,12 @@ expect_no_flag "a Mac build is left to decide for itself" \
 # in the destination picker: a simulator project offering no Apple TV to build
 # for, saying nothing about why.
 LIPO_ARCHS=arm64 run_build_all --xcode --sdl-prefix "$WORK_DIR/sdl" tvos
-expect_flag "a simulator build configures build-apple/tvos" \
-            "-B $WORK_DIR/out/tvos "
+expect_flag "a simulator Xcode build configures build-apple/tvos-xcode" \
+            "-B $WORK_DIR/out/tvos-xcode "
 LIPO_ARCHS=arm64 run_build_all --xcode --device --team TEAM \
                                --sdl-prefix "$WORK_DIR/sdl" tvos
 expect_flag "a device build gets a directory of its own" \
-            "-B $WORK_DIR/out/tvos-device "
+            "-B $WORK_DIR/out/tvos-device-xcode "
 expect_flag "and is signed" "-DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=TEAM"
 # No sysroot on a device build: CMAKE_SYSTEM_NAME=tvOS already defaults to the
 # device SDK, and naming the simulator one is how you get the project that
@@ -186,7 +191,7 @@ expect_no_flag "and is not pinned to the simulator SDK" \
 
 # The workspace has to point at whichever directories this run made, or opening
 # it gives you the previous build's projects.
-if grep -q "tvos-device/dualscreen_companion.xcodeproj" \
+if grep -q "tvos-device-xcode/dualscreen_companion.xcodeproj" \
         "$WORK_DIR/out/Dualscreen.xcworkspace/contents.xcworkspacedata"; then
     echo "ok - the workspace opens the device project"
 else
@@ -198,12 +203,46 @@ fi
 # Both SDKs at once, which is the arrangement the README recommends and the
 # reason the directories are separate at all.
 LIPO_ARCHS=arm64 run_build_all --xcode --sdl-prefix "$WORK_DIR/sdl" tvos
-if [ -d "$WORK_DIR/out/tvos" ] && [ -d "$WORK_DIR/out/tvos-device" ]; then
+if [ -d "$WORK_DIR/out/tvos-xcode" ] && [ -d "$WORK_DIR/out/tvos-device-xcode" ]; then
     echo "ok - a simulator build and a device build can both exist"
 else
     echo "NOT OK - one build directory replaced the other"
     ls "$WORK_DIR/out" | sed 's/^/      /'
     failures=$((failures + 1))
+fi
+
+# A Ninja build and an Xcode build of the same platform get a directory each.
+# CMake will not reconfigure a directory with a different generator, so sharing
+# one stopped every run that switched between them until the folder was deleted.
+run_build_all macos
+expect_flag "a Ninja Mac build configures build-apple/macos" \
+            "-B $WORK_DIR/out/macos -G Ninja"
+run_build_all --xcode macos
+expect_flag "an Xcode Mac build configures build-apple/macos-xcode" \
+            "-B $WORK_DIR/out/macos-xcode -G Xcode"
+run_build_all --device ios
+expect_flag "a Ninja device build configures build-apple/ios-device" \
+            "-B $WORK_DIR/out/ios-device -G Ninja"
+
+# One platform failing does not stop the rest: --device --xcode used to end on
+# the Mac's configure and never reach the iPhone it was run for.
+CMAKE_FAIL_ON="$WORK_DIR/out/macos-xcode" LIPO_ARCHS=arm64 \
+    run_build_all --xcode --device --team TEAM --sdl-prefix "$WORK_DIR/sdl"
+status=$?
+expect_flag "the iPhone is still configured after the Mac fails" \
+            "-B $WORK_DIR/out/ios-device-xcode "
+if [ "$status" -ne 0 ] && grep -q "Failed: macos" "$WORK_DIR/output"; then
+    echo "ok - and the run still fails, naming the Mac"
+else
+    echo "NOT OK - a failed platform should fail the run and be named (status $status)"
+    sed 's/^/      /' "$WORK_DIR/output"
+    failures=$((failures + 1))
+fi
+if grep -q "macos-xcode" "$WORK_DIR/out/Dualscreen.xcworkspace/contents.xcworkspacedata"; then
+    echo "NOT OK - the workspace lists the Mac project that failed"
+    failures=$((failures + 1))
+else
+    echo "ok - the workspace leaves out the platform that failed"
 fi
 
 if [ "$failures" -ne 0 ]; then

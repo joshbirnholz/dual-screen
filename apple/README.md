@@ -112,6 +112,15 @@ open build-apple/Dualscreen.xcworkspace
 **A device build goes in a directory of its own** — `build-apple/tvos-device`
 beside `build-apple/tvos` — because a project is configured for one SDK and
 sharing a directory means the second configure lands on the first one's cache.
+**So does an Xcode build**: `--xcode` adds `-xcode` to the name
+(`build-apple/ios-device-xcode`), because CMake refuses to reconfigure a
+directory with a different generator ("Does not match the generator used
+previously"). Ninja and Xcode builds of the same platform can both exist, and
+switching between them never needs a folder deleted by hand.
+
+**One platform failing does not stop the rest.** Each is configured and built
+on its own; the run ends with `Failed: …` naming any that did not make it, and
+the workspace lists only the ones that did.
 Xcode's symptom for that is **"Mismatched platform"** in the destination
 picker: a simulator project offering no real Apple TV to build for, and nothing
 on screen to say why. The two can now both exist, which is what you want anyway
@@ -133,7 +142,7 @@ cmake --build ~/src/sdl-tvos --target install
 
 apple/build-all.sh --xcode --device --team XXXXXXXXXX \
                    --sdl-prefix ~/src/sdl-tvos-install tvos
-open build-apple/tvos-device/dualscreen_companion.xcodeproj
+open build-apple/tvos-device-xcode/dualscreen_companion.xcodeproj
 ```
 
 **Pair the Apple TV with Xcode first**, or it never appears as a destination at
