@@ -18,7 +18,6 @@
 #ifdef DSWP_NORMAL_CLIENT
 #include "../companion/session.h"
 #include "../companion/motion_factory.h"
-#include "../companion/motion_record.h"
 #include "../companion/brightness.h"
 #include "../companion/update.h"
 static int stream_brightness;
@@ -217,7 +216,6 @@ int main(void) {
         gfx_text(&font_picker_detail,40,185,"Fully power the GamePad off and back on, then try again.",RGB(153,166,189));
         gfx_present_all(); wup_sleep(12000); return 1;
     }
-    if((wup_buttons()&(WUP_L|WUP_R))==(WUP_L|WUP_R)) return dswc_motion_record(&motion_calibration);
 #endif
     if (wup_net_init()<0) { printf("Join Wi-Fi in the Homebrew Menu first\n"); return 1; }
     fd=socket(AF_INET,SOCK_DGRAM,0);

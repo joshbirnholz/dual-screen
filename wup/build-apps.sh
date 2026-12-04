@@ -13,4 +13,3 @@ else
     rm -f companion/update_channel.h
 fi
 "$PYTHON" "$WUP_SDK/libwup/tools/wupbuild.py" companion
-"$PYTHON" "$WUP_SDK/libwup/tools/wupbuild.py" motion_setup

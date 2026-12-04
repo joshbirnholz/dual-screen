@@ -8,7 +8,6 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/stat.h>
-#define DSWC_MOTION_STORE "motion.dat"
 #define RGB(r,g,b) ((uint16_t)((((unsigned)(r)>>3)<<11)|(((unsigned)(g)>>2)<<5)|((unsigned)(b)>>3)))
 static int wup_inflate(void *out,unsigned *size,const void *in,unsigned length) {
     z_stream z={0}; z.next_in=(Bytef *)in; z.avail_in=length; z.next_out=out; z.avail_out=*size;
@@ -17,8 +16,8 @@ static int wup_inflate(void *out,unsigned *size,const void *in,unsigned length) 
 }
 #include "../companion/json.h"
 #include "../companion/icon.h"
-#include "../companion/motion_store.h"
 #include "../companion/brightness.h"
+#include "../companion/motion.h"
 // A 768-byte configuration blob, as returned by the stock service. It is
 // physically stored at 0x1100; record offsets below are relative to this blob.
 static uint8_t factory_blob[0x300];
@@ -61,21 +60,6 @@ int main(void) {
     // loader's offset arithmetic. The previous 0x1000 base must fail this test.
     assert(factory_read_count==4 && factory_reads[0]==0x1313 && factory_reads[1]==0x121e &&
         factory_reads[2]==0x122c && factory_reads[3]==0x12ac);
-    // Exercise real file replacement and failure reporting in an isolated folder.
-    char directory[]="/tmp/dualscreen-motion-XXXXXX",previous[4096];
-    assert(getcwd(previous,sizeof previous) && mkdtemp(directory) && !chdir(directory));
-    assert(dswc_crc16((const uint8_t *)"123456789",9)==0x6f91);
-    assert(dswc_motion_save(&calibration));
-    dswc_motion_calibration persisted;
-    assert(dswc_motion_restore(&persisted) && !memcmp(&persisted,&calibration,sizeof persisted));
-    assert(!remove(DSWC_MOTION_STORE) && !mkdir(DSWC_MOTION_STORE,0700));
-    assert(!dswc_motion_save(&calibration) && errno==EISDIR);
-    assert(access(DSWC_MOTION_STORE ".tmp",F_OK)!=0);
-    assert(!rmdir(DSWC_MOTION_STORE) && !chdir(previous) && !rmdir(directory));
-    uint8_t saved[DSWC_MOTION_RECORD]; dswc_motion_encode(saved,&calibration);
-    dswc_motion_calibration loaded; assert(dswc_motion_decode(&loaded,saved));
-    assert(!memcmp(&loaded,&calibration,sizeof loaded));
-    saved[20]^=1; assert(!dswc_motion_decode(&loaded,saved) && !loaded.valid);
     gyro[19]^=1; factory_read_count=0;
     dswc_motion_load(&calibration,read_factory); assert(calibration.valid==1);
     // The newer primary accelerometer record takes precedence over backups.

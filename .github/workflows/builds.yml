@@ -323,7 +323,6 @@ jobs:
         run: |
           mkdir -p dist
           cp wup/build/apps/dualscreen.wup dist/dualscreen-gamepad.wup
-          cp wup/build/apps/dualscreen_motion_setup.wup dist/dualscreen-gamepad-motion-setup.wup
           python3 wup/update_manifest.py dist/dualscreen-gamepad.wup --output dist/dualscreen-gamepad.json
       - uses: actions/upload-artifact@v4
         with:
@@ -371,7 +370,7 @@ jobs:
           [ -f dist/Dualscreen.nro ] || missing="$missing Switch"
           [ -f dist/Dualscreen-Switch2.nro ] || missing="$missing Switch 2"
           [ -f dist/dualscreen-android.apk ] || missing="$missing Android"
-          [ -f dist/dualscreen-gamepad.wup ] && [ -f dist/dualscreen-gamepad-motion-setup.wup ] || missing="$missing GamePad"
+          [ -f dist/dualscreen-gamepad.wup ] || missing="$missing GamePad"
           short="${GITHUB_SHA::7}"
           cat > dist/version.json <<EOF
           {"build": ${{ github.run_number }}, "channel": "${DUALSCREEN_CHANNEL}", "commit": "${GITHUB_SHA}", "branch": "${GITHUB_REF_NAME}", "built": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
@@ -390,7 +389,6 @@ jobs:
             echo "- **Switch 2** (kaiHEN): \`Dualscreen-Switch2.nro\` -- copy it to \`/switch/\` on the SD card. It joins games on other devices; it does not play DS games itself yet."
             echo "- **Android**: \`dualscreen-android.apk\`."
             echo "- **Wii U GamePad**: \`dualscreen-gamepad.wup\` -- copy to \`/apps/dualscreen.wup\` using the Homebrew Menu's FTP server. Receiver only; joins games on a desktop host."
-            echo "- **GamePad motion diagnostics (optional)**: \`dualscreen-gamepad-motion-setup.wup\` -- optional troubleshooting utility; the main GamePad app reads its factory motion values automatically, without a calibration file."
             echo "SteamOS and Windows downloads include the GamePad encoder module; no separate host build is needed."
             if [ "$DUALSCREEN_CHANNEL" = release ]; then
               echo

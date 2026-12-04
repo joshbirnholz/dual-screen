@@ -49,11 +49,6 @@ ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sa
 build/tests/motion-factory-test
 
 ${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -I tests/motion_sdk_stubs -DDSWC_MOTION_RECORD_PATH='"build/tests/motion-record.csv"' \
-    companion/motion_record.c tests/motion_record_test.c -o build/tests/motion-record-test
-build/tests/motion-record-test
-
-${CC:-cc} -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/companion_data_test.c -lz -o build/tests/companion-data-test
 build/tests/companion-data-test
 
