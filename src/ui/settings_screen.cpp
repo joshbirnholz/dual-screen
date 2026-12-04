@@ -333,10 +333,9 @@ std::vector<SettingsScreen::Item> SettingsScreen::group_items(SettingsGroup grou
 #if DS_PICTURE_IN_PICTURE
             add(Row::PictureInPicture);
 #endif
-            if (plays_games_) {
-                add(Row::VideoHold);
-                add(Row::Vsync);
-            }
+            // Every device can be shown a game streamed from another.
+            add(Row::VideoHold);
+            if (plays_games_) add(Row::Vsync);
             if(gamepad_brightness_) add(Row::GamePadBrightness);
             add(Row::UiSounds);
             break;

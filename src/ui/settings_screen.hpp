@@ -26,9 +26,10 @@
 #include "ui/ui_theme.hpp"
 
 // Whether this device plays Wii U games: one that runs Cemu beside this app --
-// a PC or a Steam Deck. A Switch and an Android device cannot, so the
-// settings that only mean anything for a Wii U game are not offered there.
-#if !defined(__SWITCH__) && !defined(__ANDROID__)
+// a PC, a Mac or a Steam Deck. A Switch, an Android device, an iPhone, an
+// iPad and an Apple TV cannot, so the settings that only mean anything for a
+// Wii U game are not offered there.
+#if !defined(__SWITCH__) && !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
 #define DS_PLAYS_WII_U 1
 #else
 #define DS_PLAYS_WII_U 0

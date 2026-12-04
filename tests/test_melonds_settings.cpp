@@ -324,11 +324,40 @@ void test_the_ds_owner(const std::string& sandbox) {
 
 }  // namespace
 
+// A device that only shows games played elsewhere: General and System, and
+// in General Streaming Quality, which paces the picture it is shown, but not
+// Vsync, which only a game played here uses.
+void test_a_companion() {
+    AppPaths paths;
+    SettingsScreen screen(paths);
+    screen.set_plays_games(false);
+    screen.open(Settings(), {});
+    CHECK(screen.group() == SettingsGroup::General);
+    press(screen, UiAction::Down);
+    CHECK(screen.group() == SettingsGroup::System);
+    press(screen, UiAction::Down, 5);
+    CHECK(screen.group() == SettingsGroup::System);
+
+    screen.open_group(SettingsGroup::General);
+    press(screen, UiAction::Down, 20);
+#if DS_TOUCH_DEVICE
+    CHECK_EQ(screen.focus(), 4);  // ..., Touch Controls, Streaming Quality, Sound Effects
+#else
+    CHECK_EQ(screen.focus(), 3);  // Controller Icons, Confirm/Cancel, Streaming Quality, Sound Effects
+#endif
+    press(screen, UiAction::Up);
+    press(screen, UiAction::Confirm);  // Streaming Quality's choices
+    press(screen, UiAction::Up);
+    CHECK(press(screen, UiAction::Confirm).settings_changed);
+    CHECK(screen.settings().video_hold != Settings().video_hold);
+}
+
 int main() {
     const std::string sandbox = make_sandbox();
     CHECK(!sandbox.empty());
     test_file(sandbox);
     test_page(sandbox);
     test_the_ds_owner(sandbox);
+    test_a_companion();
     return test::finish("melonDS settings");
 }

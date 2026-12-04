@@ -308,7 +308,7 @@ too.
 
 start-up (`menu sounds ready`, or `no menu sounds:` and why). **Sound Effects**
 in Settings turns them on and off (`ui_sounds` in `settings.json`). A companion with
-no Settings of its own -- on a desktop, an iPhone, an iPad or an Apple TV --
+no Settings of its own -- the desktop companion, or an Apple TV --
 always plays them.
 
 ## Layouts
@@ -1317,9 +1317,9 @@ listed.
 
 | Group | Rows |
 | --- | --- |
-| General | Controller Icons and Confirm/Cancel (not on a Switch), Touch Controls (Android, iPhone, iPad), Picture in Picture (iPhone, iPad), Streaming Quality and Vsync (on a device that plays games), Sound Effects |
-| DS & 3DS | Nickname, Favorite Color, Birth Month, Birth Day, Run Ahead; then melonDS's own settings where it is built in (CPU Clock While Playing, Each Frame Shown) |
-| Wii U | Default Wii U Screen, Pause Wii U Games in the Quick Menu, Console Language, Wii U TV Audio, Wii U TV Volume, Wii Remote Rumble Strength, Async Shader Compile, Intro Sound, Web Play, Download/Update Graphics Packs; then Notifications (Controller Profiles, Low Controller Battery, Shader Compiling, Friend List) |
+| General | Controller Icons and Confirm/Cancel (not on a Switch), Touch Controls (Android, iPhone, iPad), Picture in Picture (iPhone, iPad), Streaming Quality, Vsync (on a device that plays games), Sound Effects |
+| DS & 3DS (on a device that plays games) | Nickname, Favorite Color, Birth Month, Birth Day, Run Ahead; then melonDS's own settings where it is built in (CPU Clock While Playing, Each Frame Shown) |
+| Wii U (PC, Mac and Steam Deck) | Default Wii U Screen, Pause Wii U Games in the Quick Menu, Console Language, Wii U TV Audio, Wii U TV Volume, Wii Remote Rumble Strength, Async Shader Compile, Intro Sound, Web Play, Download/Update Graphics Packs; then Notifications (Controller Profiles, Low Controller Battery, Shader Compiling, Friend List) |
 | System | Discord Rich Presence (PC and Steam Deck), Quick Start, Enable Remote Start (Linux, Steam Deck, Windows), Camera (where the device has one), Save Data Management; then Update Channel (where Dualscreen updates itself), 3DS Emulator (PC and Steam Deck), Check for Updates, the build of Dualscreen this is, each emulator it keeps, and a Download row for each it does not have yet |
 
 **Touch Controls** puts an on-screen pad below the game on a phone or tablet

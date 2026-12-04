@@ -90,6 +90,7 @@ extern "C" {
 #include "layout/layout.hpp"
 #include "layout/layout_registry.hpp"
 #include "net/companion_session.hpp"
+#include "peripheral/client_peripherals.hpp"
 #include "net/transport.hpp"
 #include "video/video_codec.hpp"
 #include "render/bezel_art.hpp"
@@ -453,6 +454,9 @@ private:
 #endif
 #if DS_COMPANION_SETTINGS
     void open_settings();
+    // What Settings says about the stream shown here and the camera lent to
+    // another device's game, put into effect.
+    void apply_streaming_settings();
 #endif
 #if DS_PICTURE_IN_PICTURE && DS_COMPANION_SETTINGS
     // Each pass: the game handed to the floating window the system shows when
@@ -886,6 +890,9 @@ bool Client::start() {
     // from the start.
     settings_ = Settings::load(AppPaths::resolve());
 #endif
+#if DS_LOCAL_PLAY || DS_COMPANION_SETTINGS
+    apply_streaming_settings();
+#endif
 
     // Straight in when the command line said which screen to be; otherwise
     // the opening screen asks.
@@ -1092,6 +1099,11 @@ void Client::poll_updates() {
 #endif
 
 #if DS_COMPANION_SETTINGS
+void Client::apply_streaming_settings() {
+    session_.set_video_hold(settings_.video_hold);
+    peripheral::client().set_camera_choice(settings_.camera);
+}
+
 void Client::open_settings() {
     const AppPaths paths = AppPaths::resolve();
     settings_ = Settings::load(paths);
@@ -1099,6 +1111,9 @@ void Client::open_settings() {
     if (!settings_screen_) {
         settings_screen_.reset(new SettingsScreen(paths));
         if (system_keyboard_available()) settings_screen_->set_text_editor(&edit_with_system_keyboard);
+        // The camera a game played on another device sees through, when it
+        // asks this one for it.
+        settings_screen_->set_offers_camera((peripheral::client().capabilities() & net::PeripheralCamera) != 0);
 #if DS_LOCAL_PLAY
         settings_screen_->set_offers_data_management(save_store_ != nullptr);
         settings_screen_->set_offers_updates(updater_ != nullptr);
@@ -1692,6 +1707,7 @@ void Client::handle_actions(const std::vector<UiAction>& actions,
             settings_ = settings_screen_->settings();
             apply_favorite_color_accent(settings_.ds_favorite_color);
             ui_sounds_.set_enabled(settings_.ui_sounds);
+            apply_streaming_settings();
             if (!settings_.save(AppPaths::resolve())) log_warn("could not save settings.json");
         }
 #if DS_LOCAL_PLAY
