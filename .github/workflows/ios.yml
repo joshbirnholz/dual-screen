@@ -5,22 +5,36 @@
 # -- but the unsigned .ipa it leaves as an artifact can be signed and
 # installed with a sideloading tool.
 #
-# Its own workflow rather than a job in builds.yml, so a red iOS build never
-# holds up the nightly release of the others.
+# Builds calls this workflow to attach the IPA to the same release as the
+# other platforms. It also runs on its own for iOS work and simulator checks.
 name: iOS
 
 on:
   push:
     branches: [claude/emulator-display-streaming-xnfjj0, 'claude/ios-**']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      build_number:
+        description: Build number shared with the other release assets
+        type: string
+        required: true
+      channel:
+        description: Release channel
+        type: string
+        required: true
+      skip_simulator:
+        description: Build only the device IPA for release packaging
+        type: boolean
+        default: false
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.workflow }}-${{ github.ref }}-${{ inputs.channel || 'nightly' }}
   cancel-in-progress: true
 
 jobs:
   ios:
-    name: iOS (build check)
+    name: iOS (unsigned IPA)
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -58,7 +72,8 @@ jobs:
 
       - name: Configure
         env:
-          DUALSCREEN_BUILD_NUMBER: ${{ github.run_number }}
+          DUALSCREEN_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+          DUALSCREEN_CHANNEL: ${{ inputs.channel || 'nightly' }}
         run: |
           cmake -S apple -B build-ios -G Xcode \
                 -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -95,6 +110,7 @@ jobs:
   # cannot show. tests/make_test_nds.py writes the program (it fills the top
   # screen with red); the log and a screenshot are kept as an artifact.
   simulator:
+    if: ${{ !inputs.skip_simulator }}
     name: iOS simulator (plays a DS program)
     runs-on: macos-15
     timeout-minutes: 60
@@ -133,7 +149,8 @@ jobs:
 
       - name: Build
         env:
-          DUALSCREEN_BUILD_NUMBER: ${{ github.run_number }}
+          DUALSCREEN_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+          DUALSCREEN_CHANNEL: ${{ inputs.channel || 'nightly' }}
         run: |
           set -o pipefail
           cmake -S apple -B build-sim -G Xcode \

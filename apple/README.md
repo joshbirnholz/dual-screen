@@ -612,6 +612,9 @@ screen. Quitting the game comes back to the opening screen.
 
 CI's **iOS** workflow builds all of this, core included, on one of GitHub's
 Macs on every push, and leaves an unsigned `.ipa` as an artifact.
+The Builds workflow also attaches `dualscreen-ios-unsigned.ipa` to the rolling
+Nightly and Release downloads when the iOS build succeeds. Sign and install it
+with SideStore, AltStore Classic or another IPA sideloading tool.
 
 ## Running it
 

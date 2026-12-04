@@ -1,4 +1,4 @@
-# Builds Dualscreen for SteamOS, Windows, the Switch, Android and Wii U GamePad on every push, and
+# Builds Dualscreen for SteamOS, Windows, the Switch, Android, iOS and Wii U GamePad on every push, and
 # publishes them together as one rolling pre-release, "nightly", on this
 # repository's Releases page: the newest build always in the same place, which
 # is what an app checking for updates will look at.
@@ -330,9 +330,17 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  ios:
+    name: iOS
+    uses: ./.github/workflows/ios.yml
+    with:
+      build_number: ${{ format('{0}', github.run_number) }}
+      channel: ${{ inputs.channel || 'nightly' }}
+      skip_simulator: true
+
   publish:
     name: Publish
-    needs: [steamos, windows, switch, switch2, android, gamepad]
+    needs: [steamos, windows, switch, switch2, android, gamepad, ios]
     # Whatever was built, even if something else was not.
     if: ${{ !cancelled() && (github.ref == 'refs/heads/claude/emulator-display-streaming-xnfjj0' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
@@ -370,6 +378,7 @@ jobs:
           [ -f dist/Dualscreen.nro ] || missing="$missing Switch"
           [ -f dist/Dualscreen-Switch2.nro ] || missing="$missing Switch 2"
           [ -f dist/dualscreen-android.apk ] || missing="$missing Android"
+          [ -f dist/dualscreen-ios-unsigned.ipa ] || missing="$missing iOS"
           [ -f dist/dualscreen-gamepad.wup ] || missing="$missing GamePad"
           short="${GITHUB_SHA::7}"
           cat > dist/version.json <<EOF
@@ -388,6 +397,7 @@ jobs:
             echo "- **Switch**: \`Dualscreen.nro\` -- copy it to \`/switch/\` on the SD card."
             echo "- **Switch 2** (kaiHEN): \`Dualscreen-Switch2.nro\` -- copy it to \`/switch/\` on the SD card. It joins games on other devices; it does not play DS games itself yet."
             echo "- **Android**: \`dualscreen-android.apk\`."
+            echo "- **iPhone / iPad**: \`dualscreen-ios-unsigned.ipa\` -- sign and install with SideStore, AltStore Classic or another IPA sideloading tool; this file is unsigned."
             echo "- **Wii U GamePad**: \`dualscreen-gamepad.wup\` -- copy to \`/apps/dualscreen.wup\` using the Homebrew Menu's FTP server. Receiver only; joins games on a desktop host."
             echo "SteamOS and Windows downloads include the GamePad encoder module; no separate host build is needed."
             if [ "$DUALSCREEN_CHANNEL" = release ]; then
