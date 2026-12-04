@@ -91,6 +91,14 @@ AVCaptureDevice* frontCamera() {
     return device.suspended?nil:device;
 #endif
 }
+AVCaptureDevice* rearCamera() {
+#if TARGET_OS_IOS
+    AVCaptureDevice* device=[AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInWideAngleCamera mediaType:AVMediaTypeVideo position:AVCaptureDevicePositionBack];
+    return device.connected && !device.suspended?device:nil;
+#else
+    return nil;
+#endif
+}
 struct EncodeTicket { uint32_t generation; };
 void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSampleBufferRef sample) {
     std::unique_ptr<EncodeTicket> frame(static_cast<EncodeTicket*>(ticket));
@@ -240,8 +248,9 @@ void encoded(void*,void* ticket,OSStatus status,VTEncodeInfoFlags flags,CMSample
     uint8_t flags=self.background?0:self.wanted;
     if((flags&PeripheralCamera) && ![self authorized:AVMediaTypeVideo capability:PeripheralCamera]) flags&=~PeripheralCamera;
     if((flags&PeripheralMicrophone) && ![self authorized:AVMediaTypeAudio capability:PeripheralMicrophone]) flags&=~PeripheralMicrophone;
-    AVCaptureDevice* camera=(flags&PeripheralCamera)?frontCamera():nil;
+    AVCaptureDevice* camera=(flags&PeripheralCamera)?((flags&PeripheralRearCamera)?rearCamera():frontCamera()):nil;
     if((flags&PeripheralCamera) && !camera) { [self report:PeripheralCamera state:PeripheralState::Unavailable]; flags&=~PeripheralCamera; }
+    if(!(flags&PeripheralCamera)) flags&=~PeripheralRearCamera;
     if(self.background) {
         if(self.wanted&PeripheralCamera) [self report:PeripheralCamera state:PeripheralState::Interrupted];
         if(self.wanted&PeripheralMicrophone) [self report:PeripheralMicrophone state:PeripheralState::Interrupted];
@@ -411,13 +420,14 @@ uint32_t capabilities() {
     #if TARGET_OS_IOS
     auto cameras=[AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeBuiltInWideAngleCamera,AVCaptureDeviceTypeBuiltInTrueDepthCamera] mediaType:AVMediaTypeVideo position:AVCaptureDevicePositionFront];
     if(cameras.devices.count) value|=PeripheralCamera;
+    if(rearCamera()) value|=PeripheralCamera|PeripheralRearCamera;
 #else
     if([AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo]) value|=PeripheralCamera;
 #endif
     if([AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio]) value|=PeripheralMicrophone;
     return value;
 }
-void request(uint8_t flags,uint32_t generation,uint32_t nfc_generation) { [[DSPeripheralCapture shared] configure:flags&3 generation:generation]; apple_nfc_request(flags,nfc_generation); }
+void request(uint8_t flags,uint32_t generation,uint32_t nfc_generation) { [[DSPeripheralCapture shared] configure:flags&(PeripheralCamera|PeripheralMicrophone|PeripheralRearCamera) generation:generation]; apple_nfc_request(flags,nfc_generation); }
 void keyframe() { [[DSPeripheralCapture shared] forceKeyframe]; }
 void write(const net::PeripheralWriteMessage& value) { apple_nfc_write(value); }
 }

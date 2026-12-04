@@ -9,10 +9,11 @@ void HostSession::publish_peripheral_request() {
     { std::lock_guard<std::mutex> lock(remote_microphone_mutex_); remote_microphone_.clear(); remote_microphone_phase_=0; }
     std::vector<uint8_t> bytes; encode_peripheral_request(peripheral_request_,bytes); companion_.send(bytes);
 }
-void HostSession::set_gamepad_camera(bool wanted,uint32_t restart) {
-    if(gamepad_) { gamepad_->set_camera(wanted,restart); return; }
-    wanted=wanted && (companion_peripheral_capabilities_&PeripheralCamera);
-    const auto flags=static_cast<uint8_t>((peripheral_request_.wanted&~PeripheralCamera)|(wanted?PeripheralCamera:0));
+void HostSession::set_gamepad_camera(bool wanted,uint32_t restart,bool rear) {
+    if(gamepad_) { gamepad_->set_camera(wanted && !rear,restart); return; }
+    wanted=wanted && gamepad_camera_supported(rear);
+    const auto flags=static_cast<uint8_t>((peripheral_request_.wanted&~(PeripheralCamera|PeripheralRearCamera))|
+                                         (wanted?PeripheralCamera:0)|(wanted && rear?PeripheralRearCamera:0));
     if(flags!=peripheral_request_.wanted || (wanted && restart!=remote_camera_restart_)) {
         peripheral_request_.wanted=flags; remote_camera_restart_=restart; publish_peripheral_request();
     }

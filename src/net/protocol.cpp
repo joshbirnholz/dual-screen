@@ -1,4 +1,5 @@
 #include "net/protocol.hpp"
+#include "net/peripheral_protocol.hpp"
 
 #include <zlib.h>
 
@@ -1793,7 +1794,7 @@ bool decode_hello(const uint8_t* data, std::size_t size, HelloMessage& out) {
     if (gamepad > 1) return false;
     out.gamepad_stream = gamepad != 0;
     out.peripheral_capabilities=0;
-    if(reader.remaining() && (!reader.u32(out.peripheral_capabilities) || reader.remaining() || (out.peripheral_capabilities&~15u))) return false;
+    if(reader.remaining() && (!reader.u32(out.peripheral_capabilities) || reader.remaining() || (out.peripheral_capabilities&~kPeripheralCapabilities))) return false;
     return screen_from_wire(screen, out.wanted_screen);
 }
 

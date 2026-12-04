@@ -437,7 +437,7 @@ void WebPlayServer::handle_message(Viewer& viewer, const WebSocketReader::Messag
                 if (name.empty()) name = "Guest";
                 const bool first = !viewer.joined;
                 viewer.name = name;
-                viewer.peripheral_capabilities=json.contains("peripherals") && json["peripherals"].is_number_unsigned()?json["peripherals"].get<uint32_t>()&3u:0;
+                viewer.peripheral_capabilities=json.contains("peripherals") && json["peripherals"].is_number_unsigned()?json["peripherals"].get<uint32_t>()&(PeripheralCamera|PeripheralMicrophone|PeripheralRearCamera):0;
                 viewer.joined = true;
                 want_keyframes(viewer);
                 viewer.menu_owed = menu_open_;
@@ -745,7 +745,9 @@ std::size_t WebPlayServer::pending_bytes(uint32_t id) const {
 void WebPlayServer::set_peripheral_request(uint32_t id,const PeripheralRequestMessage& value) {
     for(auto& viewer:viewers_) if(viewer->id==id && viewer->joined) {
         auto request=value;
-        request.wanted&=static_cast<uint8_t>(viewer->peripheral_capabilities&3u);
+        if((request.wanted&PeripheralRearCamera) && !(viewer->peripheral_capabilities&PeripheralRearCamera))
+            request.wanted&=static_cast<uint8_t>(~(PeripheralCamera|PeripheralRearCamera));
+        request.wanted&=static_cast<uint8_t>(viewer->peripheral_capabilities&(PeripheralCamera|PeripheralMicrophone|PeripheralRearCamera));
         if(viewer->screen!=ScreenId::Bottom) request.wanted=0;
         if(viewer->peripheral_request.generation==request.generation && viewer->peripheral_request.wanted==request.wanted) return;
         viewer->peripheral_request=request; viewer->peripheral_data.clear();

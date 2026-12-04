@@ -174,7 +174,7 @@ void run_session(bool tls) {
     CHECK(server.viewers().empty());
     CHECK(!server.screen_watched(ScreenId::Top));
 
-    browser.send_text(R"({"type":"hello","name":"  Sam  ","peripherals":3})");
+    browser.send_text(R"({"type":"hello","name":"  Sam  ","peripherals":19})");
     browser.send_text(R"({"type":"pads","pads":[{"index":0,"name":"Xbox Controller"},{"index":15,"name":"Touch Controls"}]})");
     // Pad 0: A and D-pad up held, left stick fully right.
     std::vector<uint8_t> pads = {static_cast<uint8_t>(WebMessage::Pads), 1, 0};
@@ -238,7 +238,7 @@ void run_session(bool tls) {
     }
 
     const uint32_t peripheralViewer=viewers.empty()?0:viewers[0].id;
-    CHECK_EQ(viewers.empty()?0:viewers[0].peripheral_capabilities,3u);
+    CHECK_EQ(viewers.empty()?0:viewers[0].peripheral_capabilities,19u);
     const auto cameraPacket=[](uint32_t generation) {
         std::vector<uint8_t> wire; encode_peripheral_data({generation,1,PeripheralKind::Camera,1,{0,0,0,1,0x65}},wire);
         wire.erase(wire.begin(),wire.begin()+5); wire[0]=static_cast<uint8_t>(WebMessage::Peripherals); return wire;
@@ -265,6 +265,20 @@ void run_session(bool tls) {
     CHECK_EQ(captured.generation,8u); CHECK_EQ(captured.bytes.size(),5u);
     server.set_peripheral_request(sam,{9,0});
     browser.send_masked(2,cameraPacket(9)); settle(); CHECK(!server.take_peripheral_data(sam,captured));
+
+    server.set_peripheral_request(sam,{10,PeripheralCamera|PeripheralRearCamera});
+    settle();
+    bool requestedRear=false;
+    for(const auto& frame:server_frames(browser.inbox)) {
+        if(frame.opcode==1 && as_text(frame.data).find("\"wanted\":17")!=std::string::npos) requestedRear=true;
+    }
+    CHECK(requestedRear);
+    browser.send_masked(2,cameraPacket(8)); settle();
+    CHECK(!server.take_peripheral_data(sam,captured));
+    browser.send_masked(2,cameraPacket(10));
+    pump_until(server,browser,[&]{return server.take_peripheral_data(sam,captured);});
+    CHECK_EQ(captured.generation,10u);
+    server.set_peripheral_request(sam,{11,0});
 
     // A finger on the GamePad's picture is the GamePad's touch screen.
     browser.send_masked(2, {static_cast<uint8_t>(WebMessage::Touch), 1, 0x00, 0x80, 0xFF, 0xFF});

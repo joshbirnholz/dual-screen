@@ -32,7 +32,8 @@ bool ClientPeripherals::wanted(uint32_t flag,uint32_t generation) const {
 void ClientPeripherals::request(const net::PeripheralRequestMessage& value,bool again) {
     uint8_t flags=value.wanted?value.wanted&static_cast<uint8_t>(capabilities()):0;
     const bool camera_off=(flags&net::PeripheralCamera) && camera_choice()==kCameraOff;
-    if(camera_off) flags&=static_cast<uint8_t>(~net::PeripheralCamera);
+    const bool rear_missing=(value.wanted&net::PeripheralRearCamera) && !(flags&net::PeripheralRearCamera);
+    if(camera_off || rear_missing) flags&=static_cast<uint8_t>(~(net::PeripheralCamera|net::PeripheralRearCamera));
     uint32_t backend=0,nfc=0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -56,7 +57,7 @@ void ClientPeripherals::request(const net::PeripheralRequestMessage& value,bool 
     platform::request(flags,backend,nfc);
     // Turned off here: the host is told there is none, as for a camera
     // missing, rather than left waiting for pictures.
-    if(camera_off) {
+    if(camera_off || rear_missing) {
         std::lock_guard<std::mutex> lock(mutex_);
         control_.push_back({request_.generation,0,net::PeripheralKind::State,net::PeripheralCamera,{static_cast<uint8_t>(net::PeripheralState::Unavailable)}});
     }

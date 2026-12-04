@@ -11,9 +11,9 @@
 #include <cstring>
 using namespace ds::net;
 using namespace ds::peripheral;
-namespace { uint32_t backend=0,nfcBackend=0; uint8_t asked=0; bool nfcTap=false; }
+namespace { uint32_t backend=0,nfcBackend=0; uint8_t asked=0; bool nfcTap=false; uint32_t availableCapabilities=kPeripheralCapabilities; }
 namespace ds::peripheral::platform {
-uint32_t capabilities() { return 15; }
+uint32_t capabilities() { return availableCapabilities; }
 bool nfc_requires_tap() { return nfcTap; }
 void request(uint8_t flags,uint32_t generation,uint32_t nfc) { asked=flags; backend=generation; nfcBackend=nfc; }
 std::vector<std::string> camera_names() { return {"Desk Camera"}; }
@@ -36,6 +36,11 @@ void codecs() {
     CHECK(decode_peripheral_request(body.data(),body.size(),decoded)); CHECK_EQ(decoded.nfc_generation,9u);
     for(std::size_t n=0;n<body.size();++n) CHECK(!decode_peripheral_request(body.data(),n,decoded));
     body[4]=8; CHECK(!decode_peripheral_request(body.data(),body.size(),decoded));
+    body[4]=PeripheralCamera|PeripheralRearCamera;
+    CHECK(decode_peripheral_request(body.data(),body.size(),decoded));
+    CHECK(decoded.wanted&PeripheralRearCamera);
+    body[4]=PeripheralRearCamera; CHECK(!decode_peripheral_request(body.data(),body.size(),decoded));
+    body[4]=32; CHECK(!decode_peripheral_request(body.data(),body.size(),decoded));
     PeripheralDataMessage sent{8,2,PeripheralKind::Camera,1,{0,0,0,1,0x65}},got;
     wire.clear(); encode_peripheral_data(sent,wire); body=payload(wire);
     CHECK(decode_peripheral_data(body.data(),body.size(),got)); CHECK(got.bytes==sent.bytes);
@@ -51,6 +56,9 @@ void codecs() {
     body[4+DSWN_BYTES+80]^=1; CHECK(!decode_peripheral_write(body.data(),body.size(),write));
     HelloMessage hello; hello.peripheral_capabilities=15; wire.clear(); encode_hello(hello,wire); body=payload(wire);
     HelloMessage old; CHECK(decode_hello(body.data(),body.size(),old)); CHECK_EQ(old.peripheral_capabilities,15u);
+    hello.peripheral_capabilities=kPeripheralCapabilities;
+    wire.clear(); encode_hello(hello,wire); auto rearHello=payload(wire);
+    CHECK(decode_hello(rearHello.data(),rearHello.size(),old)); CHECK(old.peripheral_capabilities&PeripheralRearCamera);
     for(unsigned n=1;n<4;++n) CHECK(!decode_hello(body.data(),body.size()-n,old));
     body.resize(body.size()-4); CHECK(decode_hello(body.data(),body.size(),old)); CHECK_EQ(old.peripheral_capabilities,0u);
 }
@@ -185,6 +193,20 @@ void session_transport() {
     std::vector<ds::ExternalCameraFrame> frames;
     CHECK(pump([&]{host.take_gamepad_camera(frames); return !frames.empty();}));
     CHECK(!frames.empty() && frames[0].keyframe && frames[0].bytes.size()==5);
+    const auto frontBackend=backend,previousNfc=nfcBackend;
+    CHECK(host.gamepad_camera_supported(true));
+    host.set_gamepad_camera(true,1,true);
+    CHECK(pump([&]{return backend!=frontBackend && client().wanted(PeripheralRearCamera,backend);}));
+    CHECK_EQ(nfcBackend,previousNfc);
+    client().camera(frontBackend,frame,sizeof frame,true); // Late front frames are discarded.
+    host.take_gamepad_camera(frames); CHECK(frames.empty());
+    client().camera(backend,frame,sizeof frame,false); // The rear stream needs its own keyframe.
+    PeripheralDataMessage pending; CHECK(!client().take(pending));
+    client().camera(backend,frame,sizeof frame,true);
+    CHECK(pump([&]{host.take_gamepad_camera(frames); return !frames.empty();}));
+    const auto rearBackend=backend;
+    host.set_gamepad_camera(true,1);
+    CHECK(pump([&]{return backend!=rearBackend && client().wanted(PeripheralCamera,backend) && !client().wanted(PeripheralRearCamera,backend);}));
     auto before=fixture(),after=before; after[160]=9;
     client().tag(nfcBackend,before); std::vector<uint8_t> tag;
     CHECK(pump([&]{return host.take_gamepad_nfc(tag);})); CHECK(tag==before);
@@ -225,6 +247,21 @@ void camera_choice() {
     client().set_camera_choice(kCameraAutomatic);
     client().stop();
 }
+void rear_camera_missing() {
+    ClientPeripherals owner;
+    availableCapabilities=15;
+    owner.request({800,PeripheralCamera|PeripheralRearCamera|PeripheralMicrophone,0});
+    CHECK(!(asked&PeripheralCamera)); CHECK(!(asked&PeripheralRearCamera)); CHECK(asked&PeripheralMicrophone);
+    PeripheralDataMessage state;
+    CHECK(owner.take(state));
+    CHECK(state.kind==PeripheralKind::State && state.flags==PeripheralCamera && state.bytes==std::vector<uint8_t>{static_cast<uint8_t>(PeripheralState::Unavailable)});
+    availableCapabilities=kPeripheralCapabilities;
+    owner.request({801,PeripheralCamera|PeripheralRearCamera,0});
+    CHECK(asked&PeripheralCamera); CHECK(asked&PeripheralRearCamera);
+    owner.set_camera_choice(kCameraOff);
+    CHECK(!(asked&(PeripheralCamera|PeripheralRearCamera)));
+    owner.stop();
+}
 void front_policy() {
     std::vector<FrontCameraCandidate> devices={{"rear",false,true,false},{"inner",true,true,false},{"outer",true,true,false}};
     CHECK_EQ(select_front_camera(devices,"rear","inner"),1u);
@@ -248,4 +285,4 @@ void front_policy() {
     CHECK_EQ(select_constituent(phone,DisplayKind::Outer),phone.size());
 }
 }
-int main() { codecs(); mailbox(); nfc_consent(); nfc_button_touch(); nfc_io(); front_policy(); camera_choice(); session_transport(); return test::finish("companion peripherals"); }
+int main() { codecs(); rear_camera_missing(); mailbox(); nfc_consent(); nfc_button_touch(); nfc_io(); front_policy(); camera_choice(); session_transport(); return test::finish("companion peripherals"); }

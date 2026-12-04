@@ -47,6 +47,14 @@ for depends on what the device has.
   keep both of their answers whatever is in your hands, because there the two
   prompts are the only labels on the choice.
 
+## Cameras on iPhone and iPad
+
+3DS games use the companion's front camera for the inner camera and its rear
+camera for the outer cameras. The two outer 3DS cameras share the same image;
+this does not produce stereo camera input. Wii U games keep using the front
+camera. A missing rear camera is reported as unavailable. Camera permission
+and the Camera setting still apply. Update the host and companion together.
+
 ## Amiibo on iPhone
 
 As the bottom screen, an NFC-capable iPhone shows a circular GamePad NFC button

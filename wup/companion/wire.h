@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
-#define DSWC_PROTOCOL 28
+#define DSWC_PROTOCOL 29
 #define DSWC_DISCOVERY_PORT 47820
 static inline unsigned dswc_u16(const uint8_t *p) { return p[0]|(unsigned)p[1]<<8; }
 static inline uint32_t dswc_u32(const uint8_t *p) { return dswc_u16(p)|(uint32_t)dswc_u16(p+2)<<16; }

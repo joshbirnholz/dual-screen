@@ -421,11 +421,13 @@ public:
     int read_gamepad_microphone(int16_t* samples, std::size_t frames, uint32_t rate);
     bool companion_microphone_supported() const { return is_gamepad_companion() || (has_companion() && (companion_peripheral_capabilities_&PeripheralMicrophone)); }
     bool companion_nfc_supported() const { return is_gamepad_companion() || (has_companion() && (companion_peripheral_capabilities_&PeripheralNfc)); }
-    bool gamepad_camera_supported() const {
+    bool gamepad_camera_supported(bool rear=false) const {
         wupstream_input_t input{};
-        return (is_gamepad_companion() && gamepad_->input(input) && input.receiver_version>=10) || (has_companion() && (companion_peripheral_capabilities_&PeripheralCamera));
+        return (!rear && is_gamepad_companion() && gamepad_->input(input) && input.receiver_version>=10) ||
+               (has_companion() && (companion_peripheral_capabilities_&PeripheralCamera) &&
+                (!rear || (companion_peripheral_capabilities_&PeripheralRearCamera)));
     }
-    void set_gamepad_camera(bool wanted,uint32_t restart);
+    void set_gamepad_camera(bool wanted,uint32_t restart,bool rear=false);
     void recover_gamepad_camera();
     void take_gamepad_camera(std::vector<ExternalCameraFrame>& frames);
     void set_gamepad_nfc(bool wanted);

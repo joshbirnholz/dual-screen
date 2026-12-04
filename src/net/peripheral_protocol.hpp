@@ -5,9 +5,11 @@
 
 namespace ds::net {
 enum PeripheralCapability : uint32_t {
-    PeripheralCamera=1u, PeripheralMicrophone=2u, PeripheralNfc=4u, PeripheralNfcWrite=8u
+    PeripheralCamera=1u, PeripheralMicrophone=2u, PeripheralNfc=4u, PeripheralNfcWrite=8u,
+    // With PeripheralCamera: select the rear lens instead of the front.
+    PeripheralRearCamera=16u
 };
-constexpr uint32_t kPeripheralCapabilities=15u;
+constexpr uint32_t kPeripheralCapabilities=31u;
 constexpr std::size_t kCameraFrameBytes=100000; // Cemu's existing shared slot bound.
 constexpr uint32_t kPeripheralMicrophoneRate=32000;
 enum class PeripheralKind : uint8_t { Camera=1, Microphone=2, NfcTag=3, State=4, NfcWriteResult=5 };

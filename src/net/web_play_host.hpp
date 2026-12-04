@@ -78,9 +78,9 @@ public:
     uint64_t roster_serial() const;
 
     void set_viewer_screen(uint32_t viewer, ScreenId screen);
-    bool camera_supported() const;
+    bool camera_supported(bool rear=false) const;
     bool microphone_supported() const;
-    void set_camera_request(bool wanted,uint32_t restart);
+    void set_camera_request(bool wanted,uint32_t restart,bool rear=false);
     void recover_camera();
     void take_camera(std::vector<ExternalCameraFrame>& out);
     int read_microphone(int16_t* samples,std::size_t frames,uint32_t rate);
@@ -145,7 +145,7 @@ private:
     uint32_t peripheral_viewer_=0,peripheral_generation_=1,peripheral_restart_=0,peripheral_restart_sent_=0,peripheral_recovery_=0,peripheral_recovery_sent_=0;
     uint32_t peripheral_capabilities_=0;
     uint8_t peripheral_flags_sent_=0;
-    bool camera_wanted_=false,camera_waiting_key_=true;
+    bool camera_wanted_=false,camera_waiting_key_=true,camera_rear_=false;
     std::atomic<uint64_t> microphone_until_{0};
     std::vector<ExternalCameraFrame> camera_frames_;
     std::deque<int16_t> microphone_samples_;

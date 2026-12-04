@@ -66,9 +66,9 @@ final class ClientPeripherals {
     }
     int capabilities() {
         PackageManager packages=activity.getPackageManager(); int result=0;
-        if(packages.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT)) {
+        if(packages.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT) || packages.hasSystemFeature(PackageManager.FEATURE_CAMERA)) {
             for(MediaCodecInfo codec:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos())
-                if(codec.isEncoder() && Arrays.asList(codec.getSupportedTypes()).contains("video/avc")) { result|=1; break; }
+                if(codec.isEncoder() && Arrays.asList(codec.getSupportedTypes()).contains("video/avc")) { result|=1; if(packages.hasSystemFeature(PackageManager.FEATURE_CAMERA)) result|=16; break; }
         }
         if(packages.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) result|=2;
         NfcAdapter adapter=NfcAdapter.getDefaultAdapter(activity);
@@ -143,7 +143,9 @@ final class ClientPeripherals {
     private int cameraRotation(CameraCharacteristics characteristics) {
         Integer sensor=characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION);
         int display=activity.getWindowManager().getDefaultDisplay().getRotation();
-        return ((sensor==null?0:sensor)+display*90)%360;
+        Integer facing=characteristics.get(CameraCharacteristics.LENS_FACING);
+        boolean rear=facing!=null && facing==CameraCharacteristics.LENS_FACING_BACK;
+        return ((sensor==null?0:sensor)+(rear?-display:display)*90+360)%360;
     }
     private void reconcileCamera() {
         if(destroyed || !active || (wanted&1)==0 || !allowed(Manifest.permission.CAMERA)) { closeCamera(); return; }
@@ -157,7 +159,7 @@ final class ClientPeripherals {
             for(String id:cameras.getCameraIdList()) {
                 CameraCharacteristics c=cameras.getCameraCharacteristics(id);
                 Integer facing=c.get(CameraCharacteristics.LENS_FACING);
-                if(facing!=null && facing==CameraCharacteristics.LENS_FACING_FRONT && !Boolean.FALSE.equals(available.get(id))) { selected=id; break; }
+                if(facing!=null && facing==((wanted&16)!=0?CameraCharacteristics.LENS_FACING_BACK:CameraCharacteristics.LENS_FACING_FRONT) && !Boolean.FALSE.equals(available.get(id))) { selected=id; break; }
             }
             if(selected==null) { nativeState(generation,1,0); return; }
             cameraId=selected; CameraCharacteristics c=cameras.getCameraCharacteristics(selected);

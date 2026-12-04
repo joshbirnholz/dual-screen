@@ -15,7 +15,7 @@ void encode_peripheral_request(const PeripheralRequestMessage& m,std::vector<uin
     std::vector<uint8_t> b; put(b,m.generation); b.push_back(m.wanted); put(b,m.nfc_generation); wrap(MessageType::PeripheralRequest,b,out);
 }
 bool decode_peripheral_request(const uint8_t* b,std::size_t n,PeripheralRequestMessage& out) {
-    if(n!=9 || !get(b) || (b[4]&~7u) || ((b[4]&PeripheralNfc) && !get(b+5))) return false;
+    if(n!=9 || !get(b) || (b[4]&~(PeripheralCamera|PeripheralMicrophone|PeripheralNfc|PeripheralRearCamera)) || ((b[4]&PeripheralRearCamera) && !(b[4]&PeripheralCamera)) || ((b[4]&PeripheralNfc) && !get(b+5))) return false;
     out={get(b),b[4],get(b+5)}; return true;
 }
 void encode_peripheral_data(const PeripheralDataMessage& m,std::vector<uint8_t>& out) {

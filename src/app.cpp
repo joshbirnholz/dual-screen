@@ -445,12 +445,13 @@ struct App::Impl {
     // Where a game's camera pictures come from: 0 none, 1 the companion, 2 a
     // Web Play browser, 3 this device's own camera.
     int camera_source=0;
+    bool camera_rear=false,own_camera_rear=false;
     // This device's own, for a game played here with no other device sending
     // one: captured as a companion's is (peripheral::client()), as chosen in
     // Settings > System > Camera.
     bool own_camera_capable=false;
     uint32_t own_camera_generation=0,own_camera_restart=0;
-    void start_own_camera(uint32_t restart);
+    void start_own_camera(uint32_t restart,bool rear=false);
     void stop_own_camera();
     void take_own_camera(std::vector<ExternalCameraFrame>& frames);
     // A 3DS game's camera, in Azahar for Dualscreen: the device's H.264
@@ -4411,11 +4412,11 @@ void App::Impl::stop_azahar_camera() {
     if (const dualscreen_azahar_api* api = azahar()) api->set_camera_frame(nullptr, 0, 0, 0);
 }
 
-void App::Impl::start_own_camera(uint32_t restart) {
-    if(own_camera_generation && restart==own_camera_restart) return;
+void App::Impl::start_own_camera(uint32_t restart,bool rear) {
+    if(own_camera_generation && restart==own_camera_restart && rear==own_camera_rear) return;
     if(!++own_camera_generation) ++own_camera_generation;
-    own_camera_restart=restart;
-    peripheral::client().request({own_camera_generation,net::PeripheralCamera,0});
+    own_camera_restart=restart; own_camera_rear=rear;
+    peripheral::client().request({own_camera_generation,static_cast<uint8_t>(net::PeripheralCamera|(rear?net::PeripheralRearCamera:0)),0});
     log_info("recording this device's camera for the game");
 }
 
@@ -9969,33 +9970,37 @@ int App::run(const AppOptions& options) {
             const dualscreen_azahar_api* azahar_camera = impl.azahar();
             const bool cemu_camera = impl.external_source && impl.external_source->camera_supported();
             if(cemu_camera || azahar_camera) {
-                const bool wanted=cemu_camera ? impl.external_source->camera_wanted() : azahar_camera->camera_wanted()!=0;
-                const bool native=impl.host_session->gamepad_camera_supported();
+                const uint32_t cameras=azahar_camera?azahar_camera->camera_wanted():0;
+                const bool wanted=cemu_camera ? impl.external_source->camera_wanted() : cameras!=0;
+                // Outer right and outer left share the companion's single rear lens.
+                const bool rear=!cemu_camera && (cameras&5u)!=0;
+                const bool native=impl.host_session->gamepad_camera_supported(rear);
                 const uint32_t restart=cemu_camera ? impl.external_source->camera_restart() : impl.azahar_camera_restart;
-                impl.host_session->set_gamepad_camera(wanted && native,restart);
+                impl.host_session->set_gamepad_camera(wanted && native,restart,rear);
                 int source=wanted && native?1:0;
 #if DS_WEB_PLAY
                 if(impl.web_play) {
-                    const bool web=wanted && !native && impl.web_play->camera_supported();
-                    impl.web_play->set_camera_request(web,restart); if(web) source=2;
+                    const bool web=wanted && !native && impl.web_play->camera_supported(rear);
+                    impl.web_play->set_camera_request(web,restart,rear); if(web) source=2;
                 }
 #endif
                 // With no other device to send one, this device's own --
                 // unless it is turned off here.
-                if(wanted && !source && impl.own_camera_capable && impl.settings.camera!=peripheral::kCameraOff) source=3;
+                if(wanted && !source && impl.own_camera_capable && impl.settings.camera!=peripheral::kCameraOff &&
+                   (!rear || (peripheral::client().capabilities()&net::PeripheralRearCamera))) source=3;
                 const auto stop_camera=[&] {
                     if(cemu_camera) impl.external_source->send_camera(false,{});
                     else impl.stop_azahar_camera();
                 };
-                if(source!=impl.camera_source) {
+                if(source!=impl.camera_source || rear!=impl.camera_rear) {
                     stop_camera();
-                    if(impl.camera_source==3) impl.stop_own_camera();
-                    impl.camera_source=source;
+                    if(impl.camera_source==3 && source!=3) impl.stop_own_camera();
+                    impl.camera_source=source; impl.camera_rear=rear;
                 }
                 if(source) {
                     std::vector<ExternalCameraFrame> frames;
                     if(source==1) impl.host_session->take_gamepad_camera(frames);
-                    else if(source==3) { impl.start_own_camera(restart); impl.take_own_camera(frames); }
+                    else if(source==3) { impl.start_own_camera(restart,rear); impl.take_own_camera(frames); }
 #if DS_WEB_PLAY
                     else if(impl.web_play) impl.web_play->take_camera(frames);
 #endif

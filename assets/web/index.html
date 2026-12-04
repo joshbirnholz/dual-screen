@@ -243,7 +243,7 @@ async function sendHello() {
 function onText(message) {
   switch (message.type) {
     case "peripherals":
-      peripheralRequest = { generation: message.generation >>> 0, wanted: message.wanted & 3 };
+      peripheralRequest = { generation: message.generation >>> 0, wanted: message.wanted & 19 };
       reconcilePeripheralCapture();
       break;
     case "info":
@@ -1070,7 +1070,7 @@ async function browserPeripheralCapabilities() {
   if (!isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 0;
   let flags = typeof AudioWorkletNode === "function" ? 2 : 0;
   if (typeof VideoEncoder === "function") {
-    try { if ((await VideoEncoder.isConfigSupported(cameraEncoderConfig)).supported) flags |= 1; } catch (_) {}
+    try { if ((await VideoEncoder.isConfigSupported(cameraEncoderConfig)).supported) flags |= navigator.mediaDevices.getSupportedConstraints().facingMode ? 17 : 1; } catch (_) {}
   }
   return flags;
 }
@@ -1097,7 +1097,7 @@ function stopPeripheralCapture(clearRequest = true) {
 async function startCameraCapture(run) {
   let stream = null;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "user" }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30, max: 30 } }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: (peripheralRequest.wanted & 16) ? { exact: "environment" } : { ideal: "user" }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30, max: 30 } }, audio: false });
     if (run !== peripheralRun) { stream.getTracks().forEach((track) => track.stop()); return; }
     const video = document.createElement("video"); video.muted = true; video.playsInline = true; video.autoplay = true;
     video.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
