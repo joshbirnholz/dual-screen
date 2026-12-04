@@ -9940,7 +9940,10 @@ int App::run(const AppOptions& options) {
             if (impl.source) impl.source->set_gamepad_microphone(remote_microphone);
             if (impl.external_source && impl.external_source->microphone_supported()) {
                 int16_t samples[1600]; int count=0;
-                if(impl.host_session->companion_microphone_supported()) count=impl.host_session->read_gamepad_microphone(samples,1600,32000);
+                // Only read -- which is what keeps a companion's microphone
+                // on -- while the game is listening.
+                if(!impl.external_source->microphone_wanted()) {}
+                else if(impl.host_session->companion_microphone_supported()) count=impl.host_session->read_gamepad_microphone(samples,1600,32000);
 #if DS_WEB_PLAY
                 else if(impl.web_play) count=impl.web_play->read_microphone(samples,1600,32000);
 #endif

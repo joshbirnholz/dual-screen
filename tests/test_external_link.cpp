@@ -1602,6 +1602,17 @@ void test_gamepad_microphone_reaches_the_game_and_disconnects_cleanly() {
     if(!bring_up(link,producer)) return;
     link.send_microphone(true,signal.data(),signal.size());
     CHECK(producer.poll(reset,&error)); CHECK(!producer.microphone_connected());
+    // A producer that doesn't say when the game listens is always listened to.
+    CHECK(link.microphone_wanted());
+    producer.close(); link.close();
+    // One that does: only while the game has the microphone open.
+    auto said=wii_u_info(); said.features|=kExternalFeatureMicrophone|kExternalFeatureMicrophoneWanted;
+    if(!bring_up(link,producer,said)) return;
+    std::string why;
+    CHECK(!link.microphone_wanted());
+    producer.send_microphone_wanted(true); CHECK(link.poll(&why)); CHECK(link.microphone_wanted());
+    producer.send_microphone_wanted(false); CHECK(link.poll(&why)); CHECK(!link.microphone_wanted());
+    producer.send_microphone_wanted(true); CHECK(link.poll(&why)); CHECK(link.microphone_wanted());
 }
 
 

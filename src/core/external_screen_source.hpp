@@ -70,6 +70,7 @@ public:
     uint32_t camera_restart() const { return link_.camera_restart(); }
     bool send_camera(bool connected,const ExternalCameraFrame& frame) { return link_.send_camera(connected,frame); }
     bool microphone_supported() const { return link_.connected() && (link_.info().features & kExternalFeatureMicrophone); }
+    bool microphone_wanted() const { return link_.microphone_wanted(); }
     void send_microphone(bool connected, const int16_t* samples, std::size_t count) {
         link_.send_microphone(connected,samples,count);
     }
