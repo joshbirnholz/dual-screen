@@ -89,6 +89,16 @@
 - (void)dualscreenSceneConnected;
 @end
 
+#if !TARGET_OS_TV
+// Read by the SDL main loop on the UIKit thread, after it pumps events.
+static BOOL dualscreenSceneActive = NO;
+
+int ds_ios_scene_is_active(void)
+{
+    return dualscreenSceneActive;
+}
+#endif
+
 @implementation DualscreenSceneDelegate
 
 - (void)scene:(UIScene *)scene
@@ -105,6 +115,20 @@
         [(DualscreenAppDelegate *)delegate dualscreenSceneConnected];
     }
 }
+
+#if !TARGET_OS_TV
+- (void)sceneDidBecomeActive:(UIScene *)scene
+{
+    (void)scene;
+    dualscreenSceneActive = YES;
+}
+
+- (void)sceneWillResignActive:(UIScene *)scene
+{
+    (void)scene;
+    dualscreenSceneActive = NO;
+}
+#endif
 
 @end
 

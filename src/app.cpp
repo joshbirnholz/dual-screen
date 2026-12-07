@@ -9,6 +9,7 @@
 // only, with the core packaged in the app.
 #if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_TV
 #define DS_APPLE_PLAYS_HERE 1
+extern "C" int ds_ios_scene_is_active(void);
 #else
 #define DS_APPLE_PLAYS_HERE 0
 #endif
@@ -9108,40 +9109,6 @@ bool App::Impl::write_screenshot(const std::string& path) {
 
 // ---------------------------------------------------------------------------
 
-#if DS_APPLE_PLAYS_HERE
-namespace {
-// iOS ends an app that draws with OpenGL while it is off screen, and may end
-// one it has suspended whenever it wants the memory back. So when the app is
-// put away -- the home gesture, the app switcher, a call -- the game's save is
-// written and the game waits, right there, until the app is back: no frame is
-// run and nothing is drawn meanwhile.
-//
-// An event watch, because SDL sends these synchronously from UIKit's
-// notifications while the loop is pumping events, before anything else in
-// the frame runs; waiting inside it keeps pumping, which is how the
-// notification that the app is back arrives.
-bool g_off_screen = false;
-std::function<void()> g_flush_when_off_screen;
-
-int hold_while_off_screen(void*, SDL_Event* event) {
-    if (event->type == SDL_APP_DIDENTERFOREGROUND) {
-        g_off_screen = false;
-        return 1;
-    }
-    if (event->type != SDL_APP_WILLENTERBACKGROUND || g_off_screen) return 1;
-    g_off_screen = true;
-    log_info("going off screen: the game is saved and waits until it is back");
-    if (g_flush_when_off_screen) g_flush_when_off_screen();
-    while (g_off_screen) {
-        SDL_PumpEvents();
-        SDL_Delay(50);
-    }
-    log_info("back on screen");
-    return 1;
-}
-}  // namespace
-#endif
-
 int App::run(const AppOptions& options) {
     Impl& impl = *impl_;
     impl.options = options;
@@ -9249,11 +9216,6 @@ int App::run(const AppOptions& options) {
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
         log_warn(std::string("no game controller support this session: ") + SDL_GetError());
     }
-#if DS_APPLE_PLAYS_HERE
-    g_flush_when_off_screen = [&impl] { impl.flush_saves("the app was put away"); };
-    g_off_screen = false;
-    SDL_AddEventWatch(hold_while_off_screen, nullptr);
-#endif
     {
         const char* driver = SDL_GetCurrentVideoDriver();
         log_info(std::string("SDL video driver: ") + (driver != nullptr ? driver : "none"));
@@ -9536,7 +9498,33 @@ int App::run(const AppOptions& options) {
     std::size_t simulated_next = 0;
     int simulated_at_frame = 0;
 
+#if DS_APPLE_PLAYS_HERE
+    bool scene_was_inactive = false;
+#endif
     while (impl.running) {
+        bool resumed_from_scene = false;
+#if DS_APPLE_PLAYS_HERE
+        // Let UIKit finish its lifecycle transition before waiting. Pumping
+        // from inside a lifecycle callback reenters UIKit during the transition.
+        SDL_PumpEvents();
+        if (!ds_ios_scene_is_active()) {
+            if (!scene_was_inactive) {
+                scene_was_inactive = true;
+                impl.audio.set_paused(true);
+                log_info("iOS scene inactive; pausing the frame loop");
+                impl.flush_saves("the iOS scene became inactive");
+                impl.resume_writer.finish();
+                SDL_Event inactive {};
+                inactive.type = SDL_APP_WILLENTERBACKGROUND;
+                impl.input.handle_event(inactive);
+                impl.nfc_button.event(inactive, impl.window, 0, 0, false);
+            }
+            SDL_Delay(50);
+            continue;
+        }
+        resumed_from_scene = scene_was_inactive;
+        scene_was_inactive = false;
+#endif
 #ifdef __SWITCH__
         // The console can take the app away -- the HOME menu's close, a
         // system update -- and this is how it says so.
@@ -9591,11 +9579,14 @@ int App::run(const AppOptions& options) {
         double elapsed = static_cast<double>(now - impl.last_counter) / static_cast<double>(counter_frequency);
         impl.last_counter = now;
 
-        if (elapsed > kSuspendGapSeconds) {
+        if (resumed_from_scene || elapsed > kSuspendGapSeconds) {
             // Woken from suspend (or a very long stall): start the clock over
             // instead of trying to catch up thousands of frames, and drop the
             // audio that was queued before the machine went to sleep.
-            log_info("resumed after a " + std::to_string(elapsed) + "s gap; resetting the frame clock");
+            log_info(resumed_from_scene
+                         ? "iOS scene active; resetting the frame clock"
+                         : "resumed after a " + std::to_string(elapsed) +
+                               "s gap; resetting the frame clock");
             elapsed = impl.frame_period;
             impl.frame_accumulator = 0.0;
             // Away, the display may have been doing anything: its period is
@@ -9612,6 +9603,7 @@ int App::run(const AppOptions& options) {
             impl.locked_waits_in_window = 0;
             impl.resume_settle_until_us = steady_micros() + 3'000'000;
             impl.audio.flush();
+            if (resumed_from_scene) impl.audio.set_paused(false);
             impl.refresh_output_size();
             impl.flush_saves();
         }
@@ -9702,7 +9694,12 @@ int App::run(const AppOptions& options) {
         }
 
         SDL_Event event;
+#if DS_APPLE_PLAYS_HERE
+        // SDL_PollEvent would pump UIKit again after the activation check.
+        while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0) {
+#else
         while (SDL_PollEvent(&event) != 0) {
+#endif
             if(impl.nfc_button.event(event,impl.window,static_cast<float>(impl.output_width),
                                      static_cast<float>(impl.output_height),impl.nfc_button_visible())) continue;
             impl.input.handle_event(event);
@@ -11457,10 +11454,6 @@ int App::run(const AppOptions& options) {
     impl.input.shutdown();
     watchdog.at("closing the window");
     impl.destroy_window();
-#if DS_APPLE_PLAYS_HERE
-    SDL_DelEventWatch(hold_while_off_screen, nullptr);
-    g_flush_when_off_screen = nullptr;
-#endif
     SDL_Quit();
     watchdog.finish();
     log_info("dualscreen exiting normally");
