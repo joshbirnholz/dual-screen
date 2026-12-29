@@ -24,6 +24,7 @@ public:
 
 private:
     void reset();
+    void process_blocks(const uint8_t* data, std::size_t blocks);
     void process_block(const uint8_t* block);
 
     uint32_t state_[5];
