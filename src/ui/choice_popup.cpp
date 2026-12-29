@@ -22,7 +22,6 @@ void ChoicePopup::open(std::vector<std::string> choices, int current, const Pixe
     glyph_pairs_.clear();
     trailing_glyphs_.clear();
     headings_.clear();
-    hints_.clear();
     icon_strip_ = nullptr;
     icons_.clear();
     colors_.clear();
@@ -192,9 +191,6 @@ ChoicePopup::Geometry ChoicePopup::geometry(float output_width, float output_hei
         for (std::size_t index = 0; index < choices_.size(); ++index) {
             float wide = TextRenderer::measure_width(choices_[index], scale) + icon_room(line) +
                          trailing_room(index, line);
-            if (index < hints_.size() && !hints_[index].empty()) {
-                wide += gap + TextRenderer::measure_width(hints_[index], scale * kHintScale);
-            }
             widest = std::max(widest, wide);
         }
     }
@@ -460,16 +456,6 @@ void ChoicePopup::render(QuadRenderer& quads, TextRenderer& text, float output_w
             text_x_words += room;
         }
         float text_right = dot.x - gap;
-        if (index < hints_.size() && !hints_[index].empty()) {
-            const float hint_scale = scale * kHintScale;
-            const float hint_width = TextRenderer::measure_width(hints_[index], hint_scale);
-            // Rounded rightward, into the gap, so the words keep all their room.
-            const float hint_x = std::ceil(text_right - hint_width);
-            text.draw(quads, hints_[index], hint_x,
-                      std::round(row.y + (row.h - TextRenderer::line_height(hint_scale)) * 0.5f), hint_scale,
-                      theme.text_dim);
-            text_right = hint_x - gap;
-        }
         // And a button after the words, where the choice has one.
         if (const float room = trailing_room(index, line); room > 0.0f && glyphs != nullptr) {
             const float height = line * 1.5f;

@@ -216,7 +216,6 @@ public:
     // menu. What is left is the keyboard, which no console has and which a
     // player can point Steam Input at. See SystemProfile::game_uses_every_control.
     void set_game_owns_controls(bool owns) { game_owns_controls_ = owns; }
-    bool game_owns_controls() const { return game_owns_controls_; }
 
     // Which face button means yes. See ConfirmButton; changing it swaps the
     // pair, never leaves both meaning the same thing.
@@ -327,8 +326,6 @@ public:
     // furthest, past the deadzone, 0 to 1 each way, or else a d-pad or arrow
     // held, as most of a push.
     void menu_push(float& x, float& y) const;
-
-    MenuButtonLabels menu_labels() const;
 
     // The controller drawn over the game for a device with no pad -- see
     // TouchController and Settings::touch_controls. Asked every frame, before

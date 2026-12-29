@@ -689,8 +689,6 @@ void CompanionSession::handle_message(MessageType type, const std::vector<uint8_
             host_max_render_scale_ = state.max_render_scale;
             host_cursor_choosable_ = state.cursor_choosable;
             host_right_stick_choosable_ = state.right_stick_choosable;
-            host_left_stick_choosable_ = state.left_stick_choosable;
-            host_left_stick_press_ = state.left_stick_press;
             host_rumble_choosable_ = state.rumble_choosable;
             host_rumble_pak_ = state.rumble_pak;
             host_lcd_filter_choosable_ = state.lcd_filter_choosable;
@@ -2281,19 +2279,6 @@ CompanionSession::ScreenPixels CompanionSession::screen_pixels(ScreenId screen) 
         return out;
     }
     out.pixels = buffer.expanded().data();
-    out.width = buffer.width;
-    out.height = buffer.height;
-    out.serial = buffer.serial;
-    return out;
-}
-
-CompanionSession::ScreenBytes CompanionSession::screen_rgb565(ScreenId screen) const {
-    const ScreenBuffer& buffer = (screen == ScreenId::Top) ? top_ : bottom_;
-    ScreenBytes out;
-    if (buffer.rgb565.empty() || buffer.hidden || buffer.width <= 0 || buffer.height <= 0) {
-        return out;
-    }
-    out.pixels = buffer.rgb565.data();
     out.width = buffer.width;
     out.height = buffer.height;
     out.serial = buffer.serial;

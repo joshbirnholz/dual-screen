@@ -68,7 +68,7 @@ public:
     // a layer of its own that is fed every pass -- in the background too,
     // where nothing is drawn with GL -- and hidden behind the GL view. See
     // the picture-in-picture half of apple/system_video_layer.m.
-    static bool picture_in_picture_available();
+
     // Back on screen: the window laid out again for the scene as it is now.
     // A turn or a fold while the app was away (in picture in picture, say)
     // happened while GL could not be touched, and SDL's drawable kept the

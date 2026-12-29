@@ -54,7 +54,6 @@ public:
     static constexpr float kInsetLines = 0.67f;
     static constexpr float kMinWidthLines = 18.0f;
     // A hint's words, beside a choice's.
-    static constexpr float kHintScale = 0.8f;
     // An icon before a choice's words, square, in lines.
     static constexpr float kIconLines = 2.2f;
 
@@ -74,9 +73,6 @@ public:
     // They are drawn dim, without a circle, and cannot be chosen: the cursor
     // passes over them, and a tap on one does nothing.
     void set_headings(std::vector<bool> headings);
-    // After open(): a few words at the right of a choice, dim, saying more
-    // of what it is -- "of another button". Empty for none.
-    void set_hints(std::vector<std::string> hints) { hints_ = std::move(hints); }
     // After open(): an icon from the menus' strip, `strip`, before each
     // choice's words -- UiIcon::Count for none. `strip` is the caller's and
     // has to outlive the popup's drawing; null draws none.
@@ -157,7 +153,6 @@ private:
     float trailing_room(std::size_t index, float line) const;
     std::vector<Color> colors_;
     std::vector<bool> headings_;
-    std::vector<std::string> hints_;
     const Texture* icon_strip_ = nullptr;
     std::vector<UiIcon> icons_;
     // How wide an icon is, with the gap after it, for a row whose words are

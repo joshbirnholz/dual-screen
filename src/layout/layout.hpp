@@ -220,7 +220,6 @@ struct Layout {
 enum class Handedness { Right, Left };
 
 const char* to_string(Handedness handedness);
-const char* handedness_key(Handedness handedness);
 Handedness handedness_from_key(const std::string& key);
 Handedness other_hand(Handedness handedness);
 

@@ -706,11 +706,10 @@ private:
                                    bool focused, float scale);
     int tile_count() const { return static_cast<int>(tiles_.size()); }
     ScreenId preview_screen_ = ScreenId::Top;
-    // The layout behind a tile, and where a layout's tile is. Everything that
-    // counts or numbers tiles goes through these rather than through the
+    // The layout behind a tile. Everything that
+    // counts or numbers tiles goes through this rather than through the
     // registry, because not every layout is offered on every console.
     const Layout& tile_layout(int index) const;
-    int tile_index_of(const std::string& layout_id) const;
     // How many of the right-hand side's rows fit, and keeping the cursor's
     // among them -- see content_scroll_.
     int content_rows_fitting(const MenuGeometry& geometry) const;

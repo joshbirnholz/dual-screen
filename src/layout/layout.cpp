@@ -75,10 +75,6 @@ const char* to_string(Handedness handedness) {
     return handedness == Handedness::Left ? "left-handed" : "right-handed";
 }
 
-const char* handedness_key(Handedness handedness) {
-    return handedness == Handedness::Left ? "left" : "right";
-}
-
 Handedness handedness_from_key(const std::string& key) {
     return key == "left" ? Handedness::Left : Handedness::Right;
 }

@@ -1586,17 +1586,6 @@ bool InputManager::last_pad_reads_by_letter() const {
     return it != controllers_.end() && presented_by_steam(it->second);
 }
 
-MenuButtonLabels InputManager::menu_labels() const {
-    for (const auto& entry : controllers_) {
-        if (entry.second != nullptr) {
-            // Steam's letters: A says yes, wherever the controller has it.
-            if (presented_by_steam(entry.second)) return menu_button_labels(PadLetterLayout::Nintendo);
-            return menu_button_labels(pad_letter_layout(SDL_GameControllerGetType(entry.second)));
-        }
-    }
-    return MenuButtonLabels();  // Xbox letters: the common case, and Steam Input's
-}
-
 RawPadState InputManager::raw_state_of(SDL_GameController* controller) {
     RawPadState raw;
     for (int index = 0; index < SDL_CONTROLLER_BUTTON_MAX; ++index) {

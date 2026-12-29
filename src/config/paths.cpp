@@ -560,48 +560,4 @@ AppPaths AppPaths::resolve() {
     }));
 }
 
-std::vector<std::string> candidate_system_dirs(const AppPaths& paths) {
-    std::vector<std::string> candidates;
-    candidates.push_back(paths.default_system_dir);
-
-    const std::string home = home_dir();
-#if defined(__SWITCH__)
-    // RetroArch's own, on the same card, offered in Settings: a player who
-    // has set up melonDS there already has its BIOS and firmware in place.
-    if (directory_exists("/retroarch/cores/system")) {
-        candidates.push_back("/retroarch/cores/system");
-    }
-#endif
-#if defined(_WIN32)
-    // RetroArch's on Windows: in the roaming profile when installed, or
-    // beside retroarch.exe in its usual folders.
-    const char* appdata = std::getenv("APPDATA");
-    const std::string roaming = appdata != nullptr ? native_to_generic_path(appdata) : std::string();
-    const std::string windows_others[] = {
-        roaming.empty() ? std::string() : path_join(roaming, "RetroArch/system"),
-        "C:/RetroArch-Win64/system",
-        "C:/RetroArch/system",
-        roaming.empty() ? std::string() : path_join(roaming, "melonDS"),
-    };
-    for (const std::string& candidate : windows_others) {
-        if (!candidate.empty() && directory_exists(candidate)) candidates.push_back(candidate);
-    }
-#endif
-    const std::string others[] = {
-        path_join(paths.config_dir, "system"),
-        path_join(home, ".var/app/org.libretro.RetroArch/config/retroarch/system"),
-        path_join(home, ".config/retroarch/system"),
-        path_join(home, ".local/share/retroarch/system"),
-        path_join(home, ".var/app/net.kuribo64.melonDS/data/melonDS"),
-        path_join(home, ".config/melonDS"),
-        "/usr/share/dualscreen/system",
-    };
-    for (const std::string& candidate : others) {
-        if (directory_exists(candidate)) {
-            candidates.push_back(candidate);
-        }
-    }
-    return candidates;
-}
-
 }  // namespace ds

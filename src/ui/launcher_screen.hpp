@@ -76,7 +76,6 @@ public:
     // The recently played games along the foot, one row of them, in the
     // order given -- newest first. Empty takes them away.
     void set_recent(std::vector<LauncherTile> tiles);
-    std::size_t recent_count() const { return tiles_.size(); }
     void close() { open_ = false; }
     bool is_open() const { return open_; }
     // What a press here could have changed -- see UiSoundJudge.

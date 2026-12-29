@@ -407,7 +407,6 @@ void TcpStream::send(const uint8_t* data, std::size_t size) {
         return;
     }
     outbox_.insert(outbox_.end(), data, data + size);
-    queued_total_ += size;
 }
 
 // The backlog nobody can see from outside: what this process is still holding,

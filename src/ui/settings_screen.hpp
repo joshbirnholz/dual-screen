@@ -51,19 +51,6 @@
 
 namespace ds {
 
-// One BIOS/firmware file the core may want, and whether it is actually there.
-struct BiosFileStatus {
-    std::string filename;
-    bool required = false;
-    bool present = false;
-    std::string note;
-};
-
-// Checks the melonDS DS BIOS/firmware files in `system_dir`. Nothing
-// Nintendo-owned ships with this app — these have to be the player's own dumps,
-// so the app's job is to say clearly which ones it can and cannot see.
-std::vector<BiosFileStatus> check_bios_files(const std::string& system_dir);
-
 struct SettingsScreenResult {
     bool close_requested = false;
     bool settings_changed = false;

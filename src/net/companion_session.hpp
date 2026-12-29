@@ -615,8 +615,6 @@ public:
     int host_max_render_scale() const { return host_max_render_scale_; }
     bool host_cursor_choosable() const { return host_cursor_choosable_; }
     bool host_right_stick_choosable() const { return host_right_stick_choosable_; }
-    bool host_left_stick_choosable() const { return host_left_stick_choosable_; }
-    LeftStickPress host_left_stick_press() const { return host_left_stick_press_; }
     bool host_rumble_choosable() const { return host_rumble_choosable_; }
     bool host_rumble_pak() const { return host_rumble_pak_; }
     bool host_lcd_filter_choosable() const { return host_lcd_filter_choosable_; }
@@ -743,11 +741,6 @@ public:
         std::lock_guard<std::mutex> lock(media_mutex_);
         return frames_repaired_total_;
     }
-    // How long an unanswered request for pieces is currently given.
-    uint64_t repair_wait_for_test() const {
-        std::lock_guard<std::mutex> lock(media_mutex_);
-        return repair_wait_ms();
-    }
     // One frame datagram in every `every` lost, the way wifi loses them: a
     // piece here and there rather than whole frames. Zero stops it.
     void lose_one_piece_in_for_test(unsigned every) { lose_pieces_for_test(every, 1); }
@@ -759,9 +752,6 @@ public:
         piece_loss_run_for_test_ = run;
         pieces_seen_for_test_ = 0;
     }
-    // Whether datagrams are being read on a thread of their own -- see
-    // receive_loop().
-    bool receiving_on_a_thread_for_test() const { return receiver_.joinable(); }
     // Stands in for a device slow enough that turning frames into pictures
     // costs it more than it has -- which a loopback test with a fast decoder
     // cannot produce for real. Everything downstream of the measurement (the
@@ -856,20 +846,6 @@ public:
         bool valid() const { return pixels != nullptr && width > 0 && height > 0; }
     };
     ScreenPixels screen_pixels(ScreenId screen) const;
-
-    // The same frame in the form it arrived in: RGB565, two bytes a pixel.
-    // A renderer that can upload that directly should use this instead --
-    // expanding costs a whole pass over the frame and hands the GPU twice the
-    // bytes, both of which are worth avoiding on a small device.
-    struct ScreenBytes {
-        const uint8_t* pixels = nullptr;
-        int width = 0;
-        int height = 0;
-        uint64_t serial = 0;
-
-        bool valid() const { return pixels != nullptr && width > 0 && height > 0; }
-    };
-    ScreenBytes screen_rgb565(ScreenId screen) const;
 
     // Whether a screen has ever arrived, and the serial of the last one. The
     // split layout only sends one screen, so "did the other one arrive?" is a
@@ -1218,8 +1194,6 @@ private:
     int host_max_render_scale_ = 1;
     bool host_cursor_choosable_ = false;
     bool host_right_stick_choosable_ = false;
-    bool host_left_stick_choosable_ = false;
-    LeftStickPress host_left_stick_press_ = LeftStickPress::Microphone;
     bool host_rumble_choosable_ = false;
     bool host_rumble_pak_ = false;
     bool host_lcd_filter_choosable_ = false;

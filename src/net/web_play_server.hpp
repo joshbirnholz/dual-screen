@@ -147,11 +147,6 @@ public:
 
     // Accepts, reads and writes whatever is waiting, without waiting.
     void pump();
-    // Every socket this has open, for a caller that wants to sleep until one
-    // of them has something.
-    std::vector<int> descriptors() const;
-    bool wants_to_write() const;
-
     // The browsers that have joined, and their pads.
     std::vector<WebViewer> viewers() const;
     std::vector<WebPad> pads() const;

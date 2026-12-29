@@ -161,8 +161,6 @@ public:
     bool sends_video(ScreenId screen, int width, int height) const;
     // Whatever the companion did not take.
     ScreenId host_screen() const { return config_.host_screen; }
-    // Empty unless the last companion left or was refused, for the host to show.
-    const std::string& last_notice() const { return last_notice_; }
 
     // The host's own screen assignment, which the split layout follows.
     void set_host_screen(ScreenId screen);
@@ -311,7 +309,6 @@ public:
     // sending is cheap, doing it in place is a thread handoff sooner.
     // Set before start().
     void set_media_off_thread(bool off_thread) { media_off_thread_ = off_thread; }
-    bool audio_enabled() const { return audio_enabled_; }
 
     // Tells the companion whether the Wii U GamePad's motor is on right now,
     // so its own device can rumble in its place -- the companion holds the
@@ -783,7 +780,6 @@ private:
     void take_video_outcomes();
 
     ScreenId companion_screen_ = ScreenId::Bottom;
-    std::string last_notice_;
 
     SharedState shared_;
     bool session_state_dirty_ = true;
