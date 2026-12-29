@@ -308,6 +308,27 @@ const Glyph* FontFace::glyph(uint32_t codepoint) const {
     return nullptr;
 }
 
+namespace {
+
+// How far apart the embedded font sets every pair of its Latin letters, in its
+// own units, worked out the first time each is asked for: finding a pair in
+// the font means searching several of its tables, and a menu measures every
+// line it draws, every frame.
+constexpr uint32_t kKernedCodepoints = 256;
+constexpr int16_t kKerningUnknown = INT16_MIN;
+
+int latin_kerning(uint32_t left, uint32_t right) {
+    static std::vector<int16_t> known(kKernedCodepoints * kKernedCodepoints, kKerningUnknown);
+    int16_t& units = known[left * kKernedCodepoints + right];
+    if (units == kKerningUnknown) {
+        units = static_cast<int16_t>(stbtt_GetCodepointKernAdvance(
+            &fonts().front()->info, static_cast<int>(left), static_cast<int>(right)));
+    }
+    return units;
+}
+
+}  // namespace
+
 float FontFace::kerning(uint32_t left, uint32_t right) const {
     // Only between two of the embedded font's own glyphs: a fallback's pairs
     // are not worth the lookups, and across two fonts there are none.
@@ -316,8 +337,11 @@ float FontFace::kerning(uint32_t left, uint32_t right) const {
     if (first == nullptr || second == nullptr || first->font != 0 || second->font != 0 || scales_.empty()) {
         return 0.0f;
     }
-    return stbtt_GetCodepointKernAdvance(&fonts().front()->info, static_cast<int>(left), static_cast<int>(right)) *
-           scales_.front();
+    const int units = left < kKernedCodepoints && right < kKernedCodepoints
+                          ? latin_kerning(left, right)
+                          : stbtt_GetCodepointKernAdvance(&fonts().front()->info, static_cast<int>(left),
+                                                          static_cast<int>(right));
+    return units * scales_.front();
 }
 
 const FontFace& font_face(float em_pixels) {
