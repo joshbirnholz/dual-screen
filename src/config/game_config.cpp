@@ -2,13 +2,17 @@
 
 #include <nlohmann/json.hpp>
 
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
 #include <sstream>
+#include <vector>
 
 #include "config/mapping_json.hpp"
+#include "config/sha1.hpp"
 #include "util/log.hpp"
 
 namespace ds {
@@ -37,7 +41,87 @@ std::string get_string(const json& object, const char* key, const std::string& f
     return it->get<std::string>();
 }
 
+// A file's size and when it was last written, in whatever its file system
+// counts in. False when either cannot be told.
+struct FileStamp {
+    int64_t size = 0;
+    int64_t modified = 0;
+    int64_t modified_ns = 0;
+    bool operator==(const FileStamp& other) const {
+        return size == other.size && modified == other.modified && modified_ns == other.modified_ns;
+    }
+};
+
+bool file_stamp(const std::string& path, FileStamp& out) {
+#if defined(_WIN32)
+    // The ordinary one's size is 32 bits, and a 3DS game can be 4 GB.
+    struct _stat64 status {};
+    if (::_stat64(path.c_str(), &status) != 0) return false;
+#else
+    struct stat status {};
+    if (::stat(path.c_str(), &status) != 0) return false;
+#endif
+    out.size = static_cast<int64_t>(status.st_size);
+    out.modified = static_cast<int64_t>(status.st_mtime);
+#if defined(__APPLE__)
+    out.modified_ns = static_cast<int64_t>(status.st_mtimespec.tv_nsec);
+#elif defined(__linux__)
+    out.modified_ns = static_cast<int64_t>(status.st_mtim.tv_nsec);
+#endif
+    // An SD card without times says 0, which says nothing.
+    return out.size > 0 && out.modified > 0;
+}
+
+// More games than anybody goes back and forth between.
+constexpr std::size_t kRememberedHashes = 500;
+// A file written this recently could be written again without its time
+// changing, so it is not remembered yet.
+constexpr int64_t kSettledSeconds = 5;
+
 }  // namespace
+
+std::string GameConfig::hash_rom(const AppPaths& paths, const std::string& rom_path) {
+    FileStamp stamp;
+    if (!file_stamp(rom_path, stamp)) return Sha1::hash_file(rom_path);
+
+    const std::string record_path = path_join(paths.data_dir, "rom-hashes.json");
+    json record;
+    std::vector<uint8_t> bytes;
+    if (read_file(record_path, bytes, nullptr)) record = json::parse(bytes.begin(), bytes.end(), nullptr, false);
+    if (!record.is_object()) record = json::object();
+
+    const auto get_number = [](const json& entry, const char* key) {
+        const auto it = entry.find(key);
+        return it != entry.end() && it->is_number_integer() ? it->get<int64_t>() : int64_t{-1};
+    };
+    const auto known = record.find(rom_path);
+    if (known != record.end() && known->is_object()) {
+        const FileStamp then{get_number(*known, "size"), get_number(*known, "modified"),
+                             get_number(*known, "modified_ns")};
+        const std::string sha1 = get_string(*known, "sha1", "");
+        if (then == stamp && sha1.size() == 40) return sha1;
+    }
+
+    const std::string sha1 = Sha1::hash_file(rom_path);
+    FileStamp after;
+    if (sha1.empty() || !file_stamp(rom_path, after) || !(after == stamp) ||
+        static_cast<int64_t>(std::time(nullptr)) - stamp.modified < kSettledSeconds) {
+        return sha1;
+    }
+    // Started again rather than sorted out: at worst a game is read once more.
+    if (record.size() >= kRememberedHashes) record = json::object();
+    record[rom_path] = {{"size", stamp.size},
+                        {"modified", stamp.modified},
+                        {"modified_ns", stamp.modified_ns},
+                        {"sha1", sha1}};
+    // A path is whatever bytes the file system has, which JSON may not take.
+    const std::string text = record.dump(2, ' ', false, json::error_handler_t::replace);
+    std::string error;
+    if (!ensure_directory(paths.data_dir) || !write_file_atomically(record_path, text.data(), text.size(), &error)) {
+        log_warn("could not remember this game's hash: " + error);
+    }
+    return sha1;
+}
 
 std::string iso8601_utc_now() {
     const std::time_t now = std::time(nullptr);

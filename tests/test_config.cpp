@@ -9,6 +9,10 @@
 #include "test_support.hpp"
 
 #include <cstring>
+#include <chrono>
+#include <filesystem>
+
+#include <nlohmann/json.hpp>
 
 #include <cstdio>
 #include <cstdlib>
@@ -80,6 +84,22 @@ void test_sha1_known_vectors() {
     CHECK_STR_EQ(streamed.finalize(), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
 }
 
+// The answer must not depend on how the bytes arrive or which code hashes
+// them: whole blocks go a faster way than the pieces around them.
+void test_sha1_in_pieces() {
+    std::string data;
+    for (int i = 0; i < 1000; ++i) data.push_back(static_cast<char>((i * 37) ^ (i >> 3)));
+    // From Python's hashlib.
+    CHECK_STR_EQ(Sha1::hash_bytes(data.data(), data.size()), std::string("e4e5155599d3405249da6f32c62f6a899f3ecc77"));
+    for (const std::size_t piece : {1u, 3u, 63u, 64u, 65u, 127u, 128u, 500u}) {
+        Sha1 hasher;
+        for (std::size_t at = 0; at < data.size(); at += piece) {
+            hasher.update(data.data() + at, std::min(piece, data.size() - at));
+        }
+        CHECK_STR_EQ(hasher.finalize(), std::string("e4e5155599d3405249da6f32c62f6a899f3ecc77"));
+    }
+}
+
 void test_sha1_file() {
     const std::string sandbox = make_sandbox();
     CHECK(!sandbox.empty());
@@ -92,6 +112,52 @@ void test_sha1_file() {
     // A missing file hashes to nothing rather than to the empty-input digest,
     // so "no ROM" can never collide with a real game's key.
     CHECK(Sha1::hash_file(path_join(sandbox, "absent.nds")).empty());
+}
+
+// A known answer in the record proves reuse; changed stamps must replace it
+// with a hash of the bytes. Old timestamps avoid the settling-time window.
+void test_a_games_hash_is_remembered() {
+    const std::string sandbox = make_sandbox();
+    CHECK(!sandbox.empty());
+    const AppPaths paths = sandbox_paths(sandbox);
+    const std::string path = path_join(sandbox, "rom.nds");
+    const std::string record_path = path_join(paths.data_dir, "rom-hashes.json");
+    const auto settled = std::filesystem::file_time_type::clock::now() - std::chrono::seconds(60);
+    const auto write_rom = [&](const std::string& bytes, std::filesystem::file_time_type modified) {
+        {
+            std::ofstream file(path, std::ios::binary);
+            file << bytes;
+            CHECK(file.good());
+        }
+        std::filesystem::last_write_time(path, modified);
+    };
+    const std::string remembered(40, '1');
+    const auto remember_answer = [&] {
+        auto record = nlohmann::json::parse(read_file(record_path));
+        record.at(path).at("sha1") = remembered;
+        std::ofstream file(record_path);
+        file << record.dump();
+        CHECK(file.good());
+    };
+
+    write_rom("abc", settled);
+    CHECK_STR_EQ(GameConfig::hash_rom(paths, path), Sha1::hash_bytes("abc", 3));
+    CHECK_STR_EQ(nlohmann::json::parse(read_file(record_path)).at(path).at("sha1").get<std::string>(),
+                 Sha1::hash_bytes("abc", 3));
+    remember_answer();
+    CHECK_STR_EQ(GameConfig::hash_rom(paths, path), remembered);
+
+    // Only the size changes; the modification time is exactly the same.
+    write_rom("abcd", settled);
+    CHECK_STR_EQ(GameConfig::hash_rom(paths, path), Sha1::hash_bytes("abcd", 4));
+    remember_answer();
+    CHECK_STR_EQ(GameConfig::hash_rom(paths, path), remembered);
+
+    // Only the modification time changes; the replacement is the same size.
+    write_rom("wxyz", settled + std::chrono::seconds(1));
+    CHECK_STR_EQ(GameConfig::hash_rom(paths, path), Sha1::hash_bytes("wxyz", 4));
+    remember_answer();
+    CHECK_STR_EQ(GameConfig::hash_rom(paths, path), remembered);
 }
 
 void test_paths_resolve_under_xdg() {
@@ -777,7 +843,9 @@ void test_command_line() {
 int main() {
     test_one_left_hand_for_every_layout_is_carried_over();
     test_sha1_known_vectors();
+    test_sha1_in_pieces();
     test_sha1_file();
+    test_a_games_hash_is_remembered();
     test_paths_resolve_under_xdg();
     test_each_platform_puts_things_where_that_platform_keeps_them();
     test_path_helpers();

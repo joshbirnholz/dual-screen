@@ -85,6 +85,12 @@ struct GameConfig {
 
     static std::string file_path(const AppPaths& paths, const std::string& rom_sha1);
 
+    // The hash of a game's file: read from the file the first time, and
+    // remembered in rom-hashes.json for as long as the file's path, size and
+    // time stay what they were, since reading a 3DS game of gigabytes again
+    // keeps the player waiting at every start. Empty if it cannot be read.
+    static std::string hash_rom(const AppPaths& paths, const std::string& rom_path);
+
     // Loads the config for this ROM hash, or synthesises defaults from
     // `settings` when no file exists yet.
     static GameConfig load_or_default(const AppPaths& paths,
