@@ -136,7 +136,10 @@ build_here() {
     build_ffmpeg_if_needed
     PKG_CONFIG_PATH="${FFMPEG_PREFIX}/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
         cmake -S "$REPO_DIR" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=RelWithDebInfo
-    cmake --build "$BUILD_DIR" -j"$(nproc)"
+    # DUALSCREEN_BUILD_TARGETS, a list of targets, builds those alone; CI sets
+    # it to leave out the tests it does not run here.
+    # shellcheck disable=SC2086
+    cmake --build "$BUILD_DIR" -j"$(nproc)" ${DUALSCREEN_BUILD_TARGETS:+--target $DUALSCREEN_BUILD_TARGETS}
     bundle_ffmpeg_libs "$BUILD_DIR/dualscreen"
     bundle_ffmpeg_libs "$BUILD_DIR/dualscreen-companion"
     # Keep the GamePad's patched x264 private to its module.
