@@ -148,36 +148,7 @@ void CompanionSession::connect_to(DiscoveredHost host) {
     // Belt and suspenders alongside disconnect()'s and fail()'s own resets:
     // whichever path the last session ended by, a fresh one starts with
     // nothing carried over from it, this included.
-    menu_open_ = false;
-    menu_sounds_.clear();
-    session_token_ = 0;
-    // A popup the last host had up is not one this device is still under.
-    host_resume_notice_ = false;
-    host_menu_unavailable_notice_ = false;
-    host_graphic_packs_available_ = false;
-    host_amiibo_available_ = false;
-    host_producer_options_.clear();
-    host_wii_u_controllers_.clear();
-    host_producer_choices_.clear();
-    host_producer_flags_.clear();
-    host_producer_controls_from_ = -1;
-    host_button_mapping_ = ButtonMapping();
-    host_favorite_color_ = -1;
-    host_corner_notice_.clear();
-    host_controller_notices_.clear();
-    host_low_battery_notices_.clear();
-    battery_sent_.reset();
-    host_amiibo_.clear();
-    host_amiibo_folder_.clear();
-    host_controllers_view_ = ControllersViewMessage();
-    host_graphic_packs_view_ = GraphicPacksViewMessage();
-    host_game_dialog_ = GameDialogMessage();
-    host_amiibo_browser_view_ = AmiiboBrowserViewMessage();
-    host_menu_scroll_ = MenuScrollMessage();
-    host_menu_cursor_.reset();
-    host_stylus_cursor_ = StylusCursorMessage();
-    host_button_mapping_view_ = ButtonMappingViewMessage();
-    host_wii_u_player_view_ = WiiUPlayerViewMessage();
+    forget_host_menus();
     reassembly_top_ = FrameReassembly();
     reassembly_bottom_ = FrameReassembly();
     // A new host counts its sent frames from the start, so nothing is known
@@ -334,36 +305,7 @@ void CompanionSession::disconnect() {
     waiting_on_local_network_ = false;
     inbox_.clear();
     said_hello_ = false;
-    menu_open_ = false;
-    menu_sounds_.clear();
-    session_token_ = 0;
-    // A popup the last host had up is not one this device is still under.
-    host_resume_notice_ = false;
-    host_menu_unavailable_notice_ = false;
-    host_graphic_packs_available_ = false;
-    host_amiibo_available_ = false;
-    host_producer_options_.clear();
-    host_wii_u_controllers_.clear();
-    host_producer_choices_.clear();
-    host_producer_flags_.clear();
-    host_producer_controls_from_ = -1;
-    host_button_mapping_ = ButtonMapping();
-    host_favorite_color_ = -1;
-    host_corner_notice_.clear();
-    host_controller_notices_.clear();
-    host_low_battery_notices_.clear();
-    battery_sent_.reset();
-    host_amiibo_.clear();
-    host_amiibo_folder_.clear();
-    host_controllers_view_ = ControllersViewMessage();
-    host_graphic_packs_view_ = GraphicPacksViewMessage();
-    host_game_dialog_ = GameDialogMessage();
-    host_amiibo_browser_view_ = AmiiboBrowserViewMessage();
-    host_menu_scroll_ = MenuScrollMessage();
-    host_menu_cursor_.reset();
-    host_stylus_cursor_ = StylusCursorMessage();
-    host_button_mapping_view_ = ButtonMappingViewMessage();
-    host_wii_u_player_view_ = WiiUPlayerViewMessage();
+    forget_host_menus();
     reassembly_top_ = FrameReassembly();
     reassembly_bottom_ = FrameReassembly();
     // A new host counts its sent frames from the start, so nothing is known
@@ -468,36 +410,7 @@ void CompanionSession::fail(const std::string& said, const std::string& why) {
     media_socket_.stop();
     inbox_.clear();
     said_hello_ = false;
-    menu_open_ = false;
-    menu_sounds_.clear();
-    session_token_ = 0;
-    // A popup the last host had up is not one this device is still under.
-    host_resume_notice_ = false;
-    host_menu_unavailable_notice_ = false;
-    host_graphic_packs_available_ = false;
-    host_amiibo_available_ = false;
-    host_producer_options_.clear();
-    host_wii_u_controllers_.clear();
-    host_producer_choices_.clear();
-    host_producer_flags_.clear();
-    host_producer_controls_from_ = -1;
-    host_button_mapping_ = ButtonMapping();
-    host_favorite_color_ = -1;
-    host_corner_notice_.clear();
-    host_controller_notices_.clear();
-    host_low_battery_notices_.clear();
-    battery_sent_.reset();
-    host_amiibo_.clear();
-    host_amiibo_folder_.clear();
-    host_controllers_view_ = ControllersViewMessage();
-    host_graphic_packs_view_ = GraphicPacksViewMessage();
-    host_game_dialog_ = GameDialogMessage();
-    host_amiibo_browser_view_ = AmiiboBrowserViewMessage();
-    host_menu_scroll_ = MenuScrollMessage();
-    host_menu_cursor_.reset();
-    host_stylus_cursor_ = StylusCursorMessage();
-    host_button_mapping_view_ = ButtonMappingViewMessage();
-    host_wii_u_player_view_ = WiiUPlayerViewMessage();
+    forget_host_menus();
     reassembly_top_ = FrameReassembly();
     reassembly_bottom_ = FrameReassembly();
     // A new host counts its sent frames from the start, so nothing is known
@@ -2283,6 +2196,39 @@ CompanionSession::ScreenPixels CompanionSession::screen_pixels(ScreenId screen) 
     out.height = buffer.height;
     out.serial = buffer.serial;
     return out;
+}
+
+void CompanionSession::forget_host_menus() {
+    menu_open_ = false;
+    menu_sounds_.clear();
+    session_token_ = 0;
+    // A popup the last host had up is not one this device is still under.
+    host_resume_notice_ = false;
+    host_menu_unavailable_notice_ = false;
+    host_graphic_packs_available_ = false;
+    host_amiibo_available_ = false;
+    host_producer_options_.clear();
+    host_wii_u_controllers_.clear();
+    host_producer_choices_.clear();
+    host_producer_flags_.clear();
+    host_producer_controls_from_ = -1;
+    host_button_mapping_ = ButtonMapping();
+    host_favorite_color_ = -1;
+    host_corner_notice_.clear();
+    host_controller_notices_.clear();
+    host_low_battery_notices_.clear();
+    battery_sent_.reset();
+    host_amiibo_.clear();
+    host_amiibo_folder_.clear();
+    host_controllers_view_ = ControllersViewMessage();
+    host_graphic_packs_view_ = GraphicPacksViewMessage();
+    host_game_dialog_ = GameDialogMessage();
+    host_amiibo_browser_view_ = AmiiboBrowserViewMessage();
+    host_menu_scroll_ = MenuScrollMessage();
+    host_menu_cursor_.reset();
+    host_stylus_cursor_ = StylusCursorMessage();
+    host_button_mapping_view_ = ButtonMappingViewMessage();
+    host_wii_u_player_view_ = WiiUPlayerViewMessage();
 }
 
 bool CompanionSession::has_screen(ScreenId screen) const {

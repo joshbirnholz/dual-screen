@@ -1556,6 +1556,10 @@ public:
     void note_frame_drawn() { ++stats_drawn_; }
 
 private:
+    // Everything the last host said about its menus, popups and notices, so
+    // that none of it is carried into the next session.
+    void forget_host_menus();
+
     unsigned stats_drawn_ = 0;
 
     // Latest pixels per screen, uploaded lazily so a frame that arrives twice
