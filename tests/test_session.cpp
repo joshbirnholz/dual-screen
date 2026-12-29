@@ -1295,7 +1295,7 @@ void test_companion_menu_pauses_the_host() {
         RequestMessage seen;
         host.take_request(seen);
         return false;
-    });
+    }, 300);
     companion.set_menu_open(true);
     CHECK_MSG(spin(host, companion, [&] { return host.take_menu_open_request(); }),
               "a companion that had closed the menu could not open it again");
@@ -3582,11 +3582,13 @@ void test_a_troubled_link_gets_a_smaller_picture() {
               "a smaller picture was asked for but the host went on sending " +
                   std::to_string(smaller_width) + " wide");
 
-    // Calm again: the size comes back, a step at a time.
+    // Calm again: the size comes back, a step at a time. The same twelve
+    // windows, each a quarter of a second rather than a whole one.
     const double shrunk_to = companion.link_scale_for_test();
-    play_for(12000);
+    companion.adapt_faster_for_test(4);
+    play_for(3000);
     CHECK_MSG(companion.link_scale_for_test() > shrunk_to,
-              "twelve calm seconds and the picture was not allowed to grow again");
+              "twelve calm windows and the picture was not allowed to grow again");
     companion.disconnect();
     host.stop();
 }
@@ -4534,13 +4536,15 @@ void test_a_device_that_cannot_keep_up_asks_for_a_smaller_picture() {
     // Still the same shape, so the picture is not stretched on the way down.
     CHECK_MSG(std::abs(static_cast<double>(width) / height - 1280.0 / 720.0) < 0.02,
               "asking for less changed the shape of the picture, not just its size");
-    // And never below the floor, however hopeless it looks.
+    // And never below the floor, however hopeless it looks: twelve windows of
+    // it, each a quarter of a second rather than a whole one.
+    companion.adapt_faster_for_test(4);
     spin(host, companion,
          [&] {
              companion.spend_this_long_decoding_for_test(20);
              return false;
          },
-         12000);
+         3000);
     CHECK_MSG(companion.display_scale_for_test() >= 0.5,
               "a device that cannot keep up at any size shrank the picture away to nothing");
 }

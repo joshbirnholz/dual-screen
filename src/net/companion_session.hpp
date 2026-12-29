@@ -759,6 +759,9 @@ public:
     void spend_this_long_decoding_for_test(uint64_t milliseconds) {
         adapt_decode_ms_ += milliseconds;
     }
+    // The picture size judged this many times as often, with as many windows
+    // still needed for each decision, so a test need not sit through them.
+    void adapt_faster_for_test(uint64_t times) { adapt_speed_ = times; }
     // The fraction of its display size this device is currently asking for.
     double display_scale_for_test() const { return display_scale_; }
     double link_scale_for_test() const { return link_scale_; }
@@ -1442,6 +1445,8 @@ private:
     unsigned link_calm_windows_to_grow_ = kLinkCalmWindowsToGrowFirst;
     uint64_t link_judged_at_ms_ = 0;
     uint64_t link_stepped_at_ms_ = 0;
+    // Always 1 outside tests: see adapt_faster_for_test().
+    uint64_t adapt_speed_ = 1;
     // When the picture was last allowed to grow, while that growth is still on
     // trial; 0 otherwise.
     uint64_t link_grew_at_ms_ = 0;

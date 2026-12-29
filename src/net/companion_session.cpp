@@ -2581,13 +2581,13 @@ void CompanionSession::adapt_to_the_link(uint64_t now_ms) {
         link_trouble_ = 0;
         return;
     }
-    if (now_ms - link_judged_at_ms_ < kAdaptWindowMs) {
+    if (now_ms - link_judged_at_ms_ < kAdaptWindowMs / adapt_speed_) {
         return;
     }
     const unsigned trouble = link_trouble_;
     link_trouble_ = 0;
     link_judged_at_ms_ = now_ms;
-    if (link_stepped_at_ms_ != 0 && now_ms - link_stepped_at_ms_ < kLinkSettleMs) {
+    if (link_stepped_at_ms_ != 0 && now_ms - link_stepped_at_ms_ < kLinkSettleMs / adapt_speed_) {
         return;
     }
     const double floor_scale = lowest_display_scale(wanted_display_width_);
@@ -2690,13 +2690,13 @@ void CompanionSession::adapt_to_what_this_device_can_decode(uint64_t stale_now_m
     // -- see adapt_awaiting_from_width_. The window starts again when they
     // do; one that never comes is judged as it stands.
     if (adapt_awaiting_from_width_ > 0) {
-        if (now_ms - adapt_awaiting_since_ms_ < kAwaitNewSizeMs) {
+        if (now_ms - adapt_awaiting_since_ms_ < kAwaitNewSizeMs / adapt_speed_) {
             return;
         }
         adapt_awaiting_from_width_ = 0;
     }
     const uint64_t elapsed = now_ms - adapt_at_ms_;
-    if (elapsed < kAdaptWindowMs) {
+    if (elapsed < kAdaptWindowMs / adapt_speed_) {
         return;
     }
     const uint64_t per_second = adapt_decode_ms_ * 1000 / elapsed;
