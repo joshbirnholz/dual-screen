@@ -7,6 +7,12 @@
 #include <cmath>
 #include <cstring>
 
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
+#include <immintrin.h>
+#elif defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+
 namespace ds::net {
 namespace {
 
@@ -2467,11 +2473,65 @@ uint8_t cauchy(std::size_t row, std::size_t column) {
     return field().inverse(static_cast<uint8_t>(x ^ y));
 }
 
-// out ^= coefficient * in, a byte at a time.
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
+// multiply_add() for as many whole sixteens of bytes as there are; how many
+// bytes that was.
+__attribute__((target("ssse3"))) std::size_t multiply_add_wide(uint8_t* out, const uint8_t* in, std::size_t size,
+                                                               const uint8_t* low, const uint8_t* high) {
+    const __m128i low_table = _mm_loadu_si128(reinterpret_cast<const __m128i*>(low));
+    const __m128i high_table = _mm_loadu_si128(reinterpret_cast<const __m128i*>(high));
+    const __m128i nibble = _mm_set1_epi8(0x0f);
+    std::size_t index = 0;
+    for (; index + 16 <= size; index += 16) {
+        const __m128i bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + index));
+        const __m128i product =
+            _mm_xor_si128(_mm_shuffle_epi8(low_table, _mm_and_si128(bytes, nibble)),
+                          _mm_shuffle_epi8(high_table, _mm_and_si128(_mm_srli_epi16(bytes, 4), nibble)));
+        __m128i* const to = reinterpret_cast<__m128i*>(out + index);
+        _mm_storeu_si128(to, _mm_xor_si128(_mm_loadu_si128(to), product));
+    }
+    return index;
+}
+
+bool has_multiply_add_wide() {
+    static const bool has = __builtin_cpu_supports("ssse3") != 0;
+    return has;
+}
+#elif defined(__aarch64__)
+std::size_t multiply_add_wide(uint8_t* out, const uint8_t* in, std::size_t size, const uint8_t* low,
+                              const uint8_t* high) {
+    const uint8x16_t low_table = vld1q_u8(low);
+    const uint8x16_t high_table = vld1q_u8(high);
+    const uint8x16_t nibble = vdupq_n_u8(0x0f);
+    std::size_t index = 0;
+    for (; index + 16 <= size; index += 16) {
+        const uint8x16_t bytes = vld1q_u8(in + index);
+        const uint8x16_t product = veorq_u8(vqtbl1q_u8(low_table, vandq_u8(bytes, nibble)),
+                                            vqtbl1q_u8(high_table, vshrq_n_u8(bytes, 4)));
+        vst1q_u8(out + index, veorq_u8(vld1q_u8(out + index), product));
+    }
+    return index;
+}
+
+constexpr bool has_multiply_add_wide() { return true; }
+#else
+std::size_t multiply_add_wide(uint8_t*, const uint8_t*, std::size_t, const uint8_t*, const uint8_t*) { return 0; }
+constexpr bool has_multiply_add_wide() { return false; }
+#endif
+
+// out ^= coefficient * in. A byte's product is its low half's and its high
+// half's together, sixteen possible answers each, which is a table a processor
+// can look sixteen bytes up in at once.
 void multiply_add(uint8_t* out, const uint8_t* in, std::size_t size, uint8_t coefficient) {
     if (coefficient == 0) return;
     const uint8_t* row = field().mul[coefficient];
-    for (std::size_t index = 0; index < size; ++index) {
+    std::size_t index = 0;
+    if (size >= 32 && has_multiply_add_wide()) {
+        uint8_t high[16];
+        for (unsigned half = 0; half < 16; ++half) high[half] = row[half << 4];
+        index = multiply_add_wide(out, in, size, row, high);
+    }
+    for (; index < size; ++index) {
         out[index] ^= row[in[index]];
     }
 }
