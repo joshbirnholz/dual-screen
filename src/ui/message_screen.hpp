@@ -33,7 +33,6 @@ public:
               const std::vector<std::string>& details = {},
               const std::vector<std::string>& choices = {});
     void clear();
-    bool is_visible() const { return visible_; }
     // Over a paused game, which shows through blurred; otherwise on the app's
     // own background. See draw_page_background().
     void set_over_game(bool over_game) { over_game_ = over_game; }

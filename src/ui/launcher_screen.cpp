@@ -40,8 +40,6 @@ std::vector<uint8_t> with_round_corners(const std::vector<uint8_t>& rgba, int wi
     return out;
 }
 
-const LauncherScreen* unused_tag = nullptr;
-
 const char* title_for(LauncherChoice choice) {
     switch (choice) {
         case LauncherChoice::LoadGame: return "Load a Game";
@@ -357,7 +355,6 @@ void LauncherScreen::render(QuadRenderer& quads,
     if (!open_) {
         return;
     }
-    (void)unused_tag;
 
     const UiTheme& theme = ui_theme();
     float scale = 1.0f;

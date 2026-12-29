@@ -615,8 +615,6 @@ public:
     int host_max_render_scale() const { return host_max_render_scale_; }
     bool host_cursor_choosable() const { return host_cursor_choosable_; }
     bool host_right_stick_choosable() const { return host_right_stick_choosable_; }
-    bool host_left_stick_choosable() const { return host_left_stick_choosable_; }
-    LeftStickPress host_left_stick_press() const { return host_left_stick_press_; }
     bool host_rumble_choosable() const { return host_rumble_choosable_; }
     bool host_rumble_pak() const { return host_rumble_pak_; }
     bool host_lcd_filter_choosable() const { return host_lcd_filter_choosable_; }
@@ -743,11 +741,6 @@ public:
         std::lock_guard<std::mutex> lock(media_mutex_);
         return frames_repaired_total_;
     }
-    // How long an unanswered request for pieces is currently given.
-    uint64_t repair_wait_for_test() const {
-        std::lock_guard<std::mutex> lock(media_mutex_);
-        return repair_wait_ms();
-    }
     // One frame datagram in every `every` lost, the way wifi loses them: a
     // piece here and there rather than whole frames. Zero stops it.
     void lose_one_piece_in_for_test(unsigned every) { lose_pieces_for_test(every, 1); }
@@ -759,9 +752,6 @@ public:
         piece_loss_run_for_test_ = run;
         pieces_seen_for_test_ = 0;
     }
-    // Whether datagrams are being read on a thread of their own -- see
-    // receive_loop().
-    bool receiving_on_a_thread_for_test() const { return receiver_.joinable(); }
     // Stands in for a device slow enough that turning frames into pictures
     // costs it more than it has -- which a loopback test with a fast decoder
     // cannot produce for real. Everything downstream of the measurement (the
@@ -769,6 +759,9 @@ public:
     void spend_this_long_decoding_for_test(uint64_t milliseconds) {
         adapt_decode_ms_ += milliseconds;
     }
+    // The picture size judged this many times as often, with as many windows
+    // still needed for each decision, so a test need not sit through them.
+    void adapt_faster_for_test(uint64_t times) { adapt_speed_ = times; }
     // The fraction of its display size this device is currently asking for.
     double display_scale_for_test() const { return display_scale_; }
     double link_scale_for_test() const { return link_scale_; }
@@ -856,20 +849,6 @@ public:
         bool valid() const { return pixels != nullptr && width > 0 && height > 0; }
     };
     ScreenPixels screen_pixels(ScreenId screen) const;
-
-    // The same frame in the form it arrived in: RGB565, two bytes a pixel.
-    // A renderer that can upload that directly should use this instead --
-    // expanding costs a whole pass over the frame and hands the GPU twice the
-    // bytes, both of which are worth avoiding on a small device.
-    struct ScreenBytes {
-        const uint8_t* pixels = nullptr;
-        int width = 0;
-        int height = 0;
-        uint64_t serial = 0;
-
-        bool valid() const { return pixels != nullptr && width > 0 && height > 0; }
-    };
-    ScreenBytes screen_rgb565(ScreenId screen) const;
 
     // Whether a screen has ever arrived, and the serial of the last one. The
     // split layout only sends one screen, so "did the other one arrive?" is a
@@ -1218,8 +1197,6 @@ private:
     int host_max_render_scale_ = 1;
     bool host_cursor_choosable_ = false;
     bool host_right_stick_choosable_ = false;
-    bool host_left_stick_choosable_ = false;
-    LeftStickPress host_left_stick_press_ = LeftStickPress::Microphone;
     bool host_rumble_choosable_ = false;
     bool host_rumble_pak_ = false;
     bool host_lcd_filter_choosable_ = false;
@@ -1468,6 +1445,8 @@ private:
     unsigned link_calm_windows_to_grow_ = kLinkCalmWindowsToGrowFirst;
     uint64_t link_judged_at_ms_ = 0;
     uint64_t link_stepped_at_ms_ = 0;
+    // Always 1 outside tests: see adapt_faster_for_test().
+    uint64_t adapt_speed_ = 1;
     // When the picture was last allowed to grow, while that growth is still on
     // trial; 0 otherwise.
     uint64_t link_grew_at_ms_ = 0;
@@ -1582,6 +1561,10 @@ public:
     void note_frame_drawn() { ++stats_drawn_; }
 
 private:
+    // Everything the last host said about its menus, popups and notices, so
+    // that none of it is carried into the next session.
+    void forget_host_menus();
+
     unsigned stats_drawn_ = 0;
 
     // Latest pixels per screen, uploaded lazily so a frame that arrives twice

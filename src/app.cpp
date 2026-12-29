@@ -7394,7 +7394,7 @@ bool App::Impl::start_game(const std::string& rom_path, bool fatal_on_failure, G
     const bool wii_u_game = system_for_rom(rom_path, rom_system) && rom_system == SystemId::WiiU;
     const std::string rom_sha1 = wii_u_game
                                      ? Sha1::hash_bytes(path_key.data(), path_key.size())
-                                     : Sha1::hash_file(rom_path);
+                                     : GameConfig::hash_rom(paths, rom_path);
     render_scale = settings.default_render_scale;
     if (rom_sha1.empty()) {
         log_warn("could not hash the ROM; this session's layout will not be remembered");

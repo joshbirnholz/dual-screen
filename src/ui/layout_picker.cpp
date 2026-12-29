@@ -50,15 +50,6 @@ const Layout& LayoutPicker::tile_layout(int index) const {
     return registry_->at(tiles_[static_cast<std::size_t>(index)]);
 }
 
-int LayoutPicker::tile_index_of(const std::string& layout_id) const {
-    for (std::size_t index = 0; index < tiles_.size(); ++index) {
-        if (registry_->at(tiles_[index]).id == layout_id) {
-            return static_cast<int>(index);
-        }
-    }
-    return -1;
-}
-
 void LayoutPicker::open(const LayoutPickerState& state) {
     // Where it was closed, held before anything below can move it.
     const MenuSection closed_on = section_;

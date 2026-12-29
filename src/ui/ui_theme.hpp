@@ -87,12 +87,6 @@ inline void set_ui_accent(const Color& color) {
     mutable_ui_theme().accent = solid;
     accent_ring() = accent_ring_for(solid);
 }
-// Back to the app's own blue.
-inline void reset_ui_accent() {
-    mutable_ui_theme().accent = UiTheme().accent;
-    accent_ring() = accent_ring_for(UiTheme().accent);
-}
-
 // How thick a menu's outlines are: two pixels at the size the design was drawn
 // at, scaled with everything else so a 4K panel does not get a hairline.
 inline float menu_border(float scale) { return std::max(2.0f, std::round(scale * 0.6f)); }

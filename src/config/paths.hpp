@@ -103,11 +103,6 @@ struct AppPaths {
     static AppPaths under(const PathConvention& convention);
 };
 
-// Directories the app will offer as candidates for the BIOS/firmware "system"
-// directory in the settings screen (only those that exist are returned, plus
-// the app's own default, which is always first).
-std::vector<std::string> candidate_system_dirs(const AppPaths& paths);
-
 // One entry from a directory listing.
 struct DirectoryEntry {
     std::string name;

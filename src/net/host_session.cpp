@@ -772,7 +772,6 @@ void HostSession::drop_companion(const std::string& reason) {
     gamepad_buttons_ = 0; gamepad_touching_ = false; gamepad_serial_ = UINT64_MAX;
     if (companion_.open()) {
         log_info("companion disconnected: " + reason);
-        last_notice_ = reason;
     }
     companion_.close();
     inbox_.clear();
@@ -1031,7 +1030,6 @@ void HostSession::handle_message(MessageType type, const std::vector<uint8_t>& p
             stylus_cursor_dirty_ = !stylus_cursor_.empty();
             button_mapping_view_dirty_ = !button_mapping_view_.empty();
             wii_u_player_view_dirty_ = !wii_u_player_view_.empty();
-            last_notice_ = companion_name_ + " connected";
             log_info(std::string("that device ") +
                      (companion_accepts_video_ ? "can decode video" : "cannot decode video"));
             log_info(companion_name_ + " connected as the " +

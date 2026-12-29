@@ -63,36 +63,6 @@ constexpr const char* kPictureInPictureDescription =
 
 }  // namespace
 
-std::vector<BiosFileStatus> check_bios_files(const std::string& system_dir) {
-    // melonDS DS can boot DS games with its own open-source BIOS replacement,
-    // so none of these are strictly required — but native files are needed for
-    // firmware boot and for anything DSi.
-    const struct {
-        const char* filename;
-        bool required;
-        const char* note;
-    } kFiles[] = {
-        {"bios7.bin", false, "DS ARM7 BIOS - needed for native boot"},
-        {"bios9.bin", false, "DS ARM9 BIOS - needed for native boot"},
-        {"firmware.bin", false, "DS firmware - needed to boot to the DS menu"},
-        {"dsi_bios7.bin", false, "DSi only"},
-        {"dsi_bios9.bin", false, "DSi only"},
-        {"dsi_firmware.bin", false, "DSi only"},
-        {"dsi_nand.bin", false, "DSi only"},
-    };
-
-    std::vector<BiosFileStatus> statuses;
-    for (const auto& file : kFiles) {
-        BiosFileStatus status;
-        status.filename = file.filename;
-        status.required = file.required;
-        status.note = file.note;
-        status.present = file_exists(path_join(system_dir, file.filename));
-        statuses.push_back(status);
-    }
-    return statuses;
-}
-
 const char* settings_group_name(SettingsGroup group) {
     switch (group) {
         case SettingsGroup::General: return "General";

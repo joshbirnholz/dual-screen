@@ -236,23 +236,6 @@ void WebPlayServer::stop() {
     if (had) ++roster_serial_;
 }
 
-std::vector<int> WebPlayServer::descriptors() const {
-    std::vector<int> out;
-    // The listener's own isn't reachable through TcpListener; a caller sleeps
-    // a few milliseconds at most, which covers it.
-    for (const auto& viewer : viewers_) {
-        if (viewer->stream.open()) out.push_back(viewer->stream.descriptor());
-    }
-    return out;
-}
-
-bool WebPlayServer::wants_to_write() const {
-    for (const auto& viewer : viewers_) {
-        if (viewer->stream.pending_bytes() != 0 || !viewer->stream.secure_ready()) return true;
-    }
-    return false;
-}
-
 void WebPlayServer::pump() {
     if (!listener_.listening()) return;
     for (int accepted = 0; accepted < 8; ++accepted) {

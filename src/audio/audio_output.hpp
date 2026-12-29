@@ -338,8 +338,6 @@ public:
 
     double sample_rate() const { return sample_rate_; }
     std::size_t queued_frames() const;
-    // The rate correction currently being applied, for tests and diagnostics.
-    double rate_ratio() const { return rate_ratio_; }
 
     // Says once a second what the queue has been doing, if anything has been
     // pushed since the last time. `now_ms` is the caller's own clock, the same

@@ -142,9 +142,6 @@ public:
     // integers here so this header does not need it.
     void send_key_event(bool down, unsigned retro_keycode, uint32_t character, uint16_t modifiers);
 
-    // Whether the loaded core renders on the GPU, which it declares while the
-    // game is being opened. Only meaningful after load_game().
-    bool uses_hw_render() const { return hw_render_.valid(); }
     // Whether a core that does not declare an option at all is worth
     // reporting. A system can be run by more than one core -- 3DS games by
     // Citra or by Azahar -- and the two do not always have the same options,
@@ -226,7 +223,6 @@ public:
     void set_run_ahead(unsigned frames);
     unsigned run_ahead() const { return run_ahead_; }
 
-    bool is_loaded() const { return handle_ != nullptr; }
     bool game_loaded() const { return game_loaded_; }
     bool wants_shutdown() const { return wants_shutdown_; }
 
@@ -236,7 +232,6 @@ public:
     const std::string& core_name() const { return core_name_; }
     const std::string& core_version() const { return core_version_; }
     const std::string& valid_extensions() const { return valid_extensions_; }
-    bool needs_fullpath() const { return needs_fullpath_; }
     // Messages the core asked the frontend to display.
     const std::vector<std::string>& core_messages() const { return core_messages_; }
     void clear_core_messages() { core_messages_.clear(); }
@@ -245,10 +240,6 @@ public:
     const std::vector<std::string>& option_warnings() const { return option_warnings_; }
     const std::map<std::string, CoreOptionInfo>& declared_options() const { return declared_options_; }
     std::string option_value(const std::string& key) const;
-    // The pad button this core blows into the microphone with, by libretro id:
-    // whichever one its input descriptors call "Microphone", or L3 when it
-    // names none. See mic_button_id_.
-    unsigned microphone_button() const { return mic_button_id_; }
 
 private:
     MicrophoneCallback microphone_callback_;

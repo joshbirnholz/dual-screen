@@ -219,14 +219,6 @@ void SystemVideoLayers::relayout(SDL_Window* window) {
 #endif
 }
 
-bool SystemVideoLayers::picture_in_picture_available() {
-#if DS_HAVE_SYSTEM_VIDEO_LAYER && !TARGET_OS_TV
-    return true;
-#else
-    return false;
-#endif
-}
-
 void SystemVideoLayers::feed_picture_in_picture(const std::shared_ptr<void>& picture, uint64_t serial,
                                                 bool allowed) {
 #if DS_HAVE_SYSTEM_VIDEO_LAYER

@@ -35,6 +35,8 @@ concurrency:
 jobs:
   ios:
     name: iOS (unsigned IPA)
+    # Not on a push to the main branch: Builds makes this same app there.
+    if: ${{ inputs.build_number != '' || github.ref != 'refs/heads/claude/emulator-display-streaming-xnfjj0' || github.event_name == 'workflow_dispatch' }}
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -117,6 +119,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Starting a new simulator takes minutes, so it starts up while the app
+      # is built.
+      - name: Start the simulator
+        run: |
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime in sorted(devices, reverse=True):
+              if "iOS" not in runtime: continue
+              for device in devices[runtime]:
+                  if device["name"].startswith("iPhone"):
+                      print(device["udid"]); sys.exit(0)
+          sys.exit(1)')"
+          echo "simulator: $udid"
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+          nohup xcrun simctl boot "$udid" > "$RUNNER_TEMP/boot.log" 2>&1 &
+
       - name: Tools
         run: brew list ninja >/dev/null 2>&1 || brew install ninja
 
@@ -166,17 +185,8 @@ jobs:
         run: |
           app="$(find build-sim -name 'Dualscreen Companion.app' -type d -path '*Release-iphonesimulator*' -print -quit)"
           test -f "$app/Frameworks/melondsds_libretro.framework/melondsds_libretro"
-          udid="$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          for runtime in sorted(devices, reverse=True):
-              if "iOS" not in runtime: continue
-              for device in devices[runtime]:
-                  if device["name"].startswith("iPhone"):
-                      print(device["udid"]); sys.exit(0)
-          sys.exit(1)')"
-          echo "simulator: $udid"
-          xcrun simctl boot "$udid"
+          udid="$SIMULATOR"
+          cat "$RUNNER_TEMP/boot.log"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl install "$udid" "$app"
           data="$(xcrun simctl get_app_container "$udid" com.joshbirnholz.dualscreen.companion data)"

@@ -148,36 +148,7 @@ void CompanionSession::connect_to(DiscoveredHost host) {
     // Belt and suspenders alongside disconnect()'s and fail()'s own resets:
     // whichever path the last session ended by, a fresh one starts with
     // nothing carried over from it, this included.
-    menu_open_ = false;
-    menu_sounds_.clear();
-    session_token_ = 0;
-    // A popup the last host had up is not one this device is still under.
-    host_resume_notice_ = false;
-    host_menu_unavailable_notice_ = false;
-    host_graphic_packs_available_ = false;
-    host_amiibo_available_ = false;
-    host_producer_options_.clear();
-    host_wii_u_controllers_.clear();
-    host_producer_choices_.clear();
-    host_producer_flags_.clear();
-    host_producer_controls_from_ = -1;
-    host_button_mapping_ = ButtonMapping();
-    host_favorite_color_ = -1;
-    host_corner_notice_.clear();
-    host_controller_notices_.clear();
-    host_low_battery_notices_.clear();
-    battery_sent_.reset();
-    host_amiibo_.clear();
-    host_amiibo_folder_.clear();
-    host_controllers_view_ = ControllersViewMessage();
-    host_graphic_packs_view_ = GraphicPacksViewMessage();
-    host_game_dialog_ = GameDialogMessage();
-    host_amiibo_browser_view_ = AmiiboBrowserViewMessage();
-    host_menu_scroll_ = MenuScrollMessage();
-    host_menu_cursor_.reset();
-    host_stylus_cursor_ = StylusCursorMessage();
-    host_button_mapping_view_ = ButtonMappingViewMessage();
-    host_wii_u_player_view_ = WiiUPlayerViewMessage();
+    forget_host_menus();
     reassembly_top_ = FrameReassembly();
     reassembly_bottom_ = FrameReassembly();
     // A new host counts its sent frames from the start, so nothing is known
@@ -334,36 +305,7 @@ void CompanionSession::disconnect() {
     waiting_on_local_network_ = false;
     inbox_.clear();
     said_hello_ = false;
-    menu_open_ = false;
-    menu_sounds_.clear();
-    session_token_ = 0;
-    // A popup the last host had up is not one this device is still under.
-    host_resume_notice_ = false;
-    host_menu_unavailable_notice_ = false;
-    host_graphic_packs_available_ = false;
-    host_amiibo_available_ = false;
-    host_producer_options_.clear();
-    host_wii_u_controllers_.clear();
-    host_producer_choices_.clear();
-    host_producer_flags_.clear();
-    host_producer_controls_from_ = -1;
-    host_button_mapping_ = ButtonMapping();
-    host_favorite_color_ = -1;
-    host_corner_notice_.clear();
-    host_controller_notices_.clear();
-    host_low_battery_notices_.clear();
-    battery_sent_.reset();
-    host_amiibo_.clear();
-    host_amiibo_folder_.clear();
-    host_controllers_view_ = ControllersViewMessage();
-    host_graphic_packs_view_ = GraphicPacksViewMessage();
-    host_game_dialog_ = GameDialogMessage();
-    host_amiibo_browser_view_ = AmiiboBrowserViewMessage();
-    host_menu_scroll_ = MenuScrollMessage();
-    host_menu_cursor_.reset();
-    host_stylus_cursor_ = StylusCursorMessage();
-    host_button_mapping_view_ = ButtonMappingViewMessage();
-    host_wii_u_player_view_ = WiiUPlayerViewMessage();
+    forget_host_menus();
     reassembly_top_ = FrameReassembly();
     reassembly_bottom_ = FrameReassembly();
     // A new host counts its sent frames from the start, so nothing is known
@@ -468,36 +410,7 @@ void CompanionSession::fail(const std::string& said, const std::string& why) {
     media_socket_.stop();
     inbox_.clear();
     said_hello_ = false;
-    menu_open_ = false;
-    menu_sounds_.clear();
-    session_token_ = 0;
-    // A popup the last host had up is not one this device is still under.
-    host_resume_notice_ = false;
-    host_menu_unavailable_notice_ = false;
-    host_graphic_packs_available_ = false;
-    host_amiibo_available_ = false;
-    host_producer_options_.clear();
-    host_wii_u_controllers_.clear();
-    host_producer_choices_.clear();
-    host_producer_flags_.clear();
-    host_producer_controls_from_ = -1;
-    host_button_mapping_ = ButtonMapping();
-    host_favorite_color_ = -1;
-    host_corner_notice_.clear();
-    host_controller_notices_.clear();
-    host_low_battery_notices_.clear();
-    battery_sent_.reset();
-    host_amiibo_.clear();
-    host_amiibo_folder_.clear();
-    host_controllers_view_ = ControllersViewMessage();
-    host_graphic_packs_view_ = GraphicPacksViewMessage();
-    host_game_dialog_ = GameDialogMessage();
-    host_amiibo_browser_view_ = AmiiboBrowserViewMessage();
-    host_menu_scroll_ = MenuScrollMessage();
-    host_menu_cursor_.reset();
-    host_stylus_cursor_ = StylusCursorMessage();
-    host_button_mapping_view_ = ButtonMappingViewMessage();
-    host_wii_u_player_view_ = WiiUPlayerViewMessage();
+    forget_host_menus();
     reassembly_top_ = FrameReassembly();
     reassembly_bottom_ = FrameReassembly();
     // A new host counts its sent frames from the start, so nothing is known
@@ -689,8 +602,6 @@ void CompanionSession::handle_message(MessageType type, const std::vector<uint8_
             host_max_render_scale_ = state.max_render_scale;
             host_cursor_choosable_ = state.cursor_choosable;
             host_right_stick_choosable_ = state.right_stick_choosable;
-            host_left_stick_choosable_ = state.left_stick_choosable;
-            host_left_stick_press_ = state.left_stick_press;
             host_rumble_choosable_ = state.rumble_choosable;
             host_rumble_pak_ = state.rumble_pak;
             host_lcd_filter_choosable_ = state.lcd_filter_choosable;
@@ -2287,17 +2198,37 @@ CompanionSession::ScreenPixels CompanionSession::screen_pixels(ScreenId screen) 
     return out;
 }
 
-CompanionSession::ScreenBytes CompanionSession::screen_rgb565(ScreenId screen) const {
-    const ScreenBuffer& buffer = (screen == ScreenId::Top) ? top_ : bottom_;
-    ScreenBytes out;
-    if (buffer.rgb565.empty() || buffer.hidden || buffer.width <= 0 || buffer.height <= 0) {
-        return out;
-    }
-    out.pixels = buffer.rgb565.data();
-    out.width = buffer.width;
-    out.height = buffer.height;
-    out.serial = buffer.serial;
-    return out;
+void CompanionSession::forget_host_menus() {
+    menu_open_ = false;
+    menu_sounds_.clear();
+    session_token_ = 0;
+    // A popup the last host had up is not one this device is still under.
+    host_resume_notice_ = false;
+    host_menu_unavailable_notice_ = false;
+    host_graphic_packs_available_ = false;
+    host_amiibo_available_ = false;
+    host_producer_options_.clear();
+    host_wii_u_controllers_.clear();
+    host_producer_choices_.clear();
+    host_producer_flags_.clear();
+    host_producer_controls_from_ = -1;
+    host_button_mapping_ = ButtonMapping();
+    host_favorite_color_ = -1;
+    host_corner_notice_.clear();
+    host_controller_notices_.clear();
+    host_low_battery_notices_.clear();
+    battery_sent_.reset();
+    host_amiibo_.clear();
+    host_amiibo_folder_.clear();
+    host_controllers_view_ = ControllersViewMessage();
+    host_graphic_packs_view_ = GraphicPacksViewMessage();
+    host_game_dialog_ = GameDialogMessage();
+    host_amiibo_browser_view_ = AmiiboBrowserViewMessage();
+    host_menu_scroll_ = MenuScrollMessage();
+    host_menu_cursor_.reset();
+    host_stylus_cursor_ = StylusCursorMessage();
+    host_button_mapping_view_ = ButtonMappingViewMessage();
+    host_wii_u_player_view_ = WiiUPlayerViewMessage();
 }
 
 bool CompanionSession::has_screen(ScreenId screen) const {
@@ -2650,13 +2581,13 @@ void CompanionSession::adapt_to_the_link(uint64_t now_ms) {
         link_trouble_ = 0;
         return;
     }
-    if (now_ms - link_judged_at_ms_ < kAdaptWindowMs) {
+    if (now_ms - link_judged_at_ms_ < kAdaptWindowMs / adapt_speed_) {
         return;
     }
     const unsigned trouble = link_trouble_;
     link_trouble_ = 0;
     link_judged_at_ms_ = now_ms;
-    if (link_stepped_at_ms_ != 0 && now_ms - link_stepped_at_ms_ < kLinkSettleMs) {
+    if (link_stepped_at_ms_ != 0 && now_ms - link_stepped_at_ms_ < kLinkSettleMs / adapt_speed_) {
         return;
     }
     const double floor_scale = lowest_display_scale(wanted_display_width_);
@@ -2759,13 +2690,13 @@ void CompanionSession::adapt_to_what_this_device_can_decode(uint64_t stale_now_m
     // -- see adapt_awaiting_from_width_. The window starts again when they
     // do; one that never comes is judged as it stands.
     if (adapt_awaiting_from_width_ > 0) {
-        if (now_ms - adapt_awaiting_since_ms_ < kAwaitNewSizeMs) {
+        if (now_ms - adapt_awaiting_since_ms_ < kAwaitNewSizeMs / adapt_speed_) {
             return;
         }
         adapt_awaiting_from_width_ = 0;
     }
     const uint64_t elapsed = now_ms - adapt_at_ms_;
-    if (elapsed < kAdaptWindowMs) {
+    if (elapsed < kAdaptWindowMs / adapt_speed_) {
         return;
     }
     const uint64_t per_second = adapt_decode_ms_ * 1000 / elapsed;

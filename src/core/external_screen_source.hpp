@@ -39,8 +39,6 @@ public:
     void close();
     // True once a game has connected and said what it is sending.
     bool running() const { return link_.connected(); }
-    // Why the session ended, once it has. Empty while it has not.
-    const std::string& ended_reason() const { return ended_reason_; }
 
     bool advance_frame(std::string* error) override;
     // Waits up to `timeout_ms` for the game to say something -- a new frame,

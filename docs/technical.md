@@ -379,6 +379,7 @@ sounds, since the game's sound needs that device; the log says which at
 ~/.local/share/dualscreen/saves/Azahar/sdmc/   Azahar's 3DS saves
 ~/.local/share/dualscreen/system/           where BIOS/firmware files are looked for
 ~/.local/share/dualscreen/dualscreen.log    this run's log
+~/.local/share/dualscreen/rom-hashes.json   games' hashes, reused while path, size and time match
 ```
 
 On Windows, what is under `~/.config/dualscreen` above is in
