@@ -127,6 +127,7 @@ public:
         // it to start games on this computer later, when Remote Start is on
         // -- see RemoteStartGrantMessage. False, or none, hands it nothing.
         std::function<bool(const std::string& device, RemoteStartGrantMessage& out)> remote_start_grant;
+        bool guest_only = false;
     };
 
     HostSession() = default;

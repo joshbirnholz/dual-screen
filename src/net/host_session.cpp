@@ -979,7 +979,7 @@ void HostSession::handle_message(MessageType type, const std::vector<uint8_t>& p
             // The companion picked which screen it wants to be, so it gets it
             // and the host takes the other. Ignoring this was why "connect as
             // top screen" and "connect as bottom screen" behaved identically.
-            companion_screen_ = hello.wanted_screen;
+            companion_screen_ = config_.guest_only ? ScreenId::Bottom : hello.wanted_screen;
             config_.host_screen =
                 (companion_screen_ == ScreenId::Top) ? ScreenId::Bottom : ScreenId::Top;
             companion_name_ = hello.device_name.empty() ? "companion" : hello.device_name;
